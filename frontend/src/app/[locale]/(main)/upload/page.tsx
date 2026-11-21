@@ -1,20 +1,33 @@
-import { getTranslations } from "next-intl/server";
-import { PageShell } from "@/shared/ui";
+'use client';
 
-export default async function UploadPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: "upload" });
+import { Suspense } from 'react';
+import { useTranslations } from 'next-intl';
+import { useSearchParams } from 'next/navigation';
+import { PageShell, ActionLink } from '@/shared/ui';
+import { UploadFeature } from '@/features/upload';
+
+function UploadContent() {
+  const t = useTranslations('upload');
+  const tCommon = useTranslations('common');
+  const searchParams = useSearchParams();
+  const locale = searchParams.get('locale') || 'ru';
 
   return (
-    <PageShell title={t("title")}>
-      <div className="stub">
-        <h1>{t("title")}</h1>
-        <p>Страница загрузки материала (Э2) — заглушка.</p>
-      </div>
+    <PageShell
+      title={t('title')}
+      actions={
+        <ActionLink href={`/${locale}/materials`} variant="secondary">
+          {tCommon('back')}
+        </ActionLink>
+      }
+    >
+      <Suspense fallback={<div className="loading" aria-live="polite">{tCommon('loading')}</div>}>
+        <UploadFeature />
+      </Suspense>
     </PageShell>
   );
+}
+
+export default function UploadPage() {
+  return <UploadContent />;
 }
