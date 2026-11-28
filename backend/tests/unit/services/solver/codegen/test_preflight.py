@@ -6,10 +6,10 @@ import json
 
 import pytest
 
+from src.app.contracts.codegen.issue import CodegenIssue
 from src.app.services.solver.codegen.preflight import (
     ALLOWED_IMPORTS,
     FORBIDDEN_TOKENS,
-    PreflightIssue,
     preflight,
 )
 
@@ -254,7 +254,7 @@ class TestPreflightSizeLimits:
         issues = preflight(source, max_bytes=20 * 1024)
         assert len(issues) == 1
         assert issues[0].check_id == "SIZE"
-        assert "exceeds maximum" in issues[0].message
+        assert "exceeds the maximum" in issues[0].message
 
     def test_exact_size_boundary(self) -> None:
         """Test boundary at exactly max_bytes."""
@@ -278,7 +278,7 @@ class TestPreflightSizeLimits:
         issues = preflight(source_over, max_bytes=target_size)
         size_issues = [i for i in issues if i.check_id == "SIZE"]
         assert len(size_issues) == 1
-        assert "exceeds maximum" in issues[0].message
+        assert "exceeds the maximum" in issues[0].message
 
 
 class TestPreflightSeverity:
@@ -297,11 +297,11 @@ class TestPreflightSeverity:
 
 
 class TestPreflightIssueStructure:
-    """Tests for PreflightIssue dataclass structure."""
+    """Tests for the shared CodegenIssue contract returned by preflight."""
 
     def test_issue_immutable(self) -> None:
         """Test that issues are immutable (frozen dataclass)."""
-        issue = PreflightIssue(
+        issue = CodegenIssue(
             check_id="TEST",
             severity="blocker",
             message="Test issue",
@@ -313,13 +313,13 @@ class TestPreflightIssueStructure:
 
     def test_issue_equality(self) -> None:
         """Test that issues with same values are equal."""
-        issue1 = PreflightIssue(
+        issue1 = CodegenIssue(
             check_id="TEST",
             severity="blocker",
             message="Test",
             fix_hint="Fix",
         )
-        issue2 = PreflightIssue(
+        issue2 = CodegenIssue(
             check_id="TEST",
             severity="blocker",
             message="Test",

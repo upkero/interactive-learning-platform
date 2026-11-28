@@ -4,17 +4,21 @@ Defines the response structures for LLM calls:
 - GeneratedWidget: Output from the generator (TSX + JSON metadata)
 - JudgeIssue: Issue identified by the judge
 - JudgeVerdict: Verdict from the judge with acceptance status
+- DesignCatalog: Design-system catalog used by the prompts
 """
 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, Literal
+from pathlib import Path
+from typing import Any, Literal
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-if TYPE_CHECKING:
-    pass
+_BACKEND_ROOT: Path = Path(__file__).resolve().parents[5]
+DEFAULT_DESIGN_CATALOG_PATH: Path = _BACKEND_ROOT / "resources" / "catalog.json"
 
 
 class GeneratedWidget(BaseModel, extra="forbid"):
@@ -31,10 +35,10 @@ class GeneratedWidget(BaseModel, extra="forbid"):
     source_tsx: str = Field(description="Generated React component in TSX format")
     params_schema_json: str = Field(description="JSON Schema for params validation")
     usage_params_json: str = Field(description="Params for this intent, validates against schema")
-    extra_param_sets_json: str = Field(description="0-2 extra parameter sets for testing, validates against schema")
+    extra_param_sets_json: str = Field(description="0-2 extra param sets for testing, validates against schema")
     labels_json: str = Field(description="Record<string, string> of label texts")
 
-    # Lazily computed parsed fields
+    # Parsed payloads, cached after validation.
     _params_schema: dict[str, Any] | None = None
     _usage_params: dict[str, Any] | None = None
     _extra_param_sets: list[dict[str, Any]] | None = None
@@ -43,7 +47,7 @@ class GeneratedWidget(BaseModel, extra="forbid"):
     @field_validator("params_schema_json")
     @classmethod
     def validate_params_schema(cls, v: str) -> str:
-        """Validate that params_schema_json is valid JSON Schema object."""
+        """Validate that params_schema_json is a valid JSON Schema object."""
         try:
             parsed = json.loads(v)
         except json.JSONDecodeError as e:
@@ -52,104 +56,93 @@ class GeneratedWidget(BaseModel, extra="forbid"):
         if not isinstance(parsed, dict):
             raise ValueError("params_schema_json: must be a JSON object (schema)")
 
+        try:
+            Draft202012Validator.check_schema(parsed)
+        except SchemaError as e:
+            raise ValueError(f"params_schema_json: invalid JSON Schema: {e.message}") from e
+
         return v
 
     @model_validator(mode="after")
-    def validate_usage_params_and_others(self) -> GeneratedWidget:
-        """Validate usage_params_json, extra_param_sets_json, and labels_json."""
-        # Validate usage_params
-        try:
-            parsed = json.loads(self.usage_params_json)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"usage_params_json: invalid JSON: {e}") from e
+    def validate_payloads(self) -> GeneratedWidget:
+        """Validate usage params, extra param sets and labels against the schema."""
+        schema = json.loads(self.params_schema_json)
+        usage_params = self._parse_object(self.usage_params_json, "usage_params_json")
+        validate_against_schema(usage_params, schema)
 
-        if not isinstance(parsed, dict):
-            raise ValueError("usage_params_json: must be a JSON object")
-
-        # Validate against params_schema
-        schema = self.params_schema
-        try:
-            validate_against_schema(parsed, schema)
-        except ValueError as e:
-            raise ValueError(f"usage_params_json: validation error: {e}") from e
-
-        # Validate extra_param_sets
-        try:
-            parsed_sets = json.loads(self.extra_param_sets_json)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"extra_param_sets_json: invalid JSON: {e}") from e
-
-        if not isinstance(parsed_sets, list):
-            raise ValueError("extra_param_sets_json: must be a JSON array")
-
-        if len(parsed_sets) > 2:
+        extra_sets = self._parse_array(self.extra_param_sets_json, "extra_param_sets_json")
+        if len(extra_sets) > 2:
             raise ValueError("extra_param_sets_json: maximum 2 extra parameter sets allowed")
+        for param_set in extra_sets:
+            validate_against_schema(param_set, schema)
 
-        for i, param_set in enumerate(parsed_sets):
-            if not isinstance(param_set, dict):
-                raise ValueError(f"extra_param_sets_json[{i}]: must be an object")
-            try:
-                validate_against_schema(param_set, schema)
-            except ValueError as e:
-                raise ValueError(f"extra_param_sets_json[{i}]: validation error: {e}") from e
-
-        # Validate labels
-        try:
-            parsed_labels = json.loads(self.labels_json)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"labels_json: invalid JSON: {e}") from e
-
-        if not isinstance(parsed_labels, dict):
-            raise ValueError("labels_json: must be a JSON object")
-
-        for key, value in parsed_labels.items():
+        labels = self._parse_object(self.labels_json, "labels_json")
+        for key, value in labels.items():
             if not isinstance(value, str):
                 raise ValueError(f"labels_json: value for key '{key}' must be a string, got {type(value).__name__}")
 
+        self._params_schema = schema
+        self._usage_params = usage_params
+        self._extra_param_sets = extra_sets
+        self._labels = labels
         return self
 
-    # Typed helpers
+    @staticmethod
+    def _parse_object(payload_json: str, field_name: str) -> dict[str, Any]:
+        """Parse a JSON object payload."""
+        try:
+            parsed = json.loads(payload_json)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{field_name}: invalid JSON: {e}") from e
+        if not isinstance(parsed, dict):
+            raise ValueError(f"{field_name}: must be a JSON object")
+        return parsed
+
+    @staticmethod
+    def _parse_array(payload_json: str, field_name: str) -> list[dict[str, Any]]:
+        """Parse a JSON array payload of objects."""
+        try:
+            parsed = json.loads(payload_json)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{field_name}: invalid JSON: {e}") from e
+        if not isinstance(parsed, list):
+            raise ValueError(f"{field_name}: must be a JSON array")
+        for index, item in enumerate(parsed):
+            if not isinstance(item, dict):
+                raise ValueError(f"{field_name}[{index}]: must be an object")
+        return parsed
+
     @property
     def params_schema(self) -> dict[str, Any]:
-        """Get parsed params_schema as dict."""
-        if self._params_schema is None:
-            self._params_schema = json.loads(self.params_schema_json)
+        """Parsed params schema."""
+        assert self._params_schema is not None
         return self._params_schema
 
     @property
     def usage_params(self) -> dict[str, Any]:
-        """Get parsed usage_params as dict."""
-        if self._usage_params is None:
-            self._usage_params = json.loads(self.usage_params_json)
+        """Parsed usage parameters."""
+        assert self._usage_params is not None
         return self._usage_params
 
     @property
     def extra_param_sets(self) -> list[dict[str, Any]]:
-        """Get parsed extra_param_sets as list of dicts."""
-        if self._extra_param_sets is None:
-            self._extra_param_sets = json.loads(self.extra_param_sets_json)
+        """Parsed extra parameter sets."""
+        assert self._extra_param_sets is not None
         return self._extra_param_sets
 
     @property
     def labels(self) -> dict[str, str]:
-        """Get parsed labels as dict[str, str]."""
-        if self._labels is None:
-            self._labels = json.loads(self.labels_json)
+        """Parsed labels."""
+        assert self._labels is not None
         return self._labels
 
-    def param_sets_for_prompt(self) -> list[str]:
-        """Get list of JSON strings for prompt (usage + extras)."""
-        result = [self.usage_params_json]
-        for extra_set in self.extra_param_sets:
-            result.append(json.dumps(extra_set))
-        return result
+    def param_sets(self) -> list[dict[str, Any]]:
+        """All parameter sets to render: usage parameters first, then the extra ones."""
+        return [self.usage_params, *self.extra_param_sets]
 
-    def param_set_names(self) -> list[str]:
-        """Get list of param set names for display."""
-        names = ["Default"]
-        for i in range(len(self.extra_param_sets)):
-            names.append(f"Test {i + 2}")
-        return names
+    def param_sets_for_prompt(self) -> list[str]:
+        """JSON texts of all parameter sets, for the judge prompt."""
+        return [json.dumps(param_set, ensure_ascii=False) for param_set in self.param_sets()]
 
 
 class JudgeIssue(BaseModel, extra="forbid"):
@@ -172,7 +165,7 @@ class JudgeVerdict(BaseModel, extra="forbid"):
     """Verdict from the judge reviewing a generated widget.
 
     Attributes:
-        accept: Whether to accept the widget without modifications.
+        accept: Whether the model accepted the widget.
         issues: List of issues found (empty if accepted).
     """
 
@@ -181,117 +174,35 @@ class JudgeVerdict(BaseModel, extra="forbid"):
 
     @property
     def accepted(self) -> bool:
-        """Check if the widget is fully accepted (no blocker/major issues).
-
-        Returns True if accept=True and no issues have blocker or major severity.
-        """
+        """Accept only when the model accepted and no blocker/major issue was reported."""
         if not self.accept:
             return False
-        return not any(i.severity in ("blocker", "major") for i in self.issues)
-
-
-# --- Helper functions ---
+        return not any(issue.severity in ("blocker", "major") for issue in self.issues)
 
 
 def validate_against_schema(data: dict[str, Any], schema: dict[str, Any]) -> None:
-    """Validate data against a JSON Schema.
+    """Validate data against a JSON Schema (Draft 2020-12).
 
     Args:
         data: The data to validate.
         schema: The JSON Schema to validate against.
 
     Raises:
-        ValueError: If validation fails.
+        ValueError: If the schema is invalid or the data does not match it.
     """
     try:
-        # Import jsonschema here to avoid hard dependency
-        from jsonschema import ValidationError as JsonSchemaValidationError
-        from jsonschema import validate
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as e:
+        raise ValueError(f"Invalid JSON Schema: {e.message}") from e
 
-        # Create a validator that catches errors
-        validate(instance=data, schema=schema)
-    except ImportError:
-        # jsonschema not available, skip validation
-        pass
-    except JsonSchemaValidationError as e:
-        raise ValueError(f"JSON Schema validation error: {e.message}") from e
+    errors = sorted(Draft202012Validator(schema).iter_errors(data), key=lambda error: list(error.absolute_path))
+    if not errors:
+        return
 
-
-def build_params_schema_validator(
-    schema_json: str,
-) -> type[BaseModel]:
-    """Build a Pydantic model for validating params against a schema.
-
-    Args:
-        schema_json: JSON Schema string.
-
-    Returns:
-        Pydantic model that validates objects against the schema.
-    """
-    schema = json.loads(schema_json)
-
-    class ParamsModel(BaseModel, extra="forbid"):
-        @model_validator(mode="before")
-        @classmethod
-        def validate_against_schema(cls, data: Any) -> Any:
-            validate_against_schema(data, schema)
-            return data
-
-    return ParamsModel
-
-
-def build_params_sets_validator(
-    schema_json: str,
-) -> type[BaseModel]:
-    """Build a Pydantic model for validating parameter sets against a schema.
-
-    Args:
-        schema_json: JSON Schema string.
-
-    Returns:
-        Pydantic model that validates list of parameter sets.
-    """
-    params_model = build_params_schema_validator(schema_json)
-
-    class ParamSetsModel(BaseModel, extra="forbid"):
-        sets: list[Any] = Field(default_factory=list)
-
-        @model_validator(mode="before")
-        @classmethod
-        def validate_sets(cls, data: Any) -> Any:
-            if isinstance(data, list):
-                for _i, item in enumerate(data):
-                    params_model.model_validate(item)
-                return data
-            # Single object
-            params_model.model_validate(data)
-            return data
-
-    return ParamSetsModel
-
-
-def build_labels_validator() -> type[BaseModel]:
-    """Build a Pydantic model for validating labels.
-
-    Returns:
-        Pydantic model that validates string -> string mapping.
-    """
-
-    class LabelsModel(BaseModel, extra="forbid"):
-        @model_validator(mode="before")
-        @classmethod
-        def validate_labels(cls, data: Any) -> Any:
-            if isinstance(data, dict):
-                for key, value in data.items():
-                    if not isinstance(value, str):
-                        raise ValueError(f"label value for '{key}' must be string")
-                return data
-            raise ValueError("labels must be an object")
-
-    return LabelsModel
-
-
-# --- Design Catalog types ---
+    details = "; ".join(
+        f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}" for error in errors[:5]
+    )
+    raise ValueError(f"JSON Schema validation error: {details}")
 
 
 class ChecklistRule(BaseModel):
@@ -299,39 +210,13 @@ class ChecklistRule(BaseModel):
 
     Attributes:
         id: Stable identifier for the rule.
-        severity: severity level - blocker, major, or minor.
+        severity: Severity level - blocker, major, or minor.
         rule: The rule text for the model.
     """
 
     id: str = Field(description="Stable rule ID, e.g., DS-01")
     severity: Literal["blocker", "major", "minor"] = Field(description="Severity level")
     rule: str = Field(description="Rule text for the model")
-
-
-class DesignCatalog(BaseModel, populate_by_name=True):
-    """Design system catalog loaded from catalog.json.
-
-    Contains checklist rules, CSS tokens, and UI component exports.
-    """
-
-    catalogVersion: int = Field(ge=1, description="Catalog schema version")
-    design: DesignCatalogDesign = Field(description="Design system configuration")
-    primitives: list[Any] = Field(default_factory=list)  # Extra field from catalog.json
-
-    @property
-    def token_names(self) -> list[str]:
-        """Get list of CSS token names."""
-        return self.design.tokens
-
-    @property
-    def ui_components(self) -> list[str]:
-        """Get list of allowed UI component names."""
-        return self.design.ui_exports
-
-    @property
-    def checklist(self) -> list[ChecklistRule]:
-        """Get checklist rules."""
-        return self.design.checklist
 
 
 class DesignCatalogDesign(BaseModel, extra="ignore", populate_by_name=True):
@@ -342,28 +227,65 @@ class DesignCatalogDesign(BaseModel, extra="ignore", populate_by_name=True):
     ui_exports: list[str] = Field(default_factory=list, alias="uiExports")
 
 
-def load_design_catalog(catalog_path: str) -> DesignCatalog:
-    """Load and validate the design catalog from a JSON file.
+class DesignCatalog(BaseModel, populate_by_name=True):
+    """Design system catalog loaded from catalog.json.
+
+    Contains checklist rules, CSS tokens, and UI component exports.
+    """
+
+    catalogVersion: int = Field(ge=1, description="Catalog schema version")
+    design: DesignCatalogDesign = Field(description="Design system configuration")
+    primitives: list[Any] = Field(default_factory=list)
+
+    @property
+    def token_names(self) -> list[str]:
+        """Names of the CSS tokens available to generated widgets."""
+        return self.design.tokens
+
+    @property
+    def ui_components(self) -> list[str]:
+        """Names of the allowed UI components."""
+        return self.design.ui_exports
+
+    @property
+    def checklist(self) -> list[ChecklistRule]:
+        """Design-system checklist rules."""
+        return self.design.checklist
+
+
+def load_design_catalog(catalog_path: Path | str | None = None) -> DesignCatalog:
+    """Load and validate the design catalog.
 
     Args:
-        catalog_path: Path to catalog.json.
+        catalog_path: Path to catalog.json; the bundled backend copy by default.
 
     Returns:
         Validated DesignCatalog instance.
 
     Raises:
-        ValueError: If catalog is invalid or has unstable IDs.
+        ValueError: If the catalog is invalid or a checklist rule ID is unstable.
     """
-    import json
-
-    with open(catalog_path, encoding="utf-8") as f:
-        data = json.load(f)
-
+    path = Path(catalog_path) if catalog_path is not None else DEFAULT_DESIGN_CATALOG_PATH
+    data = json.loads(path.read_text(encoding="utf-8"))
     catalog = DesignCatalog.model_validate(data)
 
-    # Verify checklist IDs are stable (alphanumeric with hyphens/underscores)
     for rule in catalog.design.checklist:
         if not rule.id.replace("-", "").replace("_", "").isalnum():
             raise ValueError(f"Invalid checklist rule ID: {rule.id}")
 
     return catalog
+
+
+def build_labels_validator() -> None:
+    """Placeholder for labels validation builder function."""
+    pass
+
+
+def build_params_schema_validator() -> None:
+    """Placeholder for params schema validation builder function."""
+    pass
+
+
+def build_params_sets_validator() -> None:
+    """Placeholder for params sets validation builder function."""
+    pass

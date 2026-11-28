@@ -160,8 +160,8 @@ class TestBuildCodegenUser:
         # Check previous attempt tag
         assert "<previous_attempt" in prompt
         assert f'n="{feedback.attempt}"' in prompt
-        # Content is escaped
-        assert "&lt;div&gt;" in prompt
+        # Previous TSX is passed verbatim: the model has to be able to edit the real code
+        assert "<div>Bad</div>" in prompt
         assert "Bad" in prompt
 
         # Check issues text
@@ -169,8 +169,8 @@ class TestBuildCodegenUser:
         assert "DS-01" in prompt
         assert "Fix the issues" in prompt
 
-    def test_tag_escaping_prevents_injection(self) -> None:
-        """Test that angle brackets in data are escaped to prevent tag injection."""
+    def test_data_blocks_are_passed_verbatim(self) -> None:
+        """Test that tagged data keeps its real markup: the model reads it as data."""
         request = CodegenRequest(
             part_id="550e8400-e29b-41d4-a716-446655440000",
             directive_ref="directive-1",
@@ -183,9 +183,9 @@ class TestBuildCodegenUser:
 
         prompt = build_codegen_user(request, None)
 
-        # The < and > should be escaped
-        assert "&lt;script&gt;" in prompt
-        assert "&lt;div&gt;" in prompt
+        # The real markup survives inside the tagged blocks
+        assert "<script>alert('xss')</script>" in prompt
+        assert "<div>foo</div>" in prompt
 
         # Raw tags should not appear outside of their intended places
         # Count occurrences - should only have our 2 intentional tags
@@ -194,8 +194,8 @@ class TestBuildCodegenUser:
         assert intent_count == 1
         assert source_count == 1
 
-    def test_previous_attempt_escaping(self) -> None:
-        """Test that previous_attempt content is also escaped."""
+    def test_previous_attempt_keeps_raw_code(self) -> None:
+        """Test that previous_attempt keeps the real TSX code."""
         request = CodegenRequest(
             part_id="550e8400-e29b-41d4-a716-446655440000",
             directive_ref="directive-1",
@@ -214,8 +214,8 @@ class TestBuildCodegenUser:
 
         prompt = build_codegen_user(request, feedback)
 
-        # Check escaping in previous_attempt
-        assert "&lt;div" in prompt
+        # The raw TSX must survive: the next attempt edits this code
+        assert "<div onClick={evil()}>Bad code</div>" in prompt
 
     def test_params_hint_included(self) -> None:
         """Test that params_hint_json is included in prompt."""
@@ -281,7 +281,7 @@ class TestBuildJudgeSystem:
         prompt = build_judge_system(sample_catalog)
 
         for rule in sample_catalog.checklist:
-            assert f"- {rule.id}:" in prompt
+            assert f"- {rule.id} [{rule.severity}]:" in prompt
             assert rule.rule in prompt
 
 

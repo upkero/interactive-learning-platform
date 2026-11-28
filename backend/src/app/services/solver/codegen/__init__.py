@@ -5,19 +5,23 @@ including schema definitions, prompts, and preflight validation.
 """
 
 from src.app.services.solver.codegen.schemas import (
+    DEFAULT_DESIGN_CATALOG_PATH,
+    ChecklistRule,
+    DesignCatalog,
     GeneratedWidget,
     JudgeIssue,
     JudgeVerdict,
-    build_labels_validator,
-    build_params_schema_validator,
-    build_params_sets_validator,
+    load_design_catalog,
+    validate_against_schema,
 )
 
 __all__ = [
+    "DEFAULT_DESIGN_CATALOG_PATH",
+    "ChecklistRule",
+    "DesignCatalog",
     "GeneratedWidget",
     "JudgeIssue",
     "JudgeVerdict",
-    "build_labels_validator",
-    "build_params_schema_validator",
-    "build_params_sets_validator",
+    "load_design_catalog",
+    "validate_against_schema",
 ]

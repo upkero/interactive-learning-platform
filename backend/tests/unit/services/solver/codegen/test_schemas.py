@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from src.app.services.solver.codegen.schemas import (
+    DEFAULT_DESIGN_CATALOG_PATH,
     ChecklistRule,
     DesignCatalog,
     DesignCatalogDesign,
@@ -136,13 +138,15 @@ class TestGeneratedWidget:
     def test_extra_forbidden_fields(self) -> None:
         """Test that extra fields are rejected."""
         with pytest.raises(ValidationError):
-            GeneratedWidget(
-                source_tsx="export default function Widget() { return <div>Test</div>; }",
-                params_schema_json=json.dumps({"type": "object"}),
-                usage_params_json=json.dumps({}),
-                extra_param_sets_json=json.dumps([]),
-                labels_json=json.dumps({}),
-                extra_field="not allowed",
+            GeneratedWidget.model_validate(
+                {
+                    "source_tsx": "export default function Widget() { return <div>Test</div>; }",
+                    "params_schema_json": json.dumps({"type": "object"}),
+                    "usage_params_json": json.dumps({}),
+                    "extra_param_sets_json": json.dumps([]),
+                    "labels_json": json.dumps({}),
+                    "extra_field": "not allowed",
+                }
             )
         # Pydantic rejects extra fields with extra="forbid"
 
@@ -161,17 +165,16 @@ class TestGeneratedWidget:
         assert result[1] == json.dumps({"count": 10})
         assert result[2] == json.dumps({"count": 15})
 
-    def test_param_set_names(self) -> None:
-        """Test param_set_names returns correct names."""
+    def test_param_sets_returns_usage_first(self) -> None:
+        """Test param_sets returns usage parameters first, then the extra sets."""
         widget = GeneratedWidget(
             source_tsx="export default function Widget() { return <div>Test</div>; }",
             params_schema_json=json.dumps({"type": "object"}),
-            usage_params_json=json.dumps({}),
-            extra_param_sets_json=json.dumps([{}, {}]),
+            usage_params_json=json.dumps({"count": 5}),
+            extra_param_sets_json=json.dumps([{"count": 10}]),
             labels_json=json.dumps({}),
         )
-        names = widget.param_set_names()
-        assert names == ["Default", "Test 2", "Test 3"]
+        assert widget.param_sets() == [{"count": 5}, {"count": 10}]
 
 
 class TestJudgeIssue:
@@ -265,7 +268,7 @@ class TestJudgeVerdict:
 class TestDesignCatalog:
     """Tests for DesignCatalog loading and validation."""
 
-    def test_load_valid_catalog(self, tmp_path) -> None:
+    def test_load_valid_catalog(self, tmp_path: Path) -> None:
         """Test loading a valid catalog.json."""
         catalog_data = {
             "catalogVersion": 1,
@@ -332,45 +335,36 @@ class TestCatalogFromProject:
 
     def test_load_project_catalog(self) -> None:
         """Test loading the actual catalog.json from backend/resources."""
-        catalog_path = "backend/resources/catalog.json"
-        try:
-            catalog = load_design_catalog(catalog_path)
-            assert catalog.catalogVersion == 1
-            assert len(catalog.design.checklist) == 10
-            assert len(catalog.token_names) > 0
-            # Check UI exports matches expected
-            expected_exports = ["Button", "Slider", "StepControls", "Toggle"]
-            for export in expected_exports:
-                assert export in catalog.ui_components, f"{export} not in ui_exports"
-        except FileNotFoundError:
-            pytest.skip("catalog.json not found at backend/resources/catalog.json")
+        catalog = load_design_catalog(DEFAULT_DESIGN_CATALOG_PATH)
+        assert catalog.catalogVersion == 1
+        assert len(catalog.design.checklist) == 10
+        assert len(catalog.token_names) > 0
+        # Check UI exports matches expected
+        expected_exports = ["Button", "Slider", "StepControls", "Toggle"]
+        for export in expected_exports:
+            assert export in catalog.ui_components, f"{export} not in ui_exports"
 
     def test_checklist_rules_exact_match(self) -> None:
         """Test that checklist rules match the canonical versions."""
-        catalog_path = "backend/resources/catalog.json"
-        try:
-            catalog = load_design_catalog(catalog_path)
+        catalog = load_design_catalog(DEFAULT_DESIGN_CATALOG_PATH)
 
-            # Check exact rule text from docs
-            check_map = {c.id: c for c in catalog.checklist}
+        # Check exact rule text from docs
+        check_map = {c.id: c for c in catalog.checklist}
 
-            # DS-01: Colors, spacing, radii and durations use only var(--g-*) tokens
-            ds01 = check_map.get("DS-01")
-            assert ds01 is not None
-            assert "var(--g-*)" in ds01.rule.lower() or "var(--g-" in ds01.rule
+        # DS-01: Colors, spacing, radii and durations use only var(--g-*) tokens
+        ds01 = check_map.get("DS-01")
+        assert ds01 is not None
+        assert "var(--g-*)" in ds01.rule.lower() or "var(--g-" in ds01.rule
 
-            # DS-03: All UI text comes from labels or params
-            ds03 = check_map.get("DS-03")
-            assert ds03 is not None
-            assert "labels" in ds03.rule.lower() and "params" in ds03.rule.lower()
+        # DS-03: All UI text comes from labels or params
+        ds03 = check_map.get("DS-03")
+        assert ds03 is not None
+        assert "labels" in ds03.rule.lower() and "params" in ds03.rule.lower()
 
-            # DS-10: RENDER WITHOUT CONSOLE ERRORS
-            ds10 = check_map.get("DS-10")
-            assert ds10 is not None
-            assert "console" in ds10.rule.lower()
-
-        except FileNotFoundError:
-            pytest.skip("catalog.json not found at backend/resources/catalog.json")
+        # DS-10: RENDER WITHOUT CONSOLE ERRORS
+        ds10 = check_map.get("DS-10")
+        assert ds10 is not None
+        assert "console" in ds10.rule.lower()
 
 
 class TestValidateAgainstSchema:
@@ -396,4 +390,4 @@ class TestValidateAgainstSchema:
         }
         data = {"value": 42}
         with pytest.raises(ValueError):
-            validate_against_schema(data, schema)  # type: ignore[arg-type]
+            validate_against_schema(data, schema)
