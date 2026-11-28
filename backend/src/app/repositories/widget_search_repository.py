@@ -30,6 +30,7 @@ from src.app.models.widget import Widget
 from src.app.models.widget_description import WidgetDescription
 
 EF_SEARCH = 100
+MAX_EF_SEARCH = 1000
 
 
 class WidgetSearchRepository(WidgetSearchRepositoryProtocol):
@@ -49,7 +50,9 @@ class WidgetSearchRepository(WidgetSearchRepositoryProtocol):
         # pgvector's candidate list must be at least as large as the number
         # of rows requested from the index, otherwise a configured overfetch
         # above EF_SEARCH can be silently truncated.
-        ef_search = max(EF_SEARCH, overfetch)
+        # Defense-in-depth: clamp to pgvector's valid hnsw.ef_search range (1..1000)
+        # even though SolverSettings already validates search_overfetch <= 1000.
+        ef_search = min(max(EF_SEARCH, overfetch), MAX_EF_SEARCH)
         await self._session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
         await self._session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
 

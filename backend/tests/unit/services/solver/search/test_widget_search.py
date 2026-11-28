@@ -380,3 +380,81 @@ def test_application_container_wires_concrete_repository_factories() -> None:
     assert search._search_repo is WidgetSearchRepository
     assert search._widget_repo is WidgetRepository
     assert search._primitive_repo is PrimitiveRepository
+
+
+class RecordingSession:
+    """Fake session that records the SET LOCAL hnsw.ef_search value."""
+
+    def __init__(self) -> None:
+        self.executed: list[str] = []
+
+    async def __aenter__(self) -> "RecordingSession":
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return
+
+    async def execute(self, statement: object) -> object:
+        stmt = str(statement)
+        if stmt.startswith("SET LOCAL"):
+            self.executed.append(stmt)
+
+        # Return a mock result for the SELECT queries
+        class MockResult:
+            def all(self) -> list[object]:
+                return []
+
+        return MockResult()
+
+
+async def test_repository_clamps_ef_search_to_pgvector_range() -> None:
+    """Overfetch above 1000 is clamped to pgvector's hnsw.ef_search max (1000)."""
+    from src.app.repositories.widget_search_repository import (
+        WidgetSearchRepository,
+    )
+
+    session = RecordingSession()
+    repo = WidgetSearchRepository(session)  # type: ignore[arg-type]
+
+    # Call with overfetch=5000 (would produce ef_search=5000 without clamp)
+    await repo.find_nearest_widgets(
+        query_vector=[0.1, 0.2, 0.3, 0.4],
+        k=5,
+        overfetch=5000,
+    )
+
+    # Verify the SET LOCAL statement was executed with clamped value
+    assert len(session.executed) == 2
+    set_stmt = session.executed[0]
+    assert "SET LOCAL hnsw.ef_search = 1000" in set_stmt
+    assert "hnsw.iterative_scan = relaxed_order" in session.executed[1]
+
+    # Also test exactly at the boundary
+    session2 = RecordingSession()
+    repo2 = WidgetSearchRepository(session2)  # type: ignore[arg-type]
+    await repo2.find_nearest_widgets(
+        query_vector=[0.1, 0.2, 0.3, 0.4],
+        k=5,
+        overfetch=1000,
+    )
+    assert "SET LOCAL hnsw.ef_search = 1000" in session2.executed[0]
+
+    # Test below EF_SEARCH (should use EF_SEARCH=100)
+    session3 = RecordingSession()
+    repo3 = WidgetSearchRepository(session3)  # type: ignore[arg-type]
+    await repo3.find_nearest_widgets(
+        query_vector=[0.1, 0.2, 0.3, 0.4],
+        k=5,
+        overfetch=50,
+    )
+    assert "SET LOCAL hnsw.ef_search = 100" in session3.executed[0]
+
+    # Test at EF_SEARCH boundary
+    session4 = RecordingSession()
+    repo4 = WidgetSearchRepository(session4)  # type: ignore[arg-type]
+    await repo4.find_nearest_widgets(
+        query_vector=[0.1, 0.2, 0.3, 0.4],
+        k=5,
+        overfetch=100,
+    )
+    assert "SET LOCAL hnsw.ef_search = 100" in session4.executed[0]

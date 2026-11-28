@@ -48,7 +48,12 @@ class SolverSettings(BaseSettings):
     search_overfetch: int = Field(
         default=40,
         ge=1,
-        description="Descriptions taken from HNSW before DISTINCT ON (story 2.3).",
+        le=1000,
+        description=(
+            "Descriptions taken from HNSW before DISTINCT ON (story 2.3). "
+            "Upper bound matches pgvector's hnsw.ef_search range (1..1000). "
+            "The repository uses max(100, overfetch) so values above 100 increase ef_search."
+        ),
     )
     search_max_distance: float = Field(
         default=0.4449,
