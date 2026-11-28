@@ -1,9 +1,10 @@
 """Code generation service for ILP 2.5 component synthesis.
 
 This module provides the service layer for generating widgets from design directives,
-including schema definitions, prompts, and preflight validation.
+including schema definitions, prompts, preflight validation, and the Judge.
 """
 
+from src.app.services.solver.codegen.judge import Judge
 from src.app.services.solver.codegen.schemas import (
     DEFAULT_DESIGN_CATALOG_PATH,
     ChecklistRule,
@@ -20,6 +21,7 @@ __all__ = [
     "ChecklistRule",
     "DesignCatalog",
     "GeneratedWidget",
+    "Judge",
     "JudgeIssue",
     "JudgeVerdict",
     "load_design_catalog",
