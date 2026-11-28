@@ -12,7 +12,7 @@ protocols; SQL stays in ``WidgetSearchRepository`` and ORM rows become
 ``WidgetCandidate`` at the boundary.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from time import perf_counter
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -36,6 +36,7 @@ class WidgetSearch:
         session_factory: async_sessionmaker[AsyncSession],
         embeddings: EmbeddingServiceInterface,
         catalog: PrimitiveCatalog | None = None,
+        catalog_provider: Callable[[], Awaitable[PrimitiveCatalog]] | None = None,
         settings: SolverSettings,
         metrics: MetricsCollector,
         search_repo: Callable[[AsyncSession], WidgetSearchRepositoryProtocol],
@@ -45,6 +46,7 @@ class WidgetSearch:
         self._session_factory = session_factory
         self._embeddings = embeddings
         self._catalog = catalog
+        self._catalog_provider = catalog_provider
         self._settings = settings
         self._metrics = metrics
         self._search_repo = search_repo
@@ -114,8 +116,18 @@ class WidgetSearch:
             )
 
     async def _resolve_hint(self, session: AsyncSession, primitive_hint: str | None) -> str | None:
+        """Resolve the soft primitive filter; unknown ids are ignored.
+
+        The snapshot of the catalog is authoritative when the process has one
+        (story 2.4 loads it from the ``primitives`` table). Without a
+        snapshot the table is asked directly, so a hint is never applied to
+        a primitive that does not exist.
+        """
         if not primitive_hint:
             return None
+        if self._catalog_provider is not None:
+            catalog = await self._catalog_provider()
+            return primitive_hint if primitive_hint in catalog else None
         if self._catalog is not None:
             return primitive_hint if primitive_hint in self._catalog else None
         record = await self._primitive_repo(session).get(primitive_hint)

@@ -3,7 +3,8 @@
 The resolver turns a widget directive into a concrete WidgetUsage row.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
@@ -15,10 +16,18 @@ ResolveDecision = Literal["reused", "configured", "generated", "fallback"]
 
 @dataclass(frozen=True, slots=True)
 class ResolveRequest:
-    """One widget directive with context needed for resolution."""
+    """One widget directive with context needed for resolution.
+
+    ``image_ids`` maps the image aliases used by the main pass to the real
+    ``images.id`` values; the fallback uses it to decide whether the
+    directive may fall back to the original picture. ``position`` is the
+    index of the directive inside the part and is stored in ``widget_usages``.
+    """
 
     part_id: UUID
     directive: MainPassDirective
+    image_ids: Mapping[str, UUID] = field(default_factory=dict)
+    position: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +40,7 @@ class ResolveOutcome:
     widget_id: UUID | None
     params: dict[str, object]
     degradations: tuple[Degradation, ...] = ()
+    deduplicated: bool = False
 
 
 __all__ = ["ResolveDecision", "ResolveOutcome", "ResolveRequest"]
