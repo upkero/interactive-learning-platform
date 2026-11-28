@@ -76,10 +76,24 @@ class DecisionLog:
             },
         )
 
-    def quiz_check(self, *, quiz_type: str, result: Literal["kept", "rewritten", "dropped"], reason: str) -> None:
-        self._metrics.increment_counter("quiz.generated", labels={"type": quiz_type, "outcome": result})
+    def quiz_check(
+        self,
+        *,
+        quiz_key: str,
+        quiz_type: str,
+        outcome: Literal["kept", "rewritten", "dropped"],
+        reason: str,
+    ) -> None:
+        self._metrics.increment_counter("quiz.generated", labels={"type": quiz_type, "outcome": outcome})
         self._logger.info(
-            "Quiz check.", extra={"event": "quiz.check", "type": quiz_type, "result": result, "reason": reason[:500]}
+            "Quiz check.",
+            extra={
+                "event": "quiz.check",
+                "quiz_key": quiz_key,
+                "type": quiz_type,
+                "outcome": outcome,
+                "reason": reason[:500],
+            },
         )
 
     def library_merge(
