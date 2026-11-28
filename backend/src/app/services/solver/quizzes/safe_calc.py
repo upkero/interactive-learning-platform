@@ -68,17 +68,21 @@ class UnsafeExpressionError(ValueError):
 
 
 class GivenProtocol(Protocol):
-    """Protocol for Given item."""
+    """Protocol for Given item (read-only access)."""
 
-    name: str
-    value: float
+    @property
+    def name(self) -> str: ...
+    @property
+    def value(self) -> float: ...
 
 
 class StepProtocol(Protocol):
-    """Protocol for Step item."""
+    """Protocol for Step item (read-only access)."""
 
-    name: str
-    expr: str
+    @property
+    def name(self) -> str: ...
+    @property
+    def expr(self) -> str: ...
 
 
 class NumericQuizProtocol(Protocol):
@@ -89,8 +93,10 @@ class NumericQuizProtocol(Protocol):
     - steps: sequence of objects with .name (str) and .expr (str)
     """
 
-    given: Sequence[GivenProtocol]
-    steps: Sequence[StepProtocol]
+    @property
+    def given(self) -> Sequence[GivenProtocol]: ...
+    @property
+    def steps(self) -> Sequence[StepProtocol]: ...
 
 
 def safe_eval(expr: str, names: dict[str, float]) -> float:
@@ -143,9 +149,9 @@ def _eval_node(node: ast.AST, names: dict[str, float]) -> float:
                 # Check exponent bounds to prevent overflow
                 if abs(b) > _MAX_POW_EXPONENT:
                     raise UnsafeExpressionError("Power exponent out of range.")
-                # Check base bounds for large exponents
-                if abs(a) > _MAX_POW_BASE and abs(b) > 1:
-                    raise UnsafeExpressionError("Power base too large for exponent.")
+                # Check base bounds: any base with abs > 1e6 is rejected for power
+                if abs(a) > _MAX_POW_BASE:
+                    raise UnsafeExpressionError("Power base out of range.")
             try:
                 return _BIN_OPS[type(op)](a, b)
             except ZeroDivisionError as exc:

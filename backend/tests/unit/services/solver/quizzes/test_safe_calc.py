@@ -4,11 +4,13 @@ import math
 
 import pytest
 
-from app.services.solver.quizzes.safe_calc import (
+from src.app.services.solver.quizzes.safe_calc import (
     UnsafeExpressionError,
     recompute,
     safe_eval,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class Given:
@@ -181,17 +183,34 @@ def test_power_exponent_too_large() -> None:
         safe_eval("2 ** -1001", {})
 
 
-def test_power_base_too_large_for_exponent() -> None:
-    """Test that large base with exponent > 1 is rejected."""
-    with pytest.raises(UnsafeExpressionError, match="base too large"):
+def test_power_base_out_of_range() -> None:
+    """Test that any base with abs > 1e6 is rejected for power operations."""
+    # Base > 1e6 with various exponents - all should be rejected
+    with pytest.raises(UnsafeExpressionError, match="base out of range"):
         safe_eval("1e7 ** 2", {})
 
-    with pytest.raises(UnsafeExpressionError, match="base too large"):
+    with pytest.raises(UnsafeExpressionError, match="base out of range"):
         safe_eval("1e7 ** 1.5", {})
 
-    # But base > 1e6 with exponent <= 1 should be OK
-    assert safe_eval("1e7 ** 1", {}) == 1e7
-    assert safe_eval("1e7 ** 0.5", {}) == math.sqrt(1e7)
+    with pytest.raises(UnsafeExpressionError, match="base out of range"):
+        safe_eval("1e7 ** 1", {})
+
+    with pytest.raises(UnsafeExpressionError, match="base out of range"):
+        safe_eval("1e7 ** 0.5", {})
+
+    with pytest.raises(UnsafeExpressionError, match="base out of range"):
+        safe_eval("1e7 ** 0", {})
+
+    # Negative base < -1e6
+    with pytest.raises(UnsafeExpressionError, match="base out of range"):
+        safe_eval("(-1e7) ** 2", {})
+
+    with pytest.raises(UnsafeExpressionError, match="base out of range"):
+        safe_eval("(-1e7) ** 0.5", {})
+
+    # Base exactly at boundary should be OK
+    assert safe_eval("1e6 ** 2", {}) == 1e12
+    assert safe_eval("(-1e6) ** 2", {}) == 1e12
 
 
 # --- Non-finite results ---
@@ -289,7 +308,7 @@ def test_recompute_simple() -> None:
             Step("answer", "d - 1"),
         ],
     )
-    result = recompute(quiz)  # type: ignore[arg-type]
+    result = recompute(quiz)
     assert math.isclose(result, 13.0)  # (3+4)*2 - 1 = 13
 
 
@@ -302,7 +321,7 @@ def test_recompute_pythagorean() -> None:
             Step("answer", "c"),
         ],
     )
-    result = recompute(quiz)  # type: ignore[arg-type]
+    result = recompute(quiz)
     assert math.isclose(result, 5.0)
 
 
@@ -316,7 +335,7 @@ def test_recompute_compound_interest() -> None:
             Step("answer", "P * factor"),
         ],
     )
-    result = recompute(quiz)  # type: ignore[arg-type]
+    result = recompute(quiz)
     expected = 1000 * (1.05**10)
     assert math.isclose(result, expected, rel_tol=1e-9)
 
@@ -332,7 +351,7 @@ def test_recompute_quadratic() -> None:
             Step("answer", "(-b + sqrt_disc) / (2*a)"),
         ],
     )
-    result = recompute(quiz)  # type: ignore[arg-type]
+    result = recompute(quiz)
     assert math.isclose(result, 2.0)  # roots are 1 and 2, we take the larger
 
 
@@ -347,7 +366,7 @@ def test_recompute_trigonometric() -> None:
             Step("answer", "sin_x**2 + cos_x**2"),
         ],
     )
-    result = recompute(quiz)  # type: ignore[arg-type]
+    result = recompute(quiz)
     assert math.isclose(result, 1.0, rel_tol=1e-9)
 
 
@@ -362,7 +381,7 @@ def test_recompute_step_order() -> None:
             Step("answer", "c * x"),  # 6
         ],
     )
-    result = recompute(quiz)  # type: ignore[arg-type]
+    result = recompute(quiz)
     assert math.isclose(result, 6.0)
 
 
@@ -374,7 +393,7 @@ def test_recompute_single_step() -> None:
             Step("answer", "a * 2"),
         ],
     )
-    result = recompute(quiz)  # type: ignore[arg-type]
+    result = recompute(quiz)
     assert math.isclose(result, 10.0)
 
 
@@ -387,7 +406,7 @@ def test_recompute_propagates_errors() -> None:
         ],
     )
     with pytest.raises(UnsafeExpressionError, match="Division by zero"):
-        recompute(quiz)  # type: ignore[arg-type]
+        recompute(quiz)
 
 
 def test_recompute_unknown_given() -> None:
@@ -400,7 +419,7 @@ def test_recompute_unknown_given() -> None:
         ],
     )
     with pytest.raises(UnsafeExpressionError, match="Unsupported syntax"):
-        recompute(quiz)  # type: ignore[arg-type]
+        recompute(quiz)
 
 
 # --- Syntax error handling ---
@@ -437,7 +456,3 @@ def test_function_wrong_arg_count() -> None:
     # round takes 1 or 2 args
     assert safe_eval("round(1.5)", {}) == 2.0
     assert safe_eval("round(1.5, 0)", {}) == 2.0
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
