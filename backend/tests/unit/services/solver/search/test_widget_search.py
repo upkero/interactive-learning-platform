@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.solver.widget_candidate import WidgetMatch
-from src.app.contracts.widgets import WidgetKind, WidgetRecord
+from src.app.contracts.widgets import PrimitiveRecord, WidgetKind, WidgetRecord
 from src.app.core.settings.solver import SolverSettings
 from src.app.exceptions.embeddings import EmbeddingResultMismatchError
 from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
@@ -18,7 +18,6 @@ from src.app.interfaces.repositories.widget_search import WidgetSearchRepository
 from src.app.repositories.primitive_repository import PrimitiveRepository
 from src.app.repositories.widget_repository import WidgetRepository
 from src.app.repositories.widget_search_repository import WidgetSearchRepository
-from src.app.services.solver.library.primitive_catalog import PrimitiveCatalog
 from src.app.services.solver.search.widget_search import WidgetSearch
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 from tests.support.fakes.repositories.widgets import FakePrimitiveRepository, FakeWidgetRepository
@@ -77,18 +76,17 @@ def _search(
     widgets: FakeWidgetRepository,
     embeddings: FakeEmbeddingService,
     responses: list[list[WidgetMatch]],
-    catalog: PrimitiveCatalog | None = None,
+    primitives: FakePrimitiveRepository | None = None,
     settings: SolverSettings | None = None,
     metrics: RecordingMetricsCollector | None = None,
 ) -> tuple[WidgetSearch, ScriptedSearchRepository, RecordingMetricsCollector]:
     repository = ScriptedSearchRepository(responses)
-    primitives = FakePrimitiveRepository()
+    primitives = primitives or FakePrimitiveRepository()
     collector = metrics or RecordingMetricsCollector()
     session_factory = cast(async_sessionmaker[AsyncSession], lambda: FakeSession())
     search = WidgetSearch(
         session_factory=session_factory,
         embeddings=embeddings,
-        catalog=catalog or PrimitiveCatalog(),
         settings=settings or _settings(),
         metrics=collector,
         search_repo=lambda _session: repository,
@@ -114,6 +112,10 @@ async def _widget(
 
 async def test_search_normalises_intent_and_returns_candidates() -> None:
     widgets = FakeWidgetRepository()
+    primitives = FakePrimitiveRepository()
+    await primitives.upsert(
+        primitive_id="three-frame", version="1.0.0", description="three-frame", modes=["explore"], params_schema={}
+    )
     first = await _widget(widgets, primitive_id="three-frame")
     second = await _widget(widgets, primitive_id="key-terms")
     embeddings = FakeEmbeddingService()
@@ -126,7 +128,7 @@ async def test_search_normalises_intent_and_returns_candidates() -> None:
                 WidgetMatch(widget_id=second.id, matched_text="other description", distance=0.4),
             ]
         ],
-        catalog=PrimitiveCatalog(["three-frame"]),
+        primitives=primitives,
     )
 
     candidates = await search.search("  show   the\nweight  ", k=2, primitive_hint="three-frame")
@@ -155,12 +157,16 @@ async def test_search_normalises_intent_and_returns_candidates() -> None:
 
 async def test_unknown_primitive_hint_is_ignored() -> None:
     widgets = FakeWidgetRepository()
+    primitives = FakePrimitiveRepository()
+    await primitives.upsert(
+        primitive_id="three-frame", version="1.0.0", description="three-frame", modes=["explore"], params_schema={}
+    )
     widget = await _widget(widgets)
     search, repository, metrics = _search(
         widgets=widgets,
         embeddings=FakeEmbeddingService(),
         responses=[[WidgetMatch(widget_id=widget.id, matched_text="d", distance=0.1)]],
-        catalog=PrimitiveCatalog(["three-frame"]),
+        primitives=primitives,
     )
 
     await search.search("intent", primitive_hint="no-such-primitive")
@@ -171,6 +177,10 @@ async def test_unknown_primitive_hint_is_ignored() -> None:
 
 async def test_short_filtered_result_is_filled_without_filter() -> None:
     widgets = FakeWidgetRepository()
+    primitives = FakePrimitiveRepository()
+    await primitives.upsert(
+        primitive_id="three-frame", version="1.0.0", description="three-frame", modes=["explore"], params_schema={}
+    )
     first = await _widget(widgets, primitive_id="three-frame")
     second = await _widget(widgets, primitive_id="key-terms")
     third = await _widget(widgets, primitive_id="key-terms")
@@ -185,7 +195,7 @@ async def test_short_filtered_result_is_filled_without_filter() -> None:
                 WidgetMatch(widget_id=third.id, matched_text="c", distance=0.4),
             ],
         ],
-        catalog=PrimitiveCatalog(["three-frame"]),
+        primitives=primitives,
     )
 
     candidates = await search.search("intent", k=3, primitive_hint="three-frame")
@@ -197,6 +207,10 @@ async def test_short_filtered_result_is_filled_without_filter() -> None:
 
 async def test_far_filtered_match_does_not_block_fallback() -> None:
     widgets = FakeWidgetRepository()
+    primitives = FakePrimitiveRepository()
+    await primitives.upsert(
+        primitive_id="three-frame", version="1.0.0", description="three-frame", modes=["explore"], params_schema={}
+    )
     far = await _widget(widgets, primitive_id="three-frame")
     near = await _widget(widgets, primitive_id="key-terms")
     search, repository, _ = _search(
@@ -209,7 +223,7 @@ async def test_far_filtered_match_does_not_block_fallback() -> None:
                 WidgetMatch(widget_id=near.id, matched_text="near", distance=0.2),
             ],
         ],
-        catalog=PrimitiveCatalog(["three-frame"]),
+        primitives=primitives,
     )
 
     candidates = await search.search("intent", k=2, primitive_hint="three-frame")
@@ -297,12 +311,16 @@ async def test_missing_widget_is_skipped() -> None:
 
 async def test_known_hint_with_enough_results_does_not_fall_back() -> None:
     widgets = FakeWidgetRepository()
+    primitives = FakePrimitiveRepository()
+    await primitives.upsert(
+        primitive_id="three-frame", version="1.0.0", description="three-frame", modes=["explore"], params_schema={}
+    )
     widget = await _widget(widgets)
     search, repository, _ = _search(
         widgets=widgets,
         embeddings=FakeEmbeddingService(),
         responses=[[WidgetMatch(widget_id=widget.id, matched_text="d", distance=0.1)]],
-        catalog=PrimitiveCatalog(["three-frame"]),
+        primitives=primitives,
     )
 
     await search.search("intent", k=1, primitive_hint="three-frame")
@@ -332,6 +350,10 @@ async def test_k_larger_than_results_returns_all_available() -> None:
 
 async def test_fallback_deduplicates_widget_ids() -> None:
     widgets = FakeWidgetRepository()
+    primitives = FakePrimitiveRepository()
+    await primitives.upsert(
+        primitive_id="three-frame", version="1.0.0", description="three-frame", modes=["explore"], params_schema={}
+    )
     first = await _widget(widgets)
     second = await _widget(widgets)
     search, _, _ = _search(
@@ -344,7 +366,7 @@ async def test_fallback_deduplicates_widget_ids() -> None:
                 WidgetMatch(widget_id=second.id, matched_text="b", distance=0.2),
             ],
         ],
-        catalog=PrimitiveCatalog(["three-frame"]),
+        primitives=primitives,
     )
 
     candidates = await search.search("intent", k=3, primitive_hint="three-frame")
@@ -458,3 +480,48 @@ async def test_repository_clamps_ef_search_to_pgvector_range() -> None:
         overfetch=100,
     )
     assert "SET LOCAL hnsw.ef_search = 100" in session4.executed[0]
+
+
+class TrackingPrimitiveRepository(FakePrimitiveRepository):
+    """Primitive repository that records calls to get()."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.get_calls: list[str] = []
+
+    async def get(self, primitive_id: str) -> PrimitiveRecord | None:
+        self.get_calls.append(primitive_id)
+        return await super().get(primitive_id)
+
+
+async def test_hint_resolution_uses_primitive_repository() -> None:
+    """Hint resolution goes through PrimitiveRepository.get().
+
+    Known hint → repository.get("three-frame") is called and filter is applied.
+    Unknown hint → repository.get("no-such-primitive") is called and filter is NOT applied.
+    """
+    widgets = FakeWidgetRepository()
+    primitives = TrackingPrimitiveRepository()
+    await primitives.upsert(
+        primitive_id="three-frame", version="1.0.0", description="three-frame", modes=["explore"], params_schema={}
+    )
+    widget = await _widget(widgets)
+
+    search, repository, _ = _search(
+        widgets=widgets,
+        embeddings=FakeEmbeddingService(),
+        responses=[[WidgetMatch(widget_id=widget.id, matched_text="d", distance=0.1)]],
+        primitives=primitives,
+    )
+
+    # Known hint
+    await search.search("intent", k=1, primitive_hint="three-frame")
+    assert primitives.get_calls == ["three-frame"]
+    assert repository.calls[0]["primitive_id"] == "three-frame"
+
+    # Unknown hint
+    primitives.get_calls.clear()
+    repository.calls.clear()
+    await search.search("intent", k=1, primitive_hint="no-such-primitive")
+    assert primitives.get_calls == ["no-such-primitive"]
+    assert repository.calls[0]["primitive_id"] is None
