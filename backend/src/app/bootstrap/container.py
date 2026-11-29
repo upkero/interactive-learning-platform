@@ -3,8 +3,6 @@ from functools import cached_property, lru_cache
 from logging import getLogger
 
 import redis.asyncio as aioredis
-from redis.asyncio.retry import Retry
-from redis.backoff import NoBackoff
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from src.app.core.clock import SystemClock
@@ -17,6 +15,7 @@ from src.app.core.settings.llm import CheapLLMSettings, LLMSettings, get_cheap_l
 from src.app.core.settings.processing import ProcessingSettings, get_processing_settings
 from src.app.core.settings.progress import get_progress_settings
 from src.app.core.settings.quota import QuotaSettings, get_quota_settings
+from src.app.core.settings.redis_utils import create_embeddings_redis_pool
 from src.app.core.settings.reports import ReportsSettings, get_reports_settings
 from src.app.core.settings.smtp import get_smtp_settings
 from src.app.core.settings.solver import SolverSettings, get_solver_settings
@@ -361,14 +360,20 @@ class ApplicationContainer:
         - socket_timeout: 1.0 s default (catches silent server; TCP accepted, no reply).
         Retry: Retry(NoBackoff(), 0) = fail fast, no retries.
         Total wait per op ~ connect + read (no retries).
+
+        The Redis URL is parsed with redis-py's own parser. All timeout and retry
+        parameters from the URL (socket_timeout, socket_connect_timeout, timeout,
+        retry_on_timeout, retry_on_error) are ignored; only the values from
+        EmbeddingsSettings are used. On first access, the pool validates the URL
+        and rejects malformed parameter names before connecting to Redis.
         """
         settings = self.embeddings_settings
-        client: aioredis.Redis = aioredis.Redis.from_url(
-            settings.cache_redis_url,
-            socket_connect_timeout=settings.cache_socket_connect_timeout_seconds,
-            socket_timeout=settings.cache_socket_timeout_seconds,
-            retry=Retry(NoBackoff(), 0),
-        )
+        pool = create_embeddings_redis_pool(settings)
+        # from_pool() transfers ownership of the pool to the client: aclose()
+        # then disconnects every pooled connection. Redis(connection_pool=...)
+        # would leave the pool open (auto_close_connection_pool=False) and leak
+        # sockets as ResourceWarning.
+        client: aioredis.Redis = aioredis.Redis.from_pool(pool)
         return client
 
     @cached_property

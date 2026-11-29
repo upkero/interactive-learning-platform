@@ -8,7 +8,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-import redis.asyncio as aioredis
 from pydantic import SecretStr, ValidationError
 from redis.connection import Connection as RedisConnection
 
@@ -25,6 +24,8 @@ from src.app.core.settings.progress import ProgressSettings
 from src.app.core.settings.rate_limit import RateLimitSettings
 from src.app.core.settings.redis_isolation import validate_redis_isolation
 from src.app.exceptions.redis import RedisIsolationConfigurationError
+
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(autouse=True)
@@ -382,12 +383,8 @@ def test_process_import_rejects_embedding_cache_collision(
 def test_container_builds_embedding_cache_client_from_dedicated_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[tuple[str, dict[str, object]]] = []
-    client = object()
-
-    def from_url(url: str, **kwargs: object) -> object:
-        calls.append((url, kwargs))
-        return client
+    """Test that container creates embeddings_redis with correct pool configuration."""
+    from src.app.core.settings.redis_utils import create_embeddings_redis_pool
 
     settings = EmbeddingsSettings(
         cache_redis_url="redis://cache.example:6379/13",
@@ -396,17 +393,34 @@ def test_container_builds_embedding_cache_client_from_dedicated_settings(
         _env_file=None,
     )
     monkeypatch.setattr(container_module, "get_embeddings_settings", lambda: settings)
-    monkeypatch.setattr(aioredis.Redis, "from_url", staticmethod(from_url))
 
-    assert ApplicationContainer().embeddings_redis is client
-    assert len(calls) == 1
-    url, kwargs = calls[0]
-    assert url == "redis://cache.example:6379/13"
-    # Verify timeout kwargs are passed (not None, > 0, socket_timeout != 0)
-    assert kwargs.get("socket_connect_timeout") == 0.5
-    assert kwargs.get("socket_timeout") == 0.5
-    assert kwargs.get("retry") is not None  # Retry(NoBackoff(), 0)
-    assert "retry_on_connect" not in kwargs  # Must not be passed (causes TypeError in redis-py 6.4.0)
+    container = ApplicationContainer()
+    client = container.embeddings_redis
+    pool = client.connection_pool
+
+    # Verify pool has correct timeouts from settings
+    assert pool.connection_kwargs.get("socket_connect_timeout") == 0.5
+    assert pool.connection_kwargs.get("socket_timeout") == 0.5
+    assert pool.connection_kwargs.get("retry") is not None  # Retry(NoBackoff(), 0)
+    assert "retry_on_connect" not in pool.connection_kwargs  # Must not be passed
+
+    # Verify URL params (host, port, db) are preserved in pool
+    assert pool.connection_kwargs.get("host") == "cache.example"
+    assert pool.connection_kwargs.get("port") == 6379
+    assert pool.connection_kwargs.get("db") == 13
+
+    # The client must own the pool. Redis(connection_pool=...) leaves the pool
+    # open (auto_close_connection_pool=False), so aclose() does not disconnect
+    # the pooled sockets and they leak as ResourceWarning.
+    assert client.auto_close_connection_pool is True
+
+    # Also verify the pool creation function works directly
+    pool2 = create_embeddings_redis_pool(settings)
+    assert pool2.connection_kwargs.get("socket_connect_timeout") == 0.5
+    assert pool2.connection_kwargs.get("socket_timeout") == 0.5
+    assert pool2.connection_kwargs.get("host") == "cache.example"
+    assert pool2.connection_kwargs.get("port") == 6379
+    assert pool2.connection_kwargs.get("db") == 13
 
 
 def test_environment_overrides_provider_and_voyage_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -522,3 +536,82 @@ def test_cache_socket_timeouts_reject_non_positive(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(ValidationError):
         _settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "Inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "INF"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "infinity"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "-inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "-Inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "-INF"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "-infinity"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "Inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "INF"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "infinity"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "-inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "-Inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "-INF"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "-infinity"),
+    ],
+)
+def test_cache_socket_timeouts_reject_infinity(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    """Infinity values must be rejected (allow_inf_nan=False)."""
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        _settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "nan"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "NaN"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "NAN"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "nan"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "NaN"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "NAN"),
+    ],
+)
+def test_cache_socket_timeouts_reject_nan(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    """NaN values must be rejected (allow_inf_nan=False)."""
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        _settings()
+
+
+def test_cache_socket_timeouts_constructor_rejects_inf_and_nan() -> None:
+    """Direct constructor calls with inf/NaN must also be rejected."""
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_connect_timeout_seconds=float("inf"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_timeout_seconds=float("inf"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_connect_timeout_seconds=float("-inf"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_timeout_seconds=float("-inf"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_connect_timeout_seconds=float("nan"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_timeout_seconds=float("nan"), _env_file=None)
+
+    # Finite values should still work
+    settings = EmbeddingsSettings(
+        cache_socket_connect_timeout_seconds=0.5,
+        cache_socket_timeout_seconds=0.5,
+        _env_file=None,
+    )
+    assert settings.cache_socket_connect_timeout_seconds == 0.5
+    assert settings.cache_socket_timeout_seconds == 0.5

@@ -50,6 +50,7 @@ class EmbeddingsSettings(EmbeddingsModelSettings):
     cache_socket_connect_timeout_seconds: float = Field(
         default=3.0,
         gt=0,
+        allow_inf_nan=False,
         validation_alias="EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT",
         description=(
             "TCP connect timeout for the embedding cache Redis client. "
@@ -60,6 +61,7 @@ class EmbeddingsSettings(EmbeddingsModelSettings):
     cache_socket_timeout_seconds: float = Field(
         default=1.0,
         gt=0,
+        allow_inf_nan=False,
         validation_alias="EMBEDDINGS_CACHE_SOCKET_TIMEOUT",
         description=(
             "Read/write timeout for the embedding cache Redis client. "
