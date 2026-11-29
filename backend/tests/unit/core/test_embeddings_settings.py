@@ -389,12 +389,24 @@ def test_container_builds_embedding_cache_client_from_dedicated_settings(
         calls.append((url, kwargs))
         return client
 
-    settings = EmbeddingsSettings(cache_redis_url="redis://cache.example:6379/13", _env_file=None)
+    settings = EmbeddingsSettings(
+        cache_redis_url="redis://cache.example:6379/13",
+        cache_socket_connect_timeout_seconds=0.5,
+        cache_socket_timeout_seconds=0.5,
+        _env_file=None,
+    )
     monkeypatch.setattr(container_module, "get_embeddings_settings", lambda: settings)
     monkeypatch.setattr(aioredis.Redis, "from_url", staticmethod(from_url))
 
     assert ApplicationContainer().embeddings_redis is client
-    assert calls == [("redis://cache.example:6379/13", {})]
+    assert len(calls) == 1
+    url, kwargs = calls[0]
+    assert url == "redis://cache.example:6379/13"
+    # Verify timeout kwargs are passed (not None, > 0, socket_timeout != 0)
+    assert kwargs.get("socket_connect_timeout") == 0.5
+    assert kwargs.get("socket_timeout") == 0.5
+    assert kwargs.get("retry") is not None  # Retry(NoBackoff(), 0)
+    assert "retry_on_connect" not in kwargs  # Must not be passed (causes TypeError in redis-py 6.4.0)
 
 
 def test_environment_overrides_provider_and_voyage_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -460,6 +472,52 @@ def test_empty_voyage_key_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_positive_bounds(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        _settings()
+
+
+def test_defaults_include_cache_socket_timeouts() -> None:
+    """New fields have sensible defaults explaining the rationale."""
+    settings = _settings()
+
+    assert settings.cache_socket_connect_timeout_seconds == 3.0
+    assert settings.cache_socket_timeout_seconds == 1.0
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "expected"),
+    [
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "0.5", 0.5),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "5.0", 5.0),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "0.2", 0.2),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "2.0", 2.0),
+    ],
+)
+def test_env_overrides_cache_socket_timeouts(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, expected: float
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    settings = _settings()
+
+    if name == "EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT":
+        assert settings.cache_socket_connect_timeout_seconds == expected
+    else:
+        assert settings.cache_socket_timeout_seconds == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "0"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "-1"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "0"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "-1"),
+    ],
+)
+def test_cache_socket_timeouts_reject_non_positive(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(name, value)
 
     with pytest.raises(ValidationError):
