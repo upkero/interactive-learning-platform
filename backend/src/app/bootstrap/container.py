@@ -13,7 +13,13 @@ from src.app.core.settings.celery import get_celery_settings
 from src.app.core.settings.codegen import get_codegen_settings
 from src.app.core.settings.embeddings import EmbeddingsSettings, get_embeddings_settings
 from src.app.core.settings.ingest import IngestSettings, get_ingest_settings
-from src.app.core.settings.llm import CheapLLMSettings, LLMSettings, get_cheap_llm_settings, get_llm_settings
+from src.app.core.settings.llm import (
+    CheapLLMSettings,
+    LLMSettings,
+    get_cheap_llm_settings,
+    get_code_description_llm_settings,
+    get_llm_settings,
+)
 from src.app.core.settings.processing import ProcessingSettings, get_processing_settings
 from src.app.core.settings.progress import get_progress_settings
 from src.app.core.settings.quota import QuotaSettings, get_quota_settings
@@ -57,6 +63,7 @@ from src.app.repositories.quiz_attempt_repository import QuizAttemptRepository
 from src.app.repositories.report_repository import ReportRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
+from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
 from src.app.repositories.widget_repository import WidgetRepository
 from src.app.repositories.widget_search_repository import WidgetSearchRepository
 from src.app.repositories.widget_usage_repository import WidgetUsageRepository
@@ -86,9 +93,16 @@ from src.app.services.solver.codegen.code_generator import CodeGenerator
 from src.app.services.solver.codegen.judge import Judge
 from src.app.services.solver.codegen.schemas import load_design_catalog
 from src.app.services.solver.library.library_normalizer import LibraryNormalizer
+from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
+from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.pipeline.part_recovery import PartRecovery
 from src.app.services.solver.pipeline.stub_pipeline import StubPipeline
 from src.app.services.solver.pipeline.watchdog import Watchdog
+from src.app.services.solver.resolver.config_assembler import ConfigAssembler
+from src.app.services.solver.resolver.config_validator import ConfigValidator
+from src.app.services.solver.resolver.describer import Describer
+from src.app.services.solver.resolver.instrumented_resolver import InstrumentedResolver
+from src.app.services.solver.resolver.reranker import Reranker
 from src.app.services.solver.search.embedding_service import EmbeddingService
 from src.app.services.solver.search.instrumented_embedding_service import InstrumentedEmbeddingService
 from src.app.services.solver.search.widget_search import WidgetSearch
@@ -410,6 +424,77 @@ class ApplicationContainer:
         )
 
     @cached_property
+    def primitive_catalog_loader(self) -> PrimitiveCatalogLoader:
+        """Loader of the primitive catalog (story 2.4).
+
+        The snapshot is read from the ``primitives`` table on first use and
+        then reused by the config assembler and the config validator.
+        """
+        return PrimitiveCatalogLoader(
+            session_factory=self.session_factory,
+            primitive_repo=PrimitiveRepository,
+        )
+
+    @cached_property
+    def reranker(self) -> Reranker:
+        """Cheap model reranker for widget candidates (story 2.4.1)."""
+        return Reranker(cheap_llm=self.cheap_llm)
+
+    @cached_property
+    def config_assembler(self) -> ConfigAssembler:
+        """Builds and fixes widget configurations (story 2.4.2, 2.4.3)."""
+        return ConfigAssembler(
+            main_llm=self.main_llm,
+            catalog=self.primitive_catalog_loader,
+        )
+
+    @cached_property
+    def config_validator(self) -> ConfigValidator:
+        """Validates configurations against schema and intent (story 2.4.4)."""
+        return ConfigValidator(
+            cheap_llm=self.cheap_llm,
+            catalog=self.primitive_catalog_loader,
+        )
+
+    @cached_property
+    def widget_library(self) -> WidgetLibrary:
+        """Facade for widget library operations (story 2.4)."""
+        return WidgetLibrary(
+            session_factory=self.session_factory,
+            widget_repo=WidgetRepository,
+            widget_desc_repo=WidgetDescriptionRepository,
+            widget_usage_repo=WidgetUsageRepository,
+            primitive_repo=PrimitiveRepository,
+        )
+
+    @cached_property
+    def describer(self) -> Describer:
+        """Generates descriptions for new widgets (story 2.4.6)."""
+        return Describer(cheap_llm=self.cheap_llm, code_llm=self.code_description_llm)
+
+    @cached_property
+    def widget_resolver(self) -> InstrumentedResolver:
+        """Full resolver with degradation and instrumentation (story 2.4)."""
+        return InstrumentedResolver(
+            search=self.widget_search,
+            reranker=self.reranker,
+            assembler=self.config_assembler,
+            validator=self.config_validator,
+            library=self.widget_library,
+            describer=self.describer,
+            embeddings=self.embedding_service,
+            code_generator=None,  # Story 2.5
+            decision_log=self.decision_log,
+        )
+
+    @cached_property
+    def decision_log(self) -> DecisionLog:
+        """Decision log for resolver observability (story 1.8)."""
+        from src.app.observability.decision_log import DecisionLog
+
+        return DecisionLog(metrics=self.metrics_collector)
+
+    @cached_property
     def metrics_collector(self) -> MetricsCollector:
         return PrometheusMetricsCollector()
 
@@ -447,6 +532,18 @@ class ApplicationContainer:
         return InstrumentedLLMClient(
             client=create_llm_client(self.cheap_llm_overrides.resolve(self.llm_settings)),
             logger=getLogger("grasp.llm.cheap"),
+            metrics=self.metrics_collector,
+        )
+
+    @cached_property
+    def code_description_llm(self) -> LLMClient | None:
+        """Configure the optional vision model through the normal LLM client factory."""
+        settings = get_code_description_llm_settings().resolve(self.cheap_llm_overrides.resolve(self.llm_settings))
+        if settings is None:
+            return None
+        return InstrumentedLLMClient(
+            client=create_llm_client(settings),
+            logger=getLogger("grasp.llm.code_description"),
             metrics=self.metrics_collector,
         )
 
