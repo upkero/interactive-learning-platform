@@ -448,3 +448,49 @@ async def test_explain_of_search_uses_hnsw_index(db: AsyncEngine, session_factor
             assert_p95_below(samples, limit_ms=LATENCY_LIMIT_MS)
     finally:
         await engine.dispose()
+
+
+async def test_overfetch_at_pgvector_max_executes_without_error(session_factory: SessionFactory) -> None:
+    """Overfetch=1000 (pgvector hnsw.ef_search max) executes without pgvector error."""
+    await _primitive(session_factory, "three-frame")
+    widget = await _config_widget(
+        session_factory,
+        primitive_id="three-frame",
+        descriptions=[("main", _unit())],
+    )
+
+    async with session_factory() as session:
+        matches = await WidgetSearchRepository(session).find_nearest_widgets(
+            query_vector=_unit(),
+            k=1,
+            overfetch=1000,
+        )
+
+    assert len(matches) == 1
+    assert matches[0].widget_id == widget
+    assert matches[0].matched_text == "main"
+
+
+async def test_overfetch_above_pgvector_max_is_clamped(session_factory: SessionFactory) -> None:
+    """Overfetch above 1000 is clamped to 1000 by the repository."""
+    await _primitive(session_factory, "three-frame")
+    widget = await _config_widget(
+        session_factory,
+        primitive_id="three-frame",
+        descriptions=[("main", _unit())],
+    )
+
+    async with session_factory() as session:
+        # overfetch=2000 would exceed pgvector's hnsw.ef_search range without clamp
+        matches = await WidgetSearchRepository(session).find_nearest_widgets(
+            query_vector=_unit(),
+            k=1,
+            overfetch=2000,
+        )
+        # Verify the actual ef_search used was clamped
+        ef_search = await session.scalar(text("SHOW hnsw.ef_search"))
+
+    assert len(matches) == 1
+    assert matches[0].widget_id == widget
+    # Repository clamps to MAX_EF_SEARCH=1000
+    assert ef_search == "1000"

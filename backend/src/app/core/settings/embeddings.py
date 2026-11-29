@@ -32,7 +32,7 @@ class EmbeddingsModelSettings(BaseSettings):
         description="Pinned model revision used for BGE-M3 weights and embedding cache isolation.",
     )
 
-    model_config = SettingsConfigDict(env_prefix="EMBEDDINGS_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="EMBEDDINGS_", env_file=".env", extra="ignore", populate_by_name=True)
 
 
 class EmbeddingsPlanSettings(EmbeddingsModelSettings):
@@ -46,6 +46,26 @@ class EmbeddingsSettings(EmbeddingsModelSettings):
     cache_redis_url: str = Field(
         default="redis://localhost:6379/3",
         description="Redis database for the embedding cache (not the broker or rate-limit storage).",
+    )
+    cache_socket_connect_timeout_seconds: float = Field(
+        default=3.0,
+        gt=0,
+        validation_alias="EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT",
+        description=(
+            "TCP connect timeout for the embedding cache Redis client. "
+            "Default 3.0 s accounts for DNS + IPv6 fallback on localhost "
+            "(first resolve is ::1, Docker publishes on IPv4; 2.05 s observed)."
+        ),
+    )
+    cache_socket_timeout_seconds: float = Field(
+        default=1.0,
+        gt=0,
+        validation_alias="EMBEDDINGS_CACHE_SOCKET_TIMEOUT",
+        description=(
+            "Read/write timeout for the embedding cache Redis client. "
+            "Default 1.0 s catches a silent server (TCP accepted, no reply). "
+            "Total wait per op ~ connect + read (no retries)."
+        ),
     )
     voyage_api_key: SecretStr | None = Field(
         default=None,
@@ -63,7 +83,7 @@ class EmbeddingsSettings(EmbeddingsModelSettings):
             raise ValueError("VOYAGE_API_KEY is required when EMBEDDINGS_PROVIDER=voyage")
         return self
 
-    model_config = SettingsConfigDict(env_prefix="EMBEDDINGS_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="EMBEDDINGS_", env_file=".env", extra="ignore", populate_by_name=True)
 
 
 @lru_cache(maxsize=1)

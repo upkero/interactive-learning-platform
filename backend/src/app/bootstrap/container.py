@@ -3,6 +3,8 @@ from functools import cached_property, lru_cache
 from logging import getLogger
 
 import redis.asyncio as aioredis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from src.app.core.clock import SystemClock
@@ -352,8 +354,21 @@ class ApplicationContainer:
 
     @cached_property
     def embeddings_redis(self) -> aioredis.Redis:
-        """Dedicated cache DB: flushing it must not touch broker, progress, or rate limits."""
-        client: aioredis.Redis = aioredis.Redis.from_url(self.embeddings_settings.cache_redis_url)
+        """Dedicated cache DB: flushing it must not touch broker, progress, or rate limits.
+
+        Timeouts:
+        - socket_connect_timeout: 3.0 s default (DNS + IPv6 fallback on localhost).
+        - socket_timeout: 1.0 s default (catches silent server; TCP accepted, no reply).
+        Retry: Retry(NoBackoff(), 0) = fail fast, no retries.
+        Total wait per op ~ connect + read (no retries).
+        """
+        settings = self.embeddings_settings
+        client: aioredis.Redis = aioredis.Redis.from_url(
+            settings.cache_redis_url,
+            socket_connect_timeout=settings.cache_socket_connect_timeout_seconds,
+            socket_timeout=settings.cache_socket_timeout_seconds,
+            retry=Retry(NoBackoff(), 0),
+        )
         return client
 
     @cached_property
@@ -381,7 +396,6 @@ class ApplicationContainer:
         return WidgetSearch(
             session_factory=self.session_factory,
             embeddings=self.embedding_service,
-            catalog_provider=self.primitive_catalog_loader.get,
             settings=self.solver_settings,
             metrics=self.metrics_collector,
             search_repo=WidgetSearchRepository,
@@ -391,10 +405,10 @@ class ApplicationContainer:
 
     @cached_property
     def primitive_catalog_loader(self) -> PrimitiveCatalogLoader:
-        """Loader of the primitive catalog (stories 2.3 and 2.4).
+        """Loader of the primitive catalog (story 2.4).
 
         The snapshot is read from the ``primitives`` table on first use and
-        then reused by the search filter and by the config assembler.
+        then reused by the config assembler and the config validator.
         """
         return PrimitiveCatalogLoader(
             session_factory=self.session_factory,

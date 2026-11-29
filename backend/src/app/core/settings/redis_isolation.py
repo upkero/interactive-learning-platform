@@ -202,4 +202,15 @@ def validate_redis_isolation(
     )
 
 
-__all__ = ["RedisTarget", "validate_redis_isolation"]
+# Public helper for parsing Redis URLs (used in tests and external validation)
+def redis_target(url: str) -> RedisTarget | None:
+    """Parse a Redis URL and return the target database selection.
+
+    Uses redis-py's URL parsing semantics: the database is determined by
+    the path segment (/N) or query parameter (?db=N), with query taking
+    precedence. Returns None for non-Redis schemes (memory://, sentinel://, etc.).
+    """
+    return _redis_target(url)
+
+
+__all__ = ["RedisTarget", "redis_target", "validate_redis_isolation"]
