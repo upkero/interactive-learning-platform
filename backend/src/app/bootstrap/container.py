@@ -361,7 +361,11 @@ class ApplicationContainer:
         """
         settings = self.embeddings_settings
         pool = create_embeddings_redis_pool(settings)
-        client: aioredis.Redis = aioredis.Redis(connection_pool=pool)
+        # from_pool() transfers ownership of the pool to the client: aclose()
+        # then disconnects every pooled connection. Redis(connection_pool=...)
+        # would leave the pool open (auto_close_connection_pool=False) and leak
+        # sockets as ResourceWarning.
+        client: aioredis.Redis = aioredis.Redis.from_pool(pool)
         return client
 
     @cached_property
