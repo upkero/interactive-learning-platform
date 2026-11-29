@@ -18,13 +18,19 @@ class MergeCandidate:
     """A widget candidate for merge confirmation.
 
     Fields are exactly what the confirmation prompt needs to decide
-    interchangeability. The primary key ``id`` is a stringified UUID so
-    the JSON schema stays simple; ``kind``, ``primitive_id`` and ``mode``
-    come from the widget record; ``description`` is the canonical
-    description; ``embedding`` is the vector of the description (not of
-    paraphrases); ``usage_count`` is the number of successful uses and
-    drives the canonical-widget rule; ``created_at`` breaks ties.
-    ``params_json`` and ``source_tsx`` are optional and may be None.
+    interchangeability. The primary key ``id`` is a UUID object; it is
+    stringified only when rendered into the prompt (f-string) and in the
+    model response schema (``MergeDecision.widget_ids: list[str]``).
+    ``kind``, ``primitive_id`` and ``mode`` come from the widget record
+    and are used for grouping (widgets with different ``primitive_id`` or
+    ``mode`` never merge). ``description`` is the canonical (main)
+    description; ``embedding`` is the vector of that description (not of
+    paraphrases). ``usage_count`` is the total number of
+    ``widget_usages`` rows for this widget (all statuses), used by the
+    canonical-widget rule. ``created_at`` breaks ties when selecting the
+    canonical widget (rule: more usages → at equality kind=config →
+    earlier ``created_at``). ``params_json`` and ``source_tsx`` are
+    optional and may be None.
     """
 
     id: UUID
