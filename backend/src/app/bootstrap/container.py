@@ -356,8 +356,8 @@ class ApplicationContainer:
         The Redis URL is parsed with redis-py's own parser. All timeout and retry
         parameters from the URL (socket_timeout, socket_connect_timeout, timeout,
         retry_on_timeout, retry_on_error) are ignored; only the values from
-        EmbeddingsSettings are used. Malformed URLs (e.g., double '?') are rejected
-        at configuration time with a clear error.
+        EmbeddingsSettings are used. On first access, the pool validates the URL
+        and rejects malformed parameter names before connecting to Redis.
         """
         settings = self.embeddings_settings
         pool = create_embeddings_redis_pool(settings)
