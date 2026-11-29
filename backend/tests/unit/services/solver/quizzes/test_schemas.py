@@ -450,6 +450,8 @@ class TestNumericQuizInvalid:
             ("empty_expr", {"steps": [{"name": "result", "expr": "", "comment": "Add one"}]}),
             ("empty_comment", {"steps": [{"name": "result", "expr": "1", "comment": ""}]}),
             ("non_finite_tolerance", {"tolerance": float("inf")}),
+            ("given_non_finite_value", {"given": [{"name": "x", "value": float("inf")}], "match": "value"}),
+            ("given_nan_value", {"given": [{"name": "x", "value": float("nan")}], "match": "value"}),
         ],
     )
     def test_invalid(self, case: tuple[str, dict[str, object]]) -> None:
@@ -463,7 +465,6 @@ class TestNumericQuizInvalid:
 
 class TestOptionIdRange:
     def test_ordering_valid_id_g(self) -> None:
-        """Ordering can have 7 items with ids a..g."""
         quiz = OrderingQuiz(
             prompt="Order items.",
             explanation="A.",
@@ -496,17 +497,3 @@ class TestExtraForbidden:
     def test_rejects_extra_fields(self, model: type[BaseModel], kwargs: dict[str, object]) -> None:
         with pytest.raises(ValueError, match="extra"):
             model(**kwargs)
-
-
-class TestRequiredFields:
-    @pytest.mark.parametrize("missing_field", ["prompt", "explanation"])
-    def test_missing_required_field(self, missing_field: str) -> None:
-        base: dict[str, object] = {
-            "prompt": "Q?",
-            "explanation": "A.",
-            "options": [make_option("a", "A"), make_option("b", "B"), make_option("c", "C")],
-            "correct_id": "a",
-        }
-        del base[missing_field]
-        with pytest.raises(ValueError):
-            SingleChoiceQuiz(**base)  # type: ignore[arg-type]

@@ -29,7 +29,7 @@ class SingleChoiceQuiz(_Base):
 
     @model_validator(mode="after")
     def _check(self) -> "SingleChoiceQuiz":
-        check_options(self.options, {self.correct_id})
+        _check_options(self.options, {self.correct_id})
         return self
 
 
@@ -40,7 +40,7 @@ class MultipleChoiceQuiz(_Base):
 
     @model_validator(mode="after")
     def _check(self) -> "MultipleChoiceQuiz":
-        check_options(self.options, set(self.correct_ids))
+        _check_options(self.options, set(self.correct_ids))
         if set(o.id for o in self.options) == set(self.correct_ids):
             raise ValueError("Cannot have all options correct in multiple choice")
         if len(self.correct_ids) != len(set(self.correct_ids)):
@@ -68,7 +68,7 @@ class Given(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")]
-    value: float
+    value: float = Field(allow_inf_nan=False)
     unit: str = ""
 
 
@@ -121,7 +121,7 @@ QUIZ_SCHEMAS: dict[str, type[_Base]] = {
 }
 
 
-def check_options(options: list[Option], correct_ids: set[str]) -> None:
+def _check_options(options: list[Option], correct_ids: set[str]) -> None:
     """Validate options: unique ids, correct_ids among them, why_wrong >= 20 for wrong options.
 
     For single_choice: exactly one correct_id, all wrong options must have why_wrong >= 20.
