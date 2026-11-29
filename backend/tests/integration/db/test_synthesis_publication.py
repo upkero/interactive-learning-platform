@@ -17,6 +17,7 @@ from src.app.contracts.sandbox.run import SandboxRunResult
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.resolve import ResolveRequest
 from src.app.core.settings.solver import get_solver_settings
+from src.app.exceptions.llm import LLMOutputTruncatedError
 from src.app.exceptions.sandbox import SandboxUnavailableError
 from src.app.models.widget import Widget
 from src.app.models.widget_description import EMBEDDING_DIM
@@ -175,6 +176,35 @@ async def test_container_falls_back_with_synthesis_disabled_or_unavailable(
     assert [item.reason for item in outcome.degradations] == (["SandboxUnavailableError"] if enabled else [])
     assert ("code_generator" in container.__dict__) is enabled
 
+    async with session_factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Widget)) == 0
+        assert await WidgetUsageRepository(session).list_ready_for_part(part_id) == []
+
+
+async def test_exhausted_judge_retries_fall_back_without_publishing_code(
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: SessionFactory,
+    container: ApplicationContainer,
+    part_ids: tuple[UUID, UUID, UUID],
+) -> None:
+    _, _, part_id = part_ids
+    monkeypatch.setenv("SOLVER_SYNTH_ENABLED", "true")
+    main = FakeLLMClient(
+        structured=[create_valid_widget(), *[LLMOutputTruncatedError("incomplete verdict") for _ in range(3)]]
+    )
+    sandbox = FakeSandbox(
+        [SandboxRunResult(ok=True, compiled_js="widget", screenshots_png_base64=("light-1", "light-2", "dark-1"))]
+    )
+    cheap = FakeLLMClient()
+    _inject(monkeypatch, container, sandbox, main, cheap)
+
+    outcome = await container.widget_resolver.resolve(_request(part_id))
+
+    assert outcome.decision == "fallback"
+    assert outcome.params == {"fallback": "text"}
+    assert sandbox.request_count == 1
+    assert [request.purpose for request in main.requests] == ["codegen", "judge", "judge", "judge"]
+    assert not cheap.requests
     async with session_factory() as session:
         assert await session.scalar(select(func.count()).select_from(Widget)) == 0
         assert await WidgetUsageRepository(session).list_ready_for_part(part_id) == []

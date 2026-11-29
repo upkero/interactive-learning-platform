@@ -38,6 +38,20 @@ def test_numbers_within_5_percent_are_equal(a: float, delta: float) -> None:
     assert params_equal(a, b) is True, f"a={a}, b={b}, delta={delta}"
 
 
+@pytest.mark.parametrize(
+    ("a", "b", "expected"),
+    [
+        (10**309, 100, False),
+        (10**309, 95 * 10**307, True),
+        (10**309, 95 * 10**307 - 1, False),
+        (18 * 10**307, 1.75e308, True),
+    ],
+)
+def test_numbers_beyond_float_range(a: int, b: int | float, expected: bool) -> None:
+    assert params_equal({"value": a}, {"value": b}) is expected
+    assert params_equal({"value": b}, {"value": a}) is expected
+
+
 def test_numbers_outside_5_percent_are_not_equal() -> None:
     """Числа вне пределов ±5% от max(|a|, |b|) не считаются равными (property тест)."""
 

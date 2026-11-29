@@ -1,6 +1,8 @@
 """Parameter equality for widget deduplication (story 2.4.5)."""
 
 import json
+import math
+from fractions import Fraction
 from typing import Any
 
 NUMBER_TOLERANCE = 0.05
@@ -19,7 +21,14 @@ def params_equal(a: Any, b: Any) -> bool:
         max_abs = max(abs(a), abs(b))
         if max_abs == 0:
             return True
-        return abs(a - b) <= NUMBER_TOLERANCE * max_abs
+        try:
+            return abs(a - b) <= NUMBER_TOLERANCE * max_abs
+        except OverflowError:
+            # JSON integers can exceed the finite float range.
+            if isinstance(max_abs, float) and not math.isfinite(max_abs):
+                return False
+            tolerance = Fraction(str(NUMBER_TOLERANCE))
+            return abs(Fraction(a) - Fraction(b)) <= tolerance * Fraction(max_abs)
 
     # Dicts: same keys, all values equal recursively
     if isinstance(a, dict) and isinstance(b, dict):

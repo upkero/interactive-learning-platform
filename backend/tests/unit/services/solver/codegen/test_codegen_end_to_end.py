@@ -9,12 +9,15 @@ describes it.
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pytest
 
 from src.app.contracts.codegen.request import CodegenRequest
 from src.app.contracts.llm.image_part import ImagePart
 from src.app.contracts.llm.text_part import TextPart
 from src.app.contracts.sandbox.run import SandboxRunResult
+from src.app.exceptions.llm import LLMOutputTruncatedError
 from src.app.services.solver.codegen.code_generator import CodeGenerator
 from src.app.services.solver.codegen.judge import Judge
 from src.app.services.solver.codegen.schemas import (
@@ -72,6 +75,75 @@ def _broken_run() -> SandboxRunResult:
 
 class TestCodegenEndToEnd:
     """Story 2.5 acceptance flow: console error -> judge reject -> accept."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stage", ["codegen", "judge"])
+    async def test_truncated_response_uses_one_attempt_and_recovers(
+        self, stage: Literal["codegen", "judge"], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        draft = create_valid_widget()
+        truncated = LLMOutputTruncatedError("incomplete JSON")
+        queue: list[GeneratedWidget | JudgeVerdict | LLMOutputTruncatedError] = (
+            [truncated, draft] if stage == "codegen" else [draft, truncated]
+        )
+        queue.append(JudgeVerdict(accept=True))
+        llm = FakeLLMClient(structured=queue)
+        sandbox = FakeSandbox()
+        sandbox.queue_result(_clean_run())
+        catalog = create_sample_catalog()
+        metrics = RecordingMetricsCollector()
+        generator = CodeGenerator(
+            llm=llm,
+            sandbox=sandbox,
+            judge=Judge(llm=llm, catalog=catalog),
+            catalog=catalog,
+            settings=create_settings(),
+            decisions=create_decision_log(metrics),
+        )
+
+        with caplog.at_level("INFO"):
+            result = await generator.generate(create_sample_request())
+
+        assert result is not None and result.attempts == 2
+        assert sandbox.request_count == 1
+        rejection = next(record for record in caplog.records if record.message == "codegen.rejected")
+        assert rejection.__dict__["stage"] == stage
+        assert rejection.__dict__["attempt"] == 1
+        assert rejection.__dict__["issues"] == ["OUTPUT_TRUNCATED"]
+        assert [metric.labels["accepted"] for metric in metrics.counters_named("judge.verdicts")] == ["false", "true"]
+        if stage == "codegen":
+            assert [request.purpose for request in llm.requests] == ["codegen", "codegen", "judge"]
+            assert "OUTPUT_TRUNCATED" in llm.requests[1].messages[0].content
+        else:
+            assert [request.purpose for request in llm.requests] == ["codegen", "judge", "judge"]
+            assert llm.requests[1].messages[0].content == llm.requests[2].messages[0].content
+        judge_content = llm.requests[-1].messages[0].content
+        assert isinstance(judge_content, tuple) and isinstance(judge_content[0], TextPart)
+        assert '<labels>{"title": "Test Chart"}</labels>' in judge_content[0].text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stage", ["codegen", "judge"])
+    async def test_truncated_responses_respect_attempt_limit(self, stage: Literal["codegen", "judge"]) -> None:
+        errors = [LLMOutputTruncatedError("incomplete JSON") for _ in range(3)]
+        llm = FakeLLMClient(structured=errors if stage == "codegen" else [create_valid_widget(), *errors])
+        sandbox = FakeSandbox()
+        if stage == "judge":
+            sandbox.queue_result(_clean_run())
+        catalog = create_sample_catalog()
+        metrics = RecordingMetricsCollector()
+        generator = CodeGenerator(
+            llm=llm,
+            sandbox=sandbox,
+            judge=Judge(llm=llm, catalog=catalog),
+            catalog=catalog,
+            settings=create_settings(),
+            decisions=create_decision_log(metrics),
+        )
+
+        assert await generator.generate(create_sample_request()) is None
+        assert sandbox.request_count == (0 if stage == "codegen" else 1)
+        assert [call.purpose for call in llm.requests].count(stage) == 3
+        assert len(metrics.counters_named("judge.verdicts")) == 3
 
     @pytest.mark.asyncio
     async def test_console_error_then_judge_reject_then_accept(self) -> None:

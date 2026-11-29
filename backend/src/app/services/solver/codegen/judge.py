@@ -7,6 +7,8 @@ accept/reject decision and detailed issues.
 
 from __future__ import annotations
 
+import json
+
 from src.app.contracts.codegen.request import CodegenRequest
 from src.app.contracts.llm.image_part import ImagePart
 from src.app.contracts.llm.llm_message import LLMMessage
@@ -101,6 +103,7 @@ class Judge:
             f"<intent>{request.intent}</intent>\n\n"
             f"<source>{request.source_fragment}</source>\n\n"
             f"Mode: {request.mode}\n\n"
+            f"<labels>{json.dumps(draft.labels, ensure_ascii=False)}</labels>\n\n"
             f"<code>\n{draft.source_tsx}\n</code>\n\n"
             f"Screenshots: {screenshot_count} total. "
             f"Light-theme renders first; the last screenshot is the first parameter set in dark theme.\n"
