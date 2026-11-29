@@ -25,6 +25,8 @@ from src.app.core.settings.rate_limit import RateLimitSettings
 from src.app.core.settings.redis_isolation import validate_redis_isolation
 from src.app.exceptions.redis import RedisIsolationConfigurationError
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
