@@ -7,7 +7,6 @@ recomputed locally before any LLM call.
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,9 +21,6 @@ from src.app.services.solver.quizzes.schemas import (
     Quiz,
     SingleChoiceQuiz,
 )
-
-if TYPE_CHECKING:
-    pass
 
 
 class SolverAnswer(BaseModel):
