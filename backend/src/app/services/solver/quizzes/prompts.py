@@ -8,7 +8,6 @@ import random
 import re
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
@@ -25,10 +24,6 @@ from src.app.services.solver.quizzes.schemas import (
     Quiz,
     SingleChoiceQuiz,
 )
-
-if TYPE_CHECKING:
-    pass
-
 
 _DATA_TAG = re.compile(
     r"<(/?)\s*(source|intent|key_terms|reader_profile|feedback|previous_quiz|system|quiz_type|solver_answer)\b",
@@ -149,12 +144,8 @@ def build_generation_request(
 
     return LLMRequest(
         purpose="quiz_gen",
-        system=(
-            SystemBlock(QUIZ_SYSTEM_PROMPT, cache=True),
-        ),
-        messages=(
-            LLMMessage(role="user", content=user_content),
-        ),
+        system=(SystemBlock(QUIZ_SYSTEM_PROMPT, cache=True),),
+        messages=(LLMMessage(role="user", content=user_content),),
         max_tokens=2048,
         temperature=0.2,
         metadata=metadata,
@@ -291,12 +282,8 @@ def build_verifier_request(
 
     return LLMRequest(
         purpose="quiz_verify",
-        system=(
-            SystemBlock(VERIFY_SYSTEM_PROMPT, cache=True),
-        ),
-        messages=(
-            LLMMessage(role="user", content=user_content),
-        ),
+        system=(SystemBlock(VERIFY_SYSTEM_PROMPT, cache=True),),
+        messages=(LLMMessage(role="user", content=user_content),),
         max_tokens=1024,
         temperature=0.0,
         metadata={"quiz_key": quiz_key},
