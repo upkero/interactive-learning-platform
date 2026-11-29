@@ -4,10 +4,12 @@ This module provides the service layer for generating widgets from design direct
 including schema definitions, prompts, preflight validation, and the Judge.
 """
 
+from src.app.services.solver.codegen.code_generator import CodeGenerator
 from src.app.services.solver.codegen.judge import Judge
 from src.app.services.solver.codegen.schemas import (
     DEFAULT_DESIGN_CATALOG_PATH,
     ChecklistRule,
+    CodegenResult,
     DesignCatalog,
     GeneratedWidget,
     JudgeIssue,
@@ -19,6 +21,8 @@ from src.app.services.solver.codegen.schemas import (
 __all__ = [
     "DEFAULT_DESIGN_CATALOG_PATH",
     "ChecklistRule",
+    "CodeGenerator",
+    "CodegenResult",
     "DesignCatalog",
     "GeneratedWidget",
     "Judge",

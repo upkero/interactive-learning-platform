@@ -277,21 +277,6 @@ def load_design_catalog(catalog_path: Path | str | None = None) -> DesignCatalog
     return catalog
 
 
-def build_labels_validator() -> None:
-    """Placeholder for labels validation builder function."""
-    pass
-
-
-def build_params_schema_validator() -> None:
-    """Placeholder for params schema validation builder function."""
-    pass
-
-
-def build_params_sets_validator() -> None:
-    """Placeholder for params sets validation builder function."""
-    pass
-
-
 @dataclass(frozen=True, slots=True)
 class CodegenResult:
     """Result of a successful code generation attempt.
