@@ -1,9 +1,8 @@
 """WidgetLibrary: facade over widget repositories (story 2.4)."""
 
-import json
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -26,43 +25,20 @@ from src.app.interfaces.repositories.widgets import (
     WidgetUsageRepositoryProtocol,
 )
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    pass
 
-NUMBER_TOLERANCE = 0.05
+logger = logging.getLogger(__name__)
 
 
 def params_equal(a: Any, b: Any) -> bool:
-    """Compare params with ±5% tolerance for numbers, exact for strings/arrays/bools."""
-    # Bools must be identical (True != 1)
-    if isinstance(a, bool) or isinstance(b, bool):
-        return a is b
+    """Compare params with ±5% tolerance for numbers, exact for strings/arrays/bools.
 
-    # Numbers: ±5% tolerance
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        if a == b:
-            return True
-        max_abs = max(abs(a), abs(b))
-        if max_abs == 0:
-            return True
-        return abs(a - b) <= NUMBER_TOLERANCE * max_abs
+    Imported from deduplicator for convenience and backward compatibility.
+    """
+    from src.app.services.solver.resolver.deduplicator import params_equal as _params_equal
 
-    # Dicts: same keys, all values equal recursively
-    if isinstance(a, dict) and isinstance(b, dict):
-        if a.keys() != b.keys():
-            return False
-        return all(params_equal(a[key], b[key]) for key in a)
-
-    # Lists (arrays): exact canonical JSON equality
-    if isinstance(a, list) and isinstance(b, list):
-        return _canonical(a) == _canonical(b)
-
-    # Everything else: exact equality
-    return bool(a == b)
-
-
-def _canonical(value: Any) -> str:
-    """Canonical JSON representation for exact comparison."""
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return _params_equal(a, b)
 
 
 class WidgetLibrary:
@@ -191,7 +167,7 @@ class WidgetLibrary:
         outcome: ResolveOutcome,
         position: int = 0,
     ) -> WidgetUsageRecord:
-        """Upsert widget_usage by (part_id, directive_ref)."""
+        """Upsert widget_usage by (part_id, directive_ref). Repeats don't create new rows."""
 
         async with self._session_factory() as session, session.begin():
             usage_repo = self._widget_usage_repo(session)
@@ -207,7 +183,7 @@ class WidgetLibrary:
                 position=position,
             )
 
-            records = await usage_repo.add_many(part_id, [draft])
+            records = await usage_repo.upsert_many(part_id, [draft])
             return records[0]
 
     async def list_active_configs(self, primitive_id: str, mode: str) -> list[WidgetRecord]:

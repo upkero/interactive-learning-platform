@@ -1,20 +1,30 @@
 """Main resolver algorithm (story 2.4).
 
-Turns a widget directive into a WidgetUsage via a cascade of stages:
-search → rerank → reuse/configure → synthesize → fallback.
+Turns one widget directive into a WidgetUsage row through a cascade of
+stages: search -> rerank -> reuse/adapt -> configure -> synthesize ->
+fallback.
+
+The base class is strict: the error of a stage propagates to the caller.
+``DegradingResolver`` catches the errors of the stages and continues with
+the next branch, ``InstrumentedResolver`` writes the decision event. The
+resolver works with one directive and keeps no state between calls.
 """
 
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar
+from dataclasses import dataclass, field, replace
+from time import perf_counter
+from typing import Any, Protocol, TypeVar
 from uuid import UUID
 
 from src.app.contracts.solver.degradation import Degradation
+from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.resolve import ResolveOutcome, ResolveRequest
 from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.solver.widget_candidate import WidgetCandidate
-from src.app.interfaces.observability.metrics_collector import MetricsCollector
+from src.app.contracts.widgets import WidgetKind
+from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
 from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.resolver.config_assembler import ConfigAssembler
 from src.app.services.solver.resolver.config_validator import ConfigValidator
@@ -28,14 +38,36 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-_RESOLVE_DURATION = "widget_resolver.resolve_duration_seconds"
-_RESOLVED_COUNTER = "widget_resolver.resolved"
-_UNRESOLVED_COUNTER = "widget_resolver.unresolved"
-_DECISION_COUNTER = "widget_resolver.decisions_total"
+SEARCH_TOP_K = 5
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedWidget:
+    """Result of the synthesis branch; story 2.5 writes the code widget."""
+
+    widget_id: UUID
+    params: dict[str, object]
+
+
+class CodeGenerator(Protocol):
+    """Seam of story 2.5: generates a code widget for one directive."""
+
+    async def generate(self, directive: MainPassDirective) -> GeneratedWidget | None: ...
+
+
+@dataclass(slots=True)
+class ResolutionTrace:
+    """What one resolution saw; it lives only inside one ``resolve`` call."""
+
+    started_at: float
+    candidates: list[WidgetCandidate] = field(default_factory=list)
+    reason: str = ""
+    issues: list[str] = field(default_factory=list)
+    degradations: list[Degradation] = field(default_factory=list)
 
 
 class Resolver:
-    """Strict resolver: errors propagate outward."""
+    """Strict resolver: the errors of the stages propagate outward."""
 
     def __init__(
         self,
@@ -46,8 +78,8 @@ class Resolver:
         validator: ConfigValidator,
         library: WidgetLibrary,
         describer: Describer,
-        code_generator: Any | None = None,  # Story 2.5
-        metrics: MetricsCollector,
+        embeddings: EmbeddingServiceInterface,
+        code_generator: CodeGenerator | None = None,
     ) -> None:
         self._search = search
         self._reranker = reranker
@@ -55,153 +87,190 @@ class Resolver:
         self._validator = validator
         self._library = library
         self._describer = describer
+        self._embeddings = embeddings
         self._code_generator = code_generator
-        self._metrics = metrics
 
     async def resolve(self, request: ResolveRequest) -> ResolveOutcome:
         """Resolve one directive to a WidgetUsage outcome."""
-        trail: list[Degradation] = []
+        trace = ResolutionTrace(started_at=perf_counter())
+        outcome = await self._decide(request, trace)
+        outcome = replace(outcome, degradations=tuple(trace.degradations))
 
-        outcome = await self._decide(request, trail)
-
-        # Record decision metrics
-        self._metrics.increment_counter(
-            _DECISION_COUNTER,
-            by=1,
-            labels={"decision": outcome.decision},
-        )
-
-        # Save usage
-        await self._library.save_usage(request.part_id, outcome)
-
+        # A failure of the usage write is not degraded: the part restarts.
+        await self._library.save_usage(request.part_id, outcome, position=request.position)
+        await self._on_decided(request, outcome, trace)
         return outcome
+
+    async def _on_decided(
+        self,
+        request: ResolveRequest,
+        outcome: ResolveOutcome,
+        trace: ResolutionTrace,
+    ) -> None:
+        """Hook after the decision; the instrumented resolver logs here."""
+        return None
 
     async def _decide(
         self,
         request: ResolveRequest,
-        trail: list[Degradation],
+        trace: ResolutionTrace,
     ) -> ResolveOutcome:
         directive = request.directive
 
-        # Stage 1: Search
-        primitive_hint = None
-        if directive.primitive_hint in self._assembler._catalog:
-            primitive_hint = directive.primitive_hint
-
         candidates: list[WidgetCandidate] = await self._stage(
-            trail,
+            trace,
             "search",
             "configure",
             default=[],
             action=lambda: self._search.search(
                 directive.intent,
-                k=5,
-                primitive_hint=primitive_hint,
+                k=SEARCH_TOP_K,
+                primitive_hint=directive.primitive_hint,
             ),
         )
+        trace.candidates = list(candidates)
 
-        if not candidates:
-            return fallback_outcome(directive)
+        if candidates:
+            verdict = await self._stage(
+                trace,
+                "rerank",
+                "configure",
+                default=None,
+                action=lambda: self._reranker.choose(directive, candidates),
+            )
+            if verdict is not None:
+                trace.reason = verdict.reason
+                candidate = self._candidate_by_label(candidates, verdict.choice)
+                if candidate is not None:
+                    if verdict.fits_as_is:
+                        reused = await self._stage(
+                            trace,
+                            "reuse",
+                            "configure",
+                            default=None,
+                            action=lambda: self._reuse(request, candidate),
+                        )
+                        if reused is not None:
+                            return reused
+                    else:
+                        adapted = await self._stage(
+                            trace,
+                            "adapt",
+                            "configure",
+                            default=None,
+                            action=lambda: self._adapt(request, candidate, trace),
+                        )
+                        if adapted is not None:
+                            return adapted
 
-        # Stage 2: Rerank
-        verdict = await self._stage(
-            trail,
-            "rerank",
-            "configure",
-            default=None,
-            action=lambda: self._reranker.choose(directive, candidates),
-        )
-
-        if verdict is not None and verdict.choice is not None:
-            chosen = candidates[ord(verdict.choice[1]) - ord("1")]
-            if verdict.fits_as_is:
-                # Stage 3a: Reuse as-is
-                reused = await self._stage(
-                    trail,
-                    "reuse",
-                    "configure",
-                    default=None,
-                    action=lambda: self._reuse(request, chosen),
-                )
-                if reused is not None:
-                    return reused
-
-        # Stage 4: Configure (build or adapt)
         configured = await self._stage(
-            trail,
+            trace,
             "configure",
             "synthesize",
             default=None,
-            action=lambda: self._configure(request, trail),
+            action=lambda: self._configure(request, trace),
         )
         if configured is not None:
             return configured
 
-        # Stage 5: Synthesize (story 2.5)
         if self._code_generator is not None:
             generated = await self._stage(
-                trail,
+                trace,
                 "synthesize",
                 "fallback",
                 default=None,
-                action=lambda: self._synthesize(request, trail),
+                action=lambda: self._synthesize(request),
             )
             if generated is not None:
                 return generated
 
-        # Stage 6: Fallback
-        return fallback_outcome(directive)
+        return fallback_outcome(request)
 
     async def _stage(
         self,
-        trail: list[Degradation],
+        trace: ResolutionTrace,
         stage: str,
         fallback: str,
         *,
         default: T,
         action: Callable[[], Awaitable[T]],
     ) -> T:
-        """Execute a stage; in strict mode, let exceptions propagate."""
+        """Execute a stage; in strict mode the error propagates."""
         return await action()
+
+    def _candidate_by_label(
+        self,
+        candidates: list[WidgetCandidate],
+        label: str | None,
+    ) -> WidgetCandidate | None:
+        """Translate the label of the model into a candidate.
+
+        A label outside the list of candidates is an answer of ``null`` and
+        is written to the journal by the instrumented resolver.
+        """
+        if label is None:
+            return None
+        try:
+            index = int(label[1:]) - 1
+        except ValueError:
+            index = -1
+        if index < 0 or index >= len(candidates):
+            logger.warning("Resolver: candidate label %s is outside the offered list.", label)
+            return None
+        return candidates[index]
 
     async def _reuse(
         self,
         request: ResolveRequest,
         candidate: WidgetCandidate,
     ) -> ResolveOutcome | None:
-        """Reuse candidate as-is or adapt params."""
-        if candidate.kind.name == "CODE":
-            # For code widgets, check shape compatibility
-            return ResolveOutcome(
-                directive_ref=request.directive.ref,
-                decision="reused",
-                status="ready",
-                widget_id=candidate.widget_id,
-                params=candidate.params or {},
-            )
+        """Use the found widget as it is: the data of the fragment matches."""
+        return ResolveOutcome(
+            directive_ref=request.directive.ref,
+            decision="reused",
+            status="ready",
+            widget_id=candidate.widget_id,
+            params=dict(candidate.params or {}),
+        )
 
-        # For config widgets, adapt params
+    async def _adapt(
+        self,
+        request: ResolveRequest,
+        candidate: WidgetCandidate,
+        trace: ResolutionTrace,
+    ) -> ResolveOutcome | None:
+        """Replace the parameters of the found widget with the new data.
+
+        The widget itself is not copied: the new parameters are stored in
+        ``widget_usages.params`` and the frontend prefers them over the
+        parameters of the widget.
+        """
         config = await self._assembler.adapt(candidate, request.directive)
         if config is None:
             return None
 
-        check = await self._validator.check(request.directive, config)
-        if not check.ok:
-            return None
+        if candidate.kind is WidgetKind.CODE:
+            if not _same_shape(candidate.params or {}, config.params):
+                logger.warning("Resolver: the adapted code widget has a different parameter shape.")
+                return None
+        else:
+            check = await self._validator.check(request.directive, config)
+            if not check.ok:
+                trace.issues.extend(check.issues)
+                return None
 
-        widget_id, _ = await self._library.save_config(config, part_id=request.part_id)
         return ResolveOutcome(
             directive_ref=request.directive.ref,
-            decision="configured",
+            decision="reused",
             status="ready",
-            widget_id=widget_id,
-            params=config.params,
+            widget_id=candidate.widget_id,
+            params=dict(config.params),
         )
 
     async def _configure(
         self,
         request: ResolveRequest,
-        trail: list[Degradation],
+        trace: ResolutionTrace,
     ) -> ResolveOutcome | None:
         """Build and validate a new configuration."""
         config = await self._assembler.build(request.directive)
@@ -209,18 +278,19 @@ class Resolver:
             return None
 
         check = await self._validator.check(request.directive, config)
+        trace.issues.extend(check.issues)
         if not check.ok:
-            # One fix attempt - need to convert ValidConfig to ConfigDraft
             draft = ConfigDraft(
                 primitive_id=config.primitive_id,
                 mode=config.mode,
-                params_json=json.dumps(config.params),
-                reason="auto-generated for fix attempt",
+                params_json=config.params_json or json.dumps(config.params, ensure_ascii=False),
+                reason="the configuration failed validation",
             )
             fixed = await self._assembler.fix(request.directive, draft, check.issues)
             if fixed is None:
                 return None
             check = await self._validator.check(request.directive, fixed)
+            trace.issues.extend(check.issues)
             if not check.ok:
                 return None
             config = fixed
@@ -228,9 +298,8 @@ class Resolver:
         widget_id, created = await self._library.save_config(config, part_id=request.part_id)
 
         if created:
-            # Generate descriptions
             await self._stage(
-                trail,
+                trace,
                 "describe",
                 "unindexed_widget",
                 default=None,
@@ -242,7 +311,8 @@ class Resolver:
             decision="configured",
             status="ready",
             widget_id=widget_id,
-            params=config.params,
+            params=dict(config.params),
+            deduplicated=not created,
         )
 
     async def _describe_new_widget(
@@ -250,99 +320,59 @@ class Resolver:
         widget_id: UUID,
         config: ValidConfig,
     ) -> None:
-        """Generate and save descriptions for a new config widget."""
-        # Get primitive record for description
-        # This would need a primitive repo - simplified for now
-        pass
+        """Describe a new widget and index the descriptions."""
+        record = await self._assembler.primitive_record(config.primitive_id)
+        if record is None:
+            raise LookupError(f"primitive {config.primitive_id} is not in the catalog")
+
+        draft = await self._describer.describe_config(widget_id, config, record)
+        texts = [draft.description, *draft.paraphrases]
+        vectors = await self._embeddings.embed(texts)
+        if len(vectors) != len(texts):
+            raise ValueError("the embedding service returned a different number of vectors")
+
+        await self._library.add_descriptions(widget_id, draft.description, draft.paraphrases, vectors)
 
     async def _synthesize(
         self,
         request: ResolveRequest,
-        trail: list[Degradation],
     ) -> ResolveOutcome | None:
-        """Code generation path (story 2.5)."""
+        """Synthesis branch; the generator itself is story 2.5."""
         if self._code_generator is None:
             return None
-        # Placeholder for story 2.5
-        return None
-
-
-class DegradingResolver(Resolver):
-    """Resolver that catches exceptions and degrades to the next stage."""
-
-    async def _stage(
-        self,
-        trail: list[Degradation],
-        stage: str,
-        fallback: str,
-        *,
-        default: T,
-        action: Callable[[], Awaitable[T]],
-    ) -> T:
-        try:
-            return await action()
-        except Exception as exc:  # CancelledError is BaseException, not caught
-            logger.warning(
-                "Resolver stage %s failed, falling back to %s.",
-                stage,
-                fallback,
-                exc_info=True,
-            )
-            trail.append(Degradation(stage=stage, reason=type(exc).__name__, fallback=fallback))
-            return default
-
-
-class InstrumentedResolver(Resolver):
-    """Resolver with decision logging and metrics."""
-
-    def __init__(
-        self,
-        *,
-        search: WidgetSearch,
-        reranker: Reranker,
-        assembler: ConfigAssembler,
-        validator: ConfigValidator,
-        library: WidgetLibrary,
-        describer: Describer,
-        code_generator: Any | None = None,
-        metrics: MetricsCollector,
-        decision_log: Any,  # DecisionLog from observability
-    ) -> None:
-        super().__init__(
-            search=search,
-            reranker=reranker,
-            assembler=assembler,
-            validator=validator,
-            library=library,
-            describer=describer,
-            code_generator=code_generator,
-            metrics=metrics,
-        )
-        self._decision_log = decision_log
-
-    async def resolve(self, request: ResolveRequest) -> ResolveOutcome:
-        trail: list[Degradation] = []
-        outcome = await self._decide(request, trail)
-
-        # Log decision
-        if self._decision_log:
-            await self._decision_log.log_resolver_decision(
-                part_id=request.part_id,
-                directive_ref=request.directive.ref,
-                decision=outcome.decision,
-                widget_id=outcome.widget_id,
-                candidates=[],  # Would need to pass candidates
-                degradations=trail,
-            )
-
-        self._metrics.increment_counter(
-            _DECISION_COUNTER,
-            by=1,
-            labels={"decision": outcome.decision},
+        generated = await self._code_generator.generate(request.directive)
+        if generated is None:
+            return None
+        return ResolveOutcome(
+            directive_ref=request.directive.ref,
+            decision="generated",
+            status="ready",
+            widget_id=generated.widget_id,
+            params=dict(generated.params),
         )
 
-        await self._library.save_usage(request.part_id, outcome)
-        return outcome
+
+def _value_type(value: object) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    if value is None:
+        return "null"
+    return type(value).__name__
 
 
-__all__ = ["DegradingResolver", "InstrumentedResolver", "Resolver"]
+def _same_shape(expected: dict[str, Any], actual: dict[str, Any]) -> bool:
+    """Compare the keys and the value types of two parameter objects."""
+    if expected.keys() != actual.keys():
+        return False
+    return all(_value_type(expected[key]) == _value_type(actual[key]) for key in expected)
+
+
+__all__ = ["CodeGenerator", "GeneratedWidget", "ResolutionTrace", "Resolver"]

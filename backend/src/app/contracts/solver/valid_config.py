@@ -12,6 +12,7 @@ class ValidConfig:
     mode: str
     params: dict[str, Any]
     primitive_version: int
+    params_json: str | None = None
 
     @property
     def key(self) -> tuple[str, str, tuple[tuple[str, Any], ...]]:

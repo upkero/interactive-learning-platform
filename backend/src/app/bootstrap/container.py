@@ -5,7 +5,6 @@ from logging import getLogger
 import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from src.app.contracts.widgets import PrimitiveRecord
 from src.app.core.clock import SystemClock
 from src.app.core.settings.app import get_app_settings
 from src.app.core.settings.auth import AuthSettings, get_auth_settings
@@ -78,7 +77,7 @@ from src.app.services.quota.quota_service import QuotaService
 from src.app.services.reports.report_service import ReportService
 from src.app.services.sharing.sharing_service import SharingService
 from src.app.services.solver.library.library_normalizer import LibraryNormalizer
-from src.app.services.solver.library.primitive_catalog import PrimitiveCatalog
+from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
 from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.pipeline.part_recovery import PartRecovery
 from src.app.services.solver.pipeline.stub_pipeline import StubPipeline
@@ -86,8 +85,8 @@ from src.app.services.solver.pipeline.watchdog import Watchdog
 from src.app.services.solver.resolver.config_assembler import ConfigAssembler
 from src.app.services.solver.resolver.config_validator import ConfigValidator
 from src.app.services.solver.resolver.describer import Describer
+from src.app.services.solver.resolver.instrumented_resolver import InstrumentedResolver
 from src.app.services.solver.resolver.reranker import Reranker
-from src.app.services.solver.resolver.resolver import InstrumentedResolver
 from src.app.services.solver.search.embedding_service import EmbeddingService
 from src.app.services.solver.search.instrumented_embedding_service import InstrumentedEmbeddingService
 from src.app.services.solver.search.widget_search import WidgetSearch
@@ -382,7 +381,7 @@ class ApplicationContainer:
         return WidgetSearch(
             session_factory=self.session_factory,
             embeddings=self.embedding_service,
-            catalog=self.primitive_catalog,
+            catalog_provider=self.primitive_catalog_loader.get,
             settings=self.solver_settings,
             metrics=self.metrics_collector,
             search_repo=WidgetSearchRepository,
@@ -391,11 +390,16 @@ class ApplicationContainer:
         )
 
     @cached_property
-    def primitive_catalog(self) -> PrimitiveCatalog:
-        """Primitive catalog for soft search filter (built once per process)."""
-        # The catalog is populated from the database on first access
-        # For now, return empty catalog; will be synced in story 2.4
-        return PrimitiveCatalog()
+    def primitive_catalog_loader(self) -> PrimitiveCatalogLoader:
+        """Loader of the primitive catalog (stories 2.3 and 2.4).
+
+        The snapshot is read from the ``primitives`` table on first use and
+        then reused by the search filter and by the config assembler.
+        """
+        return PrimitiveCatalogLoader(
+            session_factory=self.session_factory,
+            primitive_repo=PrimitiveRepository,
+        )
 
     @cached_property
     def reranker(self) -> Reranker:
@@ -405,25 +409,18 @@ class ApplicationContainer:
     @cached_property
     def config_assembler(self) -> ConfigAssembler:
         """Builds and fixes widget configurations (story 2.4.2, 2.4.3)."""
-        assembler = ConfigAssembler(
+        return ConfigAssembler(
             main_llm=self.main_llm,
-            catalog=self.primitive_catalog,
+            catalog=self.primitive_catalog_loader,
         )
-        # Inject primitive repo for schema lookups
-        assembler._get_primitive_record = self._get_primitive_record_impl  # type: ignore[method-assign]
-        return assembler
-
-    async def _get_primitive_record_impl(self, primitive_id: str) -> PrimitiveRecord | None:
-        """Get primitive record from repository."""
-
-        async with self.session_factory() as session:
-            repo = PrimitiveRepository(session)
-            return await repo.get(primitive_id)
 
     @cached_property
     def config_validator(self) -> ConfigValidator:
         """Validates configurations against schema and intent (story 2.4.4)."""
-        return ConfigValidator(cheap_llm=self.cheap_llm)
+        return ConfigValidator(
+            cheap_llm=self.cheap_llm,
+            catalog=self.primitive_catalog_loader,
+        )
 
     @cached_property
     def widget_library(self) -> WidgetLibrary:
@@ -451,8 +448,8 @@ class ApplicationContainer:
             validator=self.config_validator,
             library=self.widget_library,
             describer=self.describer,
+            embeddings=self.embedding_service,
             code_generator=None,  # Story 2.5
-            metrics=self.metrics_collector,
             decision_log=self.decision_log,
         )
 

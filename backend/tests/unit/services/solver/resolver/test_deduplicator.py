@@ -32,12 +32,9 @@ def test_numbers_within_5_percent_are_equal(a: float, delta: float) -> None:
     # Вычисляем b так, чтобы |a - b| < 5% от max(|a|, |b|) (строго меньше для property теста)
     max_abs = abs(a)
     offset = delta * max_abs
-    if a >= 0:
-        b = a + offset
-    else:
-        b = a - offset
+    b = a + offset if a >= 0 else a - offset
 
-    # Проверяем, что числа равны с точностью до 5%
+    # Numbers within 5 percent are equal.
     assert params_equal(a, b) is True, f"a={a}, b={b}, delta={delta}"
 
 
@@ -67,19 +64,13 @@ def test_numbers_outside_5_percent_are_not_equal() -> None:
     def inner_test(a: float, b: float) -> None:
         max_abs = max(abs(a), abs(b))
         if max_abs == 0:
-            return  # Нули уже покрыты другим тестом
+            return  # Zeros are covered by another test
 
-        if abs(a - b) <= NUMBER_TOLERANCE * max_abs:
-            # Сдвигаем b, чтобы выйти за границу (на 6%)
-            # Нужно сдвинуть b в сторону, удаляющую от a
-            if b > a:
-                b_new = b + (0.06 * max_abs)  # 6% от max_abs
-            else:
-                b_new = b - (0.06 * max_abs)
-        else:
-            b_new = b
+        # Move b outside the boundary (by 6 percent) when it is inside.
+        step = 0.06 * max_abs
+        b_new = (b + step if b > a else b - step) if abs(a - b) <= NUMBER_TOLERANCE * max_abs else b
 
-        # Для очень маленьких чисел (denormalized) tolerance работает неэффективно
+        # For denormalized numbers the tolerance does not work reliably.
         if max_abs < 1e-300:
             return
         assert params_equal(a, b_new) is False, f"a={a}, b={b_new}"
@@ -88,22 +79,18 @@ def test_numbers_outside_5_percent_are_not_equal() -> None:
 
 
 def test_number_sign_is_considered() -> None:
-    """Знак числа учитывается при сравнении (property тест)."""
+    """Numbers with different signs are never equal (property test)."""
 
     @given(
         a=st.floats(allow_nan=False, allow_infinity=False, width=64, max_value=1000, min_value=-1000),
         b=st.floats(allow_nan=False, allow_infinity=False, width=64, max_value=1000, min_value=-1000),
     )
     def inner_test(a: float, b: float) -> None:
-        # Если a и b имеют разные знаки
-        if a * b < 0 and a != 0 and b != 0:
-            max_abs = max(abs(a), abs(b))
-            # Убедимся, что разница больше 5%
-            if a >= 0:
-                b_new = -b - (NUMBER_TOLERANCE * max_abs + 0.01)
-            else:
-                b_new = -b - (NUMBER_TOLERANCE * max_abs + 0.01)
-            assert params_equal(a, b_new) is False, f"Разные знаки: a={a}, b={b_new}"
+        # Different signs: |a - b| = |a| + |b| > max(|a|, |b|), so the relative
+        # tolerance of 5 percent can never be met.
+        if a * b < 0:
+            assert params_equal(a, b) is False, f"Different signs: a={a}, b={b}"
+            assert params_equal(b, a) is False, f"Different signs: a={a}, b={b}"
 
     inner_test()
 
@@ -191,7 +178,7 @@ def test_string_unicode() -> None:
     )
 )
 def test_dict_same_keys_equal(d: dict[str, Any]) -> None:
-    """Словари с одинаковыми ключами равны."""
+    """Dictionaries with equal keys are equal."""
     assert params_equal(d, d.copy()) is True
 
 
@@ -210,7 +197,7 @@ def test_dict_same_keys_equal(d: dict[str, Any]) -> None:
     ),
 )
 def test_dict_different_keys_not_equal(d1: dict[str, Any], d2: dict[str, Any]) -> None:
-    """Словари с разными ключами не равны."""
+    """Dictionaries with different keys are not equal."""
     if d1.keys() != d2.keys():
         assert params_equal(d1, d2) is False
 
