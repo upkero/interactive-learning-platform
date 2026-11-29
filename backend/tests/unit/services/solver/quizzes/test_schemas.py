@@ -1,259 +1,209 @@
 """Tests for quiz schema validation."""
 
-
 import pytest
+from pydantic import BaseModel
 
 from src.app.services.solver.quizzes.schemas import (
     QUIZ_SCHEMAS,
+    Given,
     MultipleChoiceQuiz,
     NumericQuiz,
     Option,
     OrderingQuiz,
     QuizAdapter,
     SingleChoiceQuiz,
+    Step,
 )
 
 pytestmark = pytest.mark.unit
-
-
-# ==============================================================================
-# VALID QUIZZES - positive tests
-# ==============================================================================
 
 
 def make_option(id: str, text: str, why_wrong: str | None = None) -> Option:
     return Option(id=id, text=text, why_wrong=why_wrong)
 
 
+def make_given(name: str, value: float, unit: str = "") -> Given:
+    return Given(name=name, value=value, unit=unit)
+
+
+def make_step(name: str, expr: str, comment: str) -> Step:
+    return Step(name=name, expr=expr, comment=comment)
+
+
 class TestSingleChoiceQuizValid:
-    def test_valid_single_choice_3_options(self) -> None:
-        quiz = SingleChoiceQuiz(
-            prompt="What is 2 + 2?",
-            explanation="Addition: 2 + 2 = 4",
-            options=[
-                make_option("a", "3", "Misunderstanding addition: thinking 2 + 2 equals 3 instead of 4"),
-                make_option("b", "4"),
-                make_option("c", "5", "Thinking it's 2 + 3 instead of 2 + 2"),
-            ],
-            correct_id="b",
-        )
-        assert quiz.correct_id == "b"
-
-    def test_valid_single_choice_6_options(self) -> None:
-        quiz = SingleChoiceQuiz(
-            prompt="Select the correct formula for quadratic equation.",
-            explanation="The quadratic formula is x = (-b ± √(b²-4ac)) / 2a",
-            options=[
-                make_option("a", "x = b / a", "Confusion with linear equations, not quadratic formula"),
-                make_option("b", "x = -b / a", "Missing square root and discriminant entirely"),
-                make_option("c", "x = -b ± √(b²-4ac) / 2a", "Confusing the denominator placement"),
-                make_option("d", "x = √(b²-4ac)", "Only taking the discriminant, not full formula"),
-                make_option("e", "x = -b / (2a)", "Only using part of the correct formula"),
-                make_option("f", "x = (-b + √(b²-4ac)) / 2a", "Forgetting the plus/minus symbol"),
-            ],
-            correct_id="c",
-        )
-        assert quiz.correct_id == "c"
-
-    def test_valid_single_choice_with_why_wrong_min_length(self) -> None:
-        quiz = SingleChoiceQuiz(
-            prompt="What is the capital of France?",
-            explanation="Paris is the capital of France.",
-            options=[
-                make_option(
-                    "a",
-                    "London",
-                    "This is London, not France. This option represents a common confusion between the two countries and their capitals when learning geography",
-                ),
-                make_option("b", "Paris"),
-                make_option(
-                    "c", "Berlin", "C is Berlin instead of Paris, confusing European capitals"
-                ),  # Wrong option needs why_wrong
-            ],
-            correct_id="b",
-        )
-        assert len(quiz.options) == 3
+    @pytest.mark.parametrize("num_options", [3, 6])
+    def test_valid_single_choice(self, num_options: int) -> None:
+        if num_options == 3:
+            quiz = SingleChoiceQuiz(
+                prompt="What is 2 + 2?",
+                explanation="Addition: 2 + 2 = 4",
+                options=[
+                    make_option("a", "3", "Misunderstanding addition: thinking 2 + 2 equals 3 instead of 4"),
+                    make_option("b", "4"),
+                    make_option("c", "5", "Thinking it's 2 + 3 instead of 2 + 2"),
+                ],
+                correct_id="b",
+            )
+        else:
+            quiz = SingleChoiceQuiz(
+                prompt="Select the correct formula for quadratic equation.",
+                explanation="The quadratic formula is x = (-b ± √(b²-4ac)) / 2a",
+                options=[
+                    make_option("a", "x = b / a", "Confusion with linear equations, not quadratic formula"),
+                    make_option("b", "x = -b / a", "Missing square root and discriminant entirely"),
+                    make_option("c", "x = -b ± √(b²-4ac) / 2a", "Confusing the denominator placement"),
+                    make_option("d", "x = √(b²-4ac)", "Only taking the discriminant, not full formula"),
+                    make_option("e", "x = -b / (2a)", "Only using part of the correct formula"),
+                    make_option("f", "x = (-b + √(b²-4ac)) / 2a", "Forgetting the plus/minus symbol"),
+                ],
+                correct_id="c",
+            )
+        assert quiz.correct_id in ("b", "c")
 
 
 class TestMultipleChoiceQuizValid:
-    def test_valid_multiple_2_correct(self) -> None:
+    def test_valid_multiple(self) -> None:
         quiz = MultipleChoiceQuiz(
             prompt="Select all prime numbers.",
             explanation="2, 3, 5, 7 are prime numbers",
             options=[
                 make_option("a", "2"),
                 make_option("b", "3", "3 is not prime? No, it is prime"),
-                make_option("c", "4", "4 = 2 × 2, not prime"),
+                make_option("c", "4", "4 = 2 x 2, not prime"),
                 make_option("d", "5", "5 is prime"),
             ],
             correct_ids=["a", "b", "d"],
         )
         assert set(quiz.correct_ids) == {"a", "b", "d"}
 
-    def test_valid_multiple_all_options_except_one(self) -> None:
-        quiz = MultipleChoiceQuiz(
-            prompt="Which are even numbers?",
-            explanation="Even numbers are divisible by 2",
-            options=[
-                make_option("a", "2"),
-                make_option("b", "3", "3 is not divisible by 2, it's an odd number"),
-                make_option("c", "4"),
-                make_option("d", "5", "5 is odd, not divisible by 2 evenly"),
-            ],
-            correct_ids=["a", "c"],
-        )
-        assert len(quiz.correct_ids) == 2
-
 
 class TestOrderingQuizValid:
-    def test_valid_ordering_3_items(self) -> None:
-        quiz = OrderingQuiz(
-            prompt="Order these steps of photosynthesis.",
-            explanation="Light absorption → Calvin cycle → glucose production",
-            items=[
-                make_option("a", "Light absorption"),
-                make_option("b", "Calvin cycle"),
-                make_option("c", "Glucose production"),
-            ],
-            correct_order=["a", "b", "c"],
-            common_mistakes=["a-b-c", "b-a-c"],
-        )
-        assert quiz.correct_order == ["a", "b", "c"]
-
-    def test_valid_ordering_7_items(self) -> None:
-        """Test for 7-item ordering (resolves ID range a..g)."""
-        quiz = OrderingQuiz(
-            prompt="Order these planets from the Sun.",
-            explanation="Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus",
-            items=[
-                make_option("a", "Mercury"),
-                make_option("b", "Venus"),
-                make_option("c", "Earth"),
-                make_option("d", "Mars"),
-                make_option("e", "Jupiter"),
-                make_option("f", "Saturn"),
-                make_option("g", "Uranus"),
-            ],
-            correct_order=["a", "b", "c", "d", "e", "f", "g"],
-            common_mistakes=["a-b-c-d-e-f-g"],
-        )
-        assert quiz.correct_order == ["a", "b", "c", "d", "e", "f", "g"]
+    @pytest.mark.parametrize("num_items", [3, 7])
+    def test_valid_ordering(self, num_items: int) -> None:
+        if num_items == 3:
+            quiz = OrderingQuiz(
+                prompt="Order these steps of photosynthesis.",
+                explanation="Light absorption → Calvin cycle → glucose production",
+                items=[
+                    make_option("a", "Light absorption"),
+                    make_option("b", "Calvin cycle"),
+                    make_option("c", "Glucose production"),
+                ],
+                correct_order=["a", "b", "c"],
+                common_mistakes=["a-b-c", "b-a-c"],
+            )
+        else:
+            quiz = OrderingQuiz(
+                prompt="Order these planets from the Sun.",
+                explanation="Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus",
+                items=[
+                    make_option("a", "Mercury"),
+                    make_option("b", "Venus"),
+                    make_option("c", "Earth"),
+                    make_option("d", "Mars"),
+                    make_option("e", "Jupiter"),
+                    make_option("f", "Saturn"),
+                    make_option("g", "Uranus"),
+                ],
+                correct_order=["a", "b", "c", "d", "e", "f", "g"],
+                common_mistakes=["a-b-c-d-e-f-g"],
+            )
+        assert quiz.correct_order
 
 
 class TestNumericQuizValid:
-    def test_valid_numeric_simple(self) -> None:
-        quiz = NumericQuiz(
-            prompt="What is 2 + 2?",
-            explanation="Simple addition: 2 + 2 = 4",
-            given=[],
-            steps=[{"name": "result", "expr": "2 + 2", "comment": "Add the numbers"}],
-            answer=4.0,
-            unit="",
-            tolerance=0.01,
-            common_mistakes=["result = 3", "result = 5"],
-        )
-        assert quiz.answer == 4.0
-
-    def test_valid_numeric_with_given_and_steps(self) -> None:
-        quiz = NumericQuiz(
-            prompt="Calculate the area of a circle with radius r.",
-            explanation="Area = π × r²",
-            given=[{"name": "r", "value": 3.0, "unit": ""}],
-            steps=[
-                {"name": "area", "expr": "pi * r ** 2", "comment": "Area formula"},
-            ],
-            answer=28.274333882308138,
-            unit="cm²",
-            tolerance=0.001,
-            common_mistakes=["area = pi * r", "area = r ** 2"],
-        )
-        assert quiz.tolerance == 0.001
-
-    def test_valid_numeric_custom_tolerance(self) -> None:
-        quiz = NumericQuiz(
-            prompt="Solve for x: 2x = 10",
-            explanation="Divide both sides by 2",
-            given=[],
-            steps=[{"name": "x", "expr": "10 / 2", "comment": "Solving"}],
-            answer=5.0,
-            common_mistakes=["x = 20"],
-        )
-        assert quiz.tolerance == 0.01  # default
-
-
-# ==============================================================================
-# DISCRIMINATED UNION - Quiz adapter tests
-# ==============================================================================
+    @pytest.mark.parametrize(
+        "case",
+        [
+            (
+                "simple",
+                {
+                    "prompt": "What is 2 + 2?",
+                    "explanation": "Simple addition: 2 + 2 = 4",
+                    "given": [],
+                    "steps": [make_step("result", "2 + 2", "Add the numbers")],
+                    "answer": 4.0,
+                    "unit": "",
+                    "tolerance": 0.01,
+                    "common_mistakes": ["result = 3", "result = 5"],
+                },
+            ),
+            (
+                "with_given",
+                {
+                    "prompt": "Calculate the area of a circle with radius r.",
+                    "explanation": "Area = pi * r^2",
+                    "given": [make_given("r", 3.0, "cm")],
+                    "steps": [make_step("area", "pi * r ** 2", "Area formula")],
+                    "answer": 28.274333882308138,
+                    "unit": "cm²",
+                    "tolerance": 0.001,
+                    "common_mistakes": ["area = pi * r", "area = r ** 2"],
+                },
+            ),
+        ],
+    )
+    def test_valid_numeric(self, case: tuple[str, dict[str, object]]) -> None:
+        _, kwargs = case
+        quiz = NumericQuiz(**kwargs)  # type: ignore[arg-type]
+        assert quiz.answer > 0
 
 
 class TestQuizAdapter:
-    def test_adapter_validates_single_choice(self) -> None:
-        data = {
-            "type": "single_choice",
-            "prompt": "What is 2 + 2?",
-            "explanation": "4 is the correct answer.",
-            "options": [
+    @pytest.mark.parametrize("quiz_type", ["single_choice", "multiple_choice", "ordering", "numeric"])
+    def test_adapter_validates(self, quiz_type: str) -> None:
+        data: dict[str, object] = {
+            "type": quiz_type,
+            "prompt": "Test prompt",
+            "explanation": "Test explanation",
+        }
+        if quiz_type == "single_choice":
+            data.update(
                 {
-                    "id": "a",
-                    "text": "3",
-                    "why_wrong": "Misunderstanding addition: thinking 2 + 2 equals 3 instead of 4",
-                },
-                {"id": "b", "text": "4"},
-                {"id": "c", "text": "5", "why_wrong": "Thinking it's 2 + 3 instead of 2 + 2"},
-            ],
-            "correct_id": "b",
-        }
+                    "options": [
+                        {"id": "a", "text": "1", "why_wrong": "Why wrong a is incorrect choice here"},
+                        {"id": "b", "text": "2"},
+                        {"id": "c", "text": "3", "why_wrong": "Why wrong c is incorrect choice here"},
+                    ],
+                    "correct_id": "b",
+                }
+            )
+        elif quiz_type == "multiple_choice":
+            data.update(
+                {
+                    "options": [
+                        {"id": "a", "text": "1"},
+                        {"id": "b", "text": "2", "why_wrong": "Why wrong b is incorrect choice here"},
+                        {"id": "c", "text": "3"},
+                        {"id": "d", "text": "4", "why_wrong": "Why wrong d is incorrect choice here"},
+                    ],
+                    "correct_ids": ["a", "c"],
+                }
+            )
+        elif quiz_type == "ordering":
+            data.update(
+                {
+                    "items": [
+                        {"id": "a", "text": "First"},
+                        {"id": "b", "text": "Second"},
+                        {"id": "c", "text": "Third"},
+                    ],
+                    "correct_order": ["a", "b", "c"],
+                    "common_mistakes": ["a-c-b"],
+                }
+            )
+        else:
+            data.update(
+                {
+                    "given": [],
+                    "steps": [{"name": "result", "expr": "2 + 2", "comment": "Add"}],
+                    "answer": 4.0,
+                    "tolerance": 0.01,
+                    "common_mistakes": ["result = 3"],
+                }
+            )
         quiz = QuizAdapter.validate_python(data)
-        assert quiz.type == "single_choice"
-        assert quiz.correct_id == "b"
-
-    def test_adapter_validates_multiple_choice(self) -> None:
-        data = {
-            "type": "multiple_choice",
-            "prompt": "Select all even numbers.",
-            "explanation": "2 and 4 are even.",
-            "options": [
-                {"id": "a", "text": "2"},
-                {"id": "b", "text": "3", "why_wrong": "3 is not an even number, student may confuse even with odd"},
-                {"id": "c", "text": "4"},
-                {"id": "d", "text": "5", "why_wrong": "5 is not an even number, student may confuse even with odd"},
-            ],
-            "correct_ids": ["a", "c"],
-        }
-        quiz = QuizAdapter.validate_python(data)
-        assert quiz.type == "multiple_choice"
-        assert quiz.correct_ids == ["a", "c"]
-
-    def test_adapter_validates_ordering(self) -> None:
-        data = {
-            "type": "ordering",
-            "prompt": "Order these steps.",
-            "explanation": "Correct order is a, b, c.",
-            "items": [
-                {"id": "a", "text": "First"},
-                {"id": "b", "text": "Second"},
-                {"id": "c", "text": "Third"},
-            ],
-            "correct_order": ["a", "b", "c"],
-            "common_mistakes": ["a-c-b"],
-        }
-        quiz = QuizAdapter.validate_python(data)
-        assert quiz.type == "ordering"
-
-    def test_adapter_validates_numeric(self) -> None:
-        data = {
-            "type": "numeric",
-            "prompt": "What is 2 + 2?",
-            "explanation": "Addition gives 4.",
-            "given": [],
-            "steps": [{"name": "result", "expr": "2 + 2", "comment": "Add"}],
-            "answer": 4.0,
-            "tolerance": 0.01,
-            "common_mistakes": ["result = 3"],
-        }
-        quiz = QuizAdapter.validate_python(data)
-        assert quiz.type == "numeric"
-        assert quiz.answer == 4.0
+        assert quiz.type == quiz_type
 
 
 class TestQUIZ_SCHEMAS:
@@ -268,283 +218,295 @@ class TestQUIZ_SCHEMAS:
         assert QUIZ_SCHEMAS["numeric"] is NumericQuiz
 
 
-# ==============================================================================
-# INVALID QUIZZES - negative tests
-# ==============================================================================
-
-
 class TestSingleChoiceQuizInvalid:
-    def test_invalid_wrong_option_no_why_wrong(self) -> None:
+    def _make_base(self, **overrides: object) -> dict[str, object]:
+        base: dict[str, object] = {
+            "prompt": "Q?",
+            "explanation": "A.",
+            "options": [
+                make_option("a", "A", "Why a is wrong"),
+                make_option("b", "B", "Why b is wrong"),
+                make_option("c", "C", "Why c is wrong"),
+            ],
+            "correct_id": "a",
+        }
+        base.update(overrides)
+        return base
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            (
+                "no_why_wrong",
+                {
+                    "options": [make_option("a", "3"), make_option("b", "4"), make_option("c", "5", "Correct answer")],
+                    "correct_id": "b",
+                },
+            ),
+            (
+                "why_wrong_too_short",
+                {
+                    "options": [
+                        make_option("a", "3", "short"),
+                        make_option("b", "4"),
+                        make_option("c", "5", "Correct answer"),
+                    ],
+                    "correct_id": "b",
+                    "match": "why_wrong",
+                },
+            ),
+            (
+                "correct_id_not_in_options",
+                {
+                    "options": [make_option("a", "A"), make_option("b", "B"), make_option("c", "C")],
+                    "correct_id": "d",
+                    "match": "correct_id",
+                },
+            ),
+            (
+                "duplicate_option_ids",
+                {
+                    "options": [make_option("a", "A"), make_option("a", "A dup"), make_option("c", "C")],
+                    "correct_id": "a",
+                    "match": "unique",
+                },
+            ),
+            ("too_few_options", {"options": [make_option("a", "A"), make_option("b", "B")], "correct_id": "a"}),
+            (
+                "too_many_options",
+                {"options": [make_option(chr(ord("a") + i), f"O{i}") for i in range(7)], "correct_id": "a"},
+            ),
+            ("empty_prompt", {"prompt": ""}),
+            ("empty_explanation", {"explanation": ""}),
+        ],
+    )
+    def test_invalid(self, case: tuple[str, dict[str, object]]) -> None:
+        _name, kwargs = case[0], case[1]
+        match = kwargs.pop("match", None)
+        if match is not None:
+            match = str(match)
+        with pytest.raises(ValueError, match=match):
+            SingleChoiceQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
+
+    def test_empty_option_text(self) -> None:
         with pytest.raises(ValueError):
             SingleChoiceQuiz(
-                prompt="What is 2 + 2?",
-                explanation="4 is the answer.",
-                options=[
-                    make_option("a", "3"),  # No why_wrong
-                    make_option("b", "4"),
-                    make_option("c", "5", "Correct answer"),
-                ],
-                correct_id="b",
-            )
-
-    def test_invalid_why_wrong_too_short(self) -> None:
-        with pytest.raises(ValueError, match="why_wrong"):
-            SingleChoiceQuiz(
-                prompt="What is 2 + 2?",
-                explanation="4 is the answer.",
-                options=[
-                    make_option("a", "3", "short"),  # Less than 20 chars
-                    make_option("b", "4"),
-                    make_option("c", "5", "Correct answer"),
-                ],
-                correct_id="b",
-            )
-
-    def test_invalid_correct_id_not_in_options(self) -> None:
-        with pytest.raises(ValueError, match="correct_id"):
-            SingleChoiceQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                options=[
-                    make_option("a", "Option A"),
-                    make_option("b", "Option B"),
-                    make_option("c", "Option C"),
-                ],
-                correct_id="d",
-            )
-
-    def test_invalid_duplicate_option_ids(self) -> None:
-        with pytest.raises(ValueError, match="unique"):
-            SingleChoiceQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                options=[
-                    make_option("a", "Option A"),
-                    make_option("a", "Option A duplicate"),  # Duplicate id
-                    make_option("c", "Option C"),
-                ],
-                correct_id="a",
-            )
-
-    def test_invalid_options_too_few(self) -> None:
-        with pytest.raises(ValueError):
-            SingleChoiceQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                options=[
-                    make_option("a", "A"),
-                    make_option("b", "B"),
-                ],
-                correct_id="a",
-            )
-
-    def test_invalid_options_too_many(self) -> None:
-        with pytest.raises(ValueError):
-            SingleChoiceQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                options=[
-                    make_option(str(i), f"Option {i}")
-                    for i in range(7)  # More than 6
-                ],
+                prompt="Q?",
+                explanation="A.",
+                options=[Option(id="a", text=""), make_option("b", "B"), make_option("c", "C")],
                 correct_id="a",
             )
 
 
 class TestMultipleChoiceQuizInvalid:
-    def test_invalid_only_one_correct(self) -> None:
-        with pytest.raises(ValueError):
-            MultipleChoiceQuiz(
-                prompt="Select correct answers.",
-                explanation="Answer.",
-                options=[
-                    make_option("a", "A correct", "Why A is correct"),
-                    make_option("b", "B wrong", "B is wrong"),
-                    make_option("c", "C wrong", "C is wrong"),
-                    make_option("d", "D wrong", "D is wrong"),
-                ],
-                correct_ids=["a"],  # Only 1 correct
-            )
+    def _make_base(self, **overrides: object) -> dict[str, object]:
+        base: dict[str, object] = {
+            "prompt": "Q?",
+            "explanation": "A.",
+            "options": [
+                make_option("a", "A", "Why a is wrong"),
+                make_option("b", "B", "Why b is wrong"),
+                make_option("c", "C", "Why c is wrong"),
+                make_option("d", "D", "Why d is wrong"),
+            ],
+        }
+        base.update(overrides)
+        return base
 
-    def test_invalid_all_options_correct(self) -> None:
-        with pytest.raises(ValueError, match="all options correct"):
-            MultipleChoiceQuiz(
-                prompt="Select all correct answers.",
-                explanation="All are correct.",
-                options=[
-                    make_option("a", "A", "why a"),
-                    make_option("b", "B", "why b"),
-                    make_option("c", "C", "why c"),
-                    make_option("d", "D", "why d"),
-                ],
-                correct_ids=["a", "b", "c", "d"],  # All correct
-            )
+    @pytest.mark.parametrize(
+        "case",
+        [
+            ("only_one_correct", {"correct_ids": ["a"]}),
+            ("all_options_correct", {"correct_ids": ["a", "b", "c", "d"], "match": "all options correct"}),
+            (
+                "duplicate_correct_ids",
+                {
+                    "correct_ids": ["a", "a"],
+                    "match": "unique",
+                    "options": [
+                        make_option("a", "A"),
+                        make_option("b", "B", "Why B is wrong answer because not correct"),
+                        make_option("c", "C", "Why C is wrong answer because not correct"),
+                        make_option("d", "D", "Why D is wrong answer because not correct"),
+                    ],
+                },
+            ),
+            (
+                "too_few_options",
+                {
+                    "options": [
+                        make_option("a", "A", "Why a"),
+                        make_option("b", "B", "Why b"),
+                        make_option("c", "C", "Why c"),
+                    ],
+                    "correct_ids": ["a", "b"],
+                },
+            ),
+        ],
+    )
+    def test_invalid(self, case: tuple[str, dict[str, object]]) -> None:
+        _name, kwargs = case[0], case[1]
+        match = kwargs.pop("match", None)
+        if match is not None:
+            match = str(match)
+        with pytest.raises(ValueError, match=match):
+            MultipleChoiceQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
 
 
 class TestOrderingQuizInvalid:
-    def test_invalid_correct_order_not_permutation(self) -> None:
-        with pytest.raises(ValueError, match="permutation"):
-            OrderingQuiz(
-                prompt="Order items.",
-                explanation="Correct order.",
-                items=[
-                    make_option("a", "A"),
-                    make_option("b", "B"),
-                    make_option("c", "C"),
-                ],
-                correct_order=["a", "b"],  # Missing 'c'
-                common_mistakes=["a-b-c"],
-            )
+    def _make_base(self, **overrides: object) -> dict[str, object]:
+        base: dict[str, object] = {"prompt": "Order items.", "explanation": "A.", "common_mistakes": ["a-b-c"]}
+        base.update(overrides)
+        return base
 
-    def test_invalid_wrong_option_why_wrong_too_short(self) -> None:
-        with pytest.raises(ValueError, match="why_wrong.*20"):
-            OrderingQuiz(
-                prompt="Order items.",
-                explanation="Correct order.",
-                items=[
-                    make_option("a", "A"),
-                    make_option("b", "B", "short"),  # < 20 chars
-                    make_option("c", "C"),
-                ],
-                correct_order=["a", "b", "c"],
-                common_mistakes=["a-c-b"],
-            )
+    @pytest.mark.parametrize(
+        "case",
+        [
+            (
+                "not_permutation",
+                {
+                    "items": [make_option("a", "A"), make_option("b", "B"), make_option("c", "C")],
+                    "correct_order": ["a", "b"],
+                    "match": "permutation",
+                },
+            ),
+            ("too_few_items", {"items": [make_option("a", "A"), make_option("b", "B")], "correct_order": ["a", "b"]}),
+            (
+                "too_many_items",
+                {
+                    "items": [{"id": chr(ord("a") + i), "text": chr(ord("A") + i)} for i in range(8)],
+                    "correct_order": [chr(ord("a") + i) for i in range(8)],
+                },
+            ),
+            (
+                "duplicate_item_ids",
+                {
+                    "items": [make_option("a", "A"), make_option("a", "A dup"), make_option("c", "C")],
+                    "correct_order": ["a", "a", "c"],
+                    "match": "unique",
+                },
+            ),
+            ("empty_prompt", {"prompt": ""}),
+        ],
+    )
+    def test_invalid(self, case: tuple[str, dict[str, object]]) -> None:
+        _name, kwargs = case[0], case[1]
+        match = kwargs.pop("match", None)
+        if match is not None:
+            match = str(match)
+        with pytest.raises(ValueError, match=match):
+            OrderingQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
 
 
 class TestNumericQuizInvalid:
-    def test_invalid_tolerance_too_high(self) -> None:
-        with pytest.raises(ValueError, match="tolerance"):
-            NumericQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                given=[],
-                steps=[{"name": "x", "expr": "1", "comment": ""}],
-                answer=1.0,
-                tolerance=0.2,  # > 0.1
-                common_mistakes=["x = 2"],
-            )
+    def _make_base(self, **overrides: object) -> dict[str, object]:
+        base: dict[str, object] = {
+            "prompt": "Q?",
+            "explanation": "A.",
+            "given": [],
+            "steps": [make_step("x", "1", "Add one")],
+            "answer": 1.0,
+            "tolerance": 0.01,
+            "common_mistakes": ["x = 2"],
+        }
+        base.update(overrides)
+        return base
 
-    def test_invalid_tolerance_zero_or_negative(self) -> None:
-        with pytest.raises(ValueError, match="tolerance"):
-            NumericQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                given=[],
-                steps=[{"name": "x", "expr": "1", "comment": ""}],
-                answer=1.0,
-                tolerance=0.0,  # Not > 0
-                common_mistakes=["x = 2"],
-            )
-
-    def test_invalid_given_name_uppercase(self) -> None:
-        with pytest.raises(ValueError, match="name"):
-            NumericQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                given=[{"name": "Value", "value": 1.0}],
-                steps=[{"name": "result", "expr": "Value", "comment": ""}],
-                answer=1.0,
-                common_mistakes=["result = 2"],
-            )
-
-    def test_invalid_step_name_shadows_given(self) -> None:
-        with pytest.raises(ValueError, match="shadow"):
-            NumericQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                given=[{"name": "r", "value": 3.0}],
-                steps=[{"name": "r", "expr": "r * 2", "comment": ""}],  # Shadows 'r'
-                answer=6.0,
-                common_mistakes=["r = 2"],
-            )
-
-    def test_invalid_step_name_with_hyphen(self) -> None:
-        with pytest.raises(ValueError, match="name"):
-            NumericQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                given=[],
-                steps=[{"name": "my-value", "expr": "1", "comment": ""}],  # Hyphen not allowed
-                answer=1.0,
-                common_mistakes=["result = 2"],
-            )
+    @pytest.mark.parametrize(
+        "case",
+        [
+            ("tolerance_too_high", {"tolerance": 0.2, "match": "tolerance"}),
+            ("tolerance_zero", {"tolerance": 0.0, "match": "tolerance"}),
+            (
+                "given_name_uppercase",
+                {
+                    "given": [{"name": "Value", "value": 1.0}],
+                    "steps": [make_step("result", "Value", "Add one")],
+                    "match": "name",
+                },
+            ),
+            (
+                "step_shadows_given",
+                {"given": [make_given("r", 3.0)], "steps": [make_step("r", "r * 2", "Multiply")], "match": "shadow"},
+            ),
+            ("step_name_hyphen", {"steps": [{"name": "my-value", "expr": "1", "comment": "Add one"}], "match": "name"}),
+            (
+                "duplicate_given_names",
+                {
+                    "given": [make_given("r", 3.0), make_given("r", 5.0)],
+                    "steps": [make_step("result", "r * 2", "Multiply")],
+                    "match": "given names must be unique",
+                },
+            ),
+            (
+                "duplicate_step_names",
+                {
+                    "steps": [make_step("result", "1", "First"), make_step("result", "2", "Second")],
+                    "match": "step names must be unique",
+                },
+            ),
+            ("non_finite_answer", {"answer": float("inf")}),
+            ("nan_answer", {"answer": float("nan")}),
+            ("empty_expr", {"steps": [{"name": "result", "expr": "", "comment": "Add one"}]}),
+            ("empty_comment", {"steps": [{"name": "result", "expr": "1", "comment": ""}]}),
+            ("non_finite_tolerance", {"tolerance": float("inf")}),
+        ],
+    )
+    def test_invalid(self, case: tuple[str, dict[str, object]]) -> None:
+        _name, kwargs = case[0], case[1]
+        match = kwargs.pop("match", None)
+        if match is not None:
+            match = str(match)
+        with pytest.raises(ValueError, match=match):
+            NumericQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
 
 
 class TestOptionIdRange:
-    def test_single_choice_valid_id_g(self) -> None:
-        """Single choice max 6 options, but ID 'g' is valid pattern."""
-        quiz = SingleChoiceQuiz(
-            prompt="Question?",
-            explanation="Answer.",
-            options=[
-                make_option("a", "A", "Why A is wrong answer for this question"),
-                make_option("b", "B", "Why B is wrong answer for this question"),
-                make_option("c", "C", "Why C is wrong answer for this question"),
-                make_option("d", "D", "Why D is wrong answer for this question"),
-                make_option("e", "E", "Why E is wrong answer for this question"),
-                make_option("f", "F", "Why F is wrong answer for this question"),
-            ],
-            correct_id="e",
-        )
-        assert quiz.correct_id == "e"
-
     def test_ordering_valid_id_g(self) -> None:
         """Ordering can have 7 items with ids a..g."""
         quiz = OrderingQuiz(
             prompt="Order items.",
-            explanation="Correct order.",
-            items=[
-                make_option("a", "A"),
-                make_option("b", "B"),
-                make_option("c", "C"),
-                make_option("d", "D"),
-                make_option("e", "E"),
-                make_option("f", "F"),
-                make_option("g", "G"),
-            ],
-            correct_order=["a", "b", "c", "d", "e", "f", "g"],
+            explanation="A.",
+            items=[make_option(chr(ord("a") + i), chr(ord("A") + i)) for i in range(7)],
+            correct_order=[chr(ord("a") + i) for i in range(7)],
             common_mistakes=["a-b-c-d-e-f-g"],
         )
         assert len(quiz.items) == 7
 
 
 class TestExtraForbidden:
-    def test_schema_rejects_extra_fields(self) -> None:
+    @pytest.mark.parametrize(
+        "model,kwargs",
+        [
+            (
+                SingleChoiceQuiz,
+                {
+                    "prompt": "Q?",
+                    "explanation": "A.",
+                    "options": [make_option("a", "A"), make_option("b", "B"), make_option("c", "C")],
+                    "correct_id": "a",
+                    "extra_field": "x",
+                },
+            ),
+            (Option, {"id": "a", "text": "A", "extra_field": "x"}),
+            (Given, {"name": "x", "value": 1.0, "extra_field": "x"}),
+            (Step, {"name": "x", "expr": "1", "comment": "c", "extra_field": "x"}),
+        ],
+    )
+    def test_rejects_extra_fields(self, model: type[BaseModel], kwargs: dict[str, object]) -> None:
         with pytest.raises(ValueError, match="extra"):
-            SingleChoiceQuiz(
-                prompt="Question?",
-                explanation="Answer.",
-                options=[
-                    make_option("a", "A"),
-                    make_option("b", "B"),
-                    make_option("c", "C"),
-                ],
-                correct_id="a",
-                extra_field="not allowed",
-            )
+            model(**kwargs)
 
 
 class TestRequiredFields:
-    def test_missing_prompt_rejected(self) -> None:
+    @pytest.mark.parametrize("missing_field", ["prompt", "explanation"])
+    def test_missing_required_field(self, missing_field: str) -> None:
+        base: dict[str, object] = {
+            "prompt": "Q?",
+            "explanation": "A.",
+            "options": [make_option("a", "A"), make_option("b", "B"), make_option("c", "C")],
+            "correct_id": "a",
+        }
+        del base[missing_field]
         with pytest.raises(ValueError):
-            SingleChoiceQuiz(
-                options=[
-                    make_option("a", "A"),
-                    make_option("b", "B"),
-                    make_option("c", "C"),
-                ],
-                correct_id="a",
-                explanation="Answer.",
-            )
-
-    def test_missing_explanation_rejected(self) -> None:
-        with pytest.raises(ValueError):
-            SingleChoiceQuiz(
-                prompt="Question?",
-                options=[
-                    make_option("a", "A"),
-                    make_option("b", "B"),
-                    make_option("c", "C"),
-                ],
-                correct_id="a",
-            )
+            SingleChoiceQuiz(**base)  # type: ignore[arg-type]

@@ -63,7 +63,7 @@ def answer_view(quiz: SingleChoiceQuiz | MultipleChoiceQuiz | OrderingQuiz | Num
         case MultipleChoiceQuiz():
             why_wrong: dict[str, str] = {}
             for option in quiz.options:
-                if option.why_wrong is not None:
+                if option.id not in quiz.correct_ids and option.why_wrong is not None:
                     why_wrong[option.id] = option.why_wrong
             return {
                 "correct_ids": quiz.correct_ids,
@@ -78,7 +78,7 @@ def answer_view(quiz: SingleChoiceQuiz | MultipleChoiceQuiz | OrderingQuiz | Num
             }
         case NumericQuiz():
             steps_data = [{"name": step.name, "expr": step.expr, "comment": step.comment} for step in quiz.steps]
-            given_data = [{"name": g.name, "value": g.value} for g in quiz.given]
+            given_data = [{"name": g.name, "value": g.value, "unit": g.unit} for g in quiz.given]
             return {
                 "answer": quiz.answer,
                 "tolerance": quiz.tolerance,
