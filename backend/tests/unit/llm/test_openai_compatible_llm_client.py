@@ -40,8 +40,11 @@ from src.app.exceptions.llm import (
 from src.app.llm import factory as llm_factory
 from src.app.llm.instrumented_llm_client import InstrumentedLLMClient
 from src.app.llm.openai_compatible_llm_client import OpenAICompatibleLLMClient
+from src.app.llm.structured import call_structured
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
+from src.app.services.solver.codegen.schemas import GeneratedWidget
 from src.app.services.solver.resolver.llm_outputs import RerankVerdict, WidgetDescriptionDraft
+from tests.support.fakes.codegen import create_valid_widget
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 from tests.support.time import now
 
@@ -350,6 +353,28 @@ async def test_close_closes_the_sdk_http_client() -> None:
     await client.close()
 
     assert http_client.is_closed
+
+
+async def test_structured_codegen_retries_an_unresolved_schema_reference() -> None:
+    valid = create_valid_widget()
+    raw_draft = valid.model_dump()
+    raw_draft["params_schema_json"] = json.dumps(
+        {"type": "object", "properties": {"values": {"$ref": "#/$defs/missing"}}}
+    )
+    replies = iter((json.dumps(raw_draft), valid.model_dump_json()))
+    messages: list[list[dict[str, Any]]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        messages.append(json.loads(request.content)["messages"])
+        return httpx2.Response(200, json=_completion_response(content=next(replies)))
+
+    client, http = _client(handler)
+    async with http:
+        draft = await call_structured(client, _request(purpose="codegen"), GeneratedWidget)
+
+    assert draft == valid
+    assert len(messages) == 2
+    assert "Invalid JSON Schema reference" in messages[1][-1]["content"]
 
 
 @pytest.mark.parametrize("vision_model", [None, "configured-vision-model"])

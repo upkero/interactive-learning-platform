@@ -1,0 +1,338 @@
+"""Code generator with agentic loop: generation → sandbox → evaluation.
+
+Implements the retry loop for story 2.5 component synthesis with up to
+CODEGEN_MAX_ATTEMPTS (default 3) attempts. Each attempt goes through:
+1. LLM generation with structured output
+2. Preflight validation (imports, forbidden tokens, size)
+3. Sandbox execution (if preflight passes)
+4. Runtime issue detection (console errors, compilation failures)
+5. Judge evaluation (if sandbox runs cleanly)
+6. Decision log recording for every attempt
+
+SandboxUnavailableError and SandboxTimeoutError are NOT caught — they
+bubble up immediately as infrastructure failures.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Protocol
+
+from src.app.contracts.codegen.issue import CodegenFeedback, CodegenIssue
+from src.app.contracts.codegen.request import CodegenRequest
+from src.app.contracts.llm.llm_message import LLMMessage
+from src.app.contracts.llm.llm_request import LLMRequest
+from src.app.contracts.llm.system_block import SystemBlock
+from src.app.contracts.sandbox.run import SandboxRunRequest, SandboxRunResult
+from src.app.exceptions.llm import LLMOutputTruncatedError
+from src.app.interfaces.llm.llm_client import LLMClient
+from src.app.interfaces.sandbox import Sandbox
+from src.app.llm.structured import call_structured
+from src.app.observability.decision_log import DecisionLog
+from src.app.services.solver.codegen.preflight import preflight
+from src.app.services.solver.codegen.prompts import build_codegen_system, build_codegen_user
+from src.app.services.solver.codegen.schemas import CodegenResult, DesignCatalog, GeneratedWidget, JudgeVerdict
+
+if TYPE_CHECKING:
+    from src.app.core.settings.codegen import CodegenSettings
+
+logger = logging.getLogger(__name__)
+
+
+class JudgeEvaluator(Protocol):
+    """Protocol for judge evaluation — structural typing to avoid circular imports.
+
+    The concrete Judge class from judge.py satisfies this protocol.
+    """
+
+    async def evaluate(
+        self,
+        request: CodegenRequest,
+        draft: GeneratedWidget,
+        run: SandboxRunResult,
+    ) -> JudgeVerdict:
+        """Evaluate a generated widget against the intent and screenshots.
+
+        Args:
+            request: The original code generation request.
+            draft: The generated widget with TSX and metadata.
+            run: The sandbox execution result with screenshots.
+
+        Returns:
+            JudgeVerdict with accept decision and any issues.
+        """
+        ...
+
+
+class CodeGenerator:
+    """Agentic code generation loop with retries and evaluation.
+
+    Orchestrates the pipeline:
+    generate → preflight → sandbox → runtime checks → judge → accept/retry
+
+    Attributes:
+        max_attempts: Maximum generation attempts (from settings).
+        max_source_bytes: Maximum source size in bytes (from settings).
+    """
+
+    def __init__(
+        self,
+        *,
+        llm: LLMClient,
+        sandbox: Sandbox,
+        judge: JudgeEvaluator,
+        catalog: DesignCatalog,
+        settings: CodegenSettings,
+        decisions: DecisionLog,
+    ) -> None:
+        """Initialize the code generator.
+
+        Args:
+            llm: LLM client for structured generation calls.
+            sandbox: Sandbox for compiling and rendering widgets.
+            judge: Judge evaluator implementing JudgeEvaluator protocol.
+            catalog: Design system catalog for prompts.
+            settings: Codegen settings (max_attempts, max_source_bytes).
+            decisions: Decision log for recording verdicts.
+        """
+        self._llm = llm
+        self._sandbox = sandbox
+        self._judge = judge
+        self._catalog = catalog
+        self._settings = settings
+        self._decisions = decisions
+
+    @property
+    def max_attempts(self) -> int:
+        """Maximum number of generation attempts."""
+        return self._settings.max_attempts
+
+    @property
+    def max_source_bytes(self) -> int:
+        """Maximum source code size in bytes."""
+        return self._settings.max_source_bytes
+
+    async def generate(self, request: CodegenRequest) -> CodegenResult | None:
+        """Execute the agentic generation loop.
+
+        Args:
+            request: The code generation request with intent, source, mode, etc.
+
+        Returns:
+            CodegenResult if an attempt is accepted, None if all attempts exhausted.
+
+        Raises:
+            SandboxUnavailableError: If sandbox service is unreachable.
+            SandboxTimeoutError: If sandbox execution times out.
+        """
+        feedback: CodegenFeedback | None = None
+        pending_review: tuple[GeneratedWidget, SandboxRunResult] | None = None
+
+        for attempt in range(1, self._settings.max_attempts + 1):
+            run: SandboxRunResult | None
+            issues: tuple[CodegenIssue, ...]
+            if pending_review is not None:
+                draft, run = pending_review
+                issues = ()
+            else:
+                try:
+                    draft = await call_structured(self._llm, self._draft_request(request, feedback), GeneratedWidget)
+                except LLMOutputTruncatedError:
+                    issues = (
+                        CodegenIssue(
+                            check_id="OUTPUT_TRUNCATED",
+                            severity="blocker",
+                            message="The generator response ended before the JSON was complete.",
+                            fix_hint="Return a complete JSON response with a smaller, simpler widget.",
+                        ),
+                    )
+                    self._record_rejection(request, attempt, "codegen", issues)
+                    feedback = CodegenFeedback(
+                        attempt=attempt,
+                        previous_source=feedback.previous_source if feedback else "",
+                        issues=issues,
+                    )
+                    continue
+
+                issues = preflight(draft.source_tsx, max_bytes=self._settings.max_source_bytes)
+                run = None
+                if not issues:
+                    param_sets = tuple(draft.param_sets())
+                    run = await self._sandbox.run(
+                        SandboxRunRequest(
+                            source_tsx=draft.source_tsx,
+                            param_sets=param_sets,
+                            mode=request.mode,
+                            labels=draft.labels,
+                            locale=request.locale,
+                        )
+                    )
+                    issues = self._runtime_issues(run, expected_screenshots=len(param_sets) + 1)
+
+            stage = "sandbox" if run is not None else "preflight"
+            if not issues and run is not None:
+                stage = "judge"
+                try:
+                    verdict = await self._judge.evaluate(request, draft, run)
+                except LLMOutputTruncatedError:
+                    pending_review = (draft, run)
+                    self._record_rejection(
+                        request,
+                        attempt,
+                        stage,
+                        (
+                            CodegenIssue(
+                                check_id="OUTPUT_TRUNCATED",
+                                severity="blocker",
+                                message="The judge response ended before the verdict was complete.",
+                                fix_hint="Re-evaluate the same render with a concise verdict.",
+                            ),
+                        ),
+                    )
+                    continue
+                pending_review = None
+
+                if verdict.accepted:
+                    self._decisions.judge_verdict(
+                        widget_ref=request.directive_ref,
+                        attempt=attempt,
+                        accepted=True,
+                        issues=[issue.check_id for issue in verdict.issues],
+                    )
+                    logger.info(
+                        "codegen.accepted",
+                        extra={
+                            "event": "codegen.accepted",
+                            "directive_ref": request.directive_ref,
+                            "attempt": attempt,
+                            "part_id": request.part_id,
+                        },
+                    )
+                    return CodegenResult(
+                        draft=draft,
+                        compiled_js=run.compiled_js,
+                        attempts=attempt,
+                        verdict=verdict,
+                    )
+
+                issues = tuple(
+                    CodegenIssue(
+                        check_id=issue.check_id,
+                        severity=issue.severity,
+                        message=issue.message,
+                        fix_hint=issue.fix_hint,
+                    )
+                    for issue in verdict.issues
+                )
+
+            self._record_rejection(request, attempt, stage, issues)
+            feedback = CodegenFeedback(attempt=attempt, previous_source=draft.source_tsx, issues=issues)
+
+        # All attempts exhausted
+        logger.info(
+            "codegen.exhausted",
+            extra={
+                "event": "codegen.exhausted",
+                "directive_ref": request.directive_ref,
+                "part_id": request.part_id,
+                "max_attempts": self._settings.max_attempts,
+            },
+        )
+        return None
+
+    def _record_rejection(
+        self, request: CodegenRequest, attempt: int, stage: str, issues: tuple[CodegenIssue, ...]
+    ) -> None:
+        check_ids = [issue.check_id for issue in issues]
+        self._decisions.judge_verdict(
+            widget_ref=request.directive_ref, attempt=attempt, accepted=False, issues=check_ids
+        )
+        logger.info(
+            "codegen.rejected",
+            extra={
+                "event": "codegen.rejected",
+                "directive_ref": request.directive_ref,
+                "attempt": attempt,
+                "part_id": request.part_id,
+                "stage": stage,
+                "issues": check_ids,
+            },
+        )
+
+    def _draft_request(self, request: CodegenRequest, feedback: CodegenFeedback | None) -> LLMRequest:
+        """Build the LLM request for code generation.
+
+        Args:
+            request: The original codegen request.
+            feedback: Optional feedback from previous rejected attempt.
+
+        Returns:
+            LLMRequest configured for code generation.
+        """
+        system_prompt = build_codegen_system(self._catalog)
+        user_prompt = build_codegen_user(request, feedback)
+
+        return LLMRequest(
+            purpose="codegen",
+            system=(SystemBlock(system_prompt, cache=True),),
+            messages=(LLMMessage(role="user", content=user_prompt),),
+            max_tokens=8192,
+            temperature=0.2,
+            metadata={"part_id": request.part_id},
+        )
+
+    def _runtime_issues(self, run: SandboxRunResult, *, expected_screenshots: int) -> tuple[CodegenIssue, ...]:
+        """Extract runtime issues from sandbox result.
+
+        Args:
+            run: Sandbox execution result.
+            expected_screenshots: Number of screenshots required by DS-02.
+
+        Returns:
+            Tuple of CodegenIssue if there are runtime problems, empty tuple otherwise.
+        """
+        issues: list[CodegenIssue] = []
+
+        if not run.ok:
+            issues.append(
+                CodegenIssue(
+                    check_id="RUNTIME",
+                    severity="blocker",
+                    message=f"Widget compilation or rendering failed: {'; '.join(run.console_errors)}",
+                    fix_hint="Fix the TypeScript errors and ensure the component renders without exceptions",
+                )
+            )
+        elif run.console_errors:
+            # Only add console errors issue if run.ok is True (compilation succeeded but runtime errors)
+            error_details = "; ".join(run.console_errors)
+            issues.append(
+                CodegenIssue(
+                    check_id="RUNTIME",
+                    severity="blocker",
+                    message=f"Console errors detected: {error_details}",
+                    fix_hint="Remove the reported console errors (network calls, uncaught exceptions, etc.)",
+                )
+            )
+
+        else:
+            screenshots = run.screenshots_png_base64
+            if not (run.compiled_js and run.compiled_js.strip()):
+                issues.append(
+                    CodegenIssue(
+                        check_id="RUNTIME",
+                        severity="blocker",
+                        message="Sandbox reported success without a compiled JavaScript module.",
+                        fix_hint="Ensure the component compiles to a non-empty module.",
+                    )
+                )
+            if len(screenshots) != expected_screenshots or any(not screenshot.strip() for screenshot in screenshots):
+                issues.append(
+                    CodegenIssue(
+                        check_id="RUNTIME",
+                        severity="blocker",
+                        message=f"Sandbox did not return {expected_screenshots} non-empty screenshots (DS-02).",
+                        fix_hint="Ensure the component renders for all parameter sets in the required themes.",
+                    )
+                )
+
+        return tuple(issues)
