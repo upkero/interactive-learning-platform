@@ -22,8 +22,7 @@ class ResolveRequest:
     ``images.id`` values; the fallback uses it to decide whether the
     directive may fall back to the original picture. ``position`` is the
     index of the directive inside the part and is stored in ``widget_usages``.
-    ``locale`` is the language of the labels of a generated widget; it
-    defaults to the locale of the user (``ru`` in this application).
+    ``locale`` is the document language for widget labels and descriptions.
     """
 
     part_id: UUID

@@ -25,7 +25,7 @@ from src.app.contracts.solver.widget_candidate import WidgetCandidate
 from src.app.contracts.widgets import WidgetKind
 from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
 from src.app.services.solver.library.widget_library import WidgetLibrary
-from src.app.services.solver.resolver.config_assembler import ConfigAssembler
+from src.app.services.solver.resolver.config_assembler import ConfigAssembler, InvalidConfigDraft
 from src.app.services.solver.resolver.config_validator import ConfigValidator
 from src.app.services.solver.resolver.describer import Describer
 from src.app.services.solver.resolver.fallback import fallback_outcome
@@ -264,6 +264,8 @@ class Resolver:
                 logger.warning("Resolver: the adapted code widget has a different parameter shape.")
                 return None
         else:
+            if (config.primitive_id, config.mode) != (candidate.primitive_id, candidate.mode):
+                return None
             check = await self._validator.check(request.directive, config)
             if not check.ok:
                 trace.issues.extend(check.issues)
@@ -283,38 +285,26 @@ class Resolver:
         trace: ResolutionTrace,
     ) -> ResolveOutcome | None:
         """Build and validate a new configuration."""
-        config = await self._assembler.build(request.directive)
-        if config is None:
-            return None
+        config = await self._validate_config(request.directive, await self._assembler.build(request.directive))
+        if isinstance(config, InvalidConfigDraft):
+            trace.issues.extend(config.issues)
+            fixed = await self._assembler.fix(request.directive, config.draft, config.issues)
+            config = await self._validate_config(request.directive, fixed)
+            if isinstance(config, InvalidConfigDraft):
+                trace.issues.extend(config.issues)
 
-        check = await self._validator.check(request.directive, config)
-        trace.issues.extend(check.issues)
-        if not check.ok:
-            draft = ConfigDraft(
-                primitive_id=config.primitive_id,
-                mode=config.mode,
-                params_json=config.params_json or json.dumps(config.params, ensure_ascii=False),
-                reason="the configuration failed validation",
-            )
-            fixed = await self._assembler.fix(request.directive, draft, check.issues)
-            if fixed is None:
-                return None
-            check = await self._validator.check(request.directive, fixed)
-            trace.issues.extend(check.issues)
-            if not check.ok:
-                return None
-            config = fixed
+        if not isinstance(config, ValidConfig):
+            return None
 
         widget_id, created = await self._library.save_config(config, part_id=request.part_id)
 
-        if created:
-            await self._stage(
-                trace,
-                "describe",
-                "unindexed_widget",
-                default=None,
-                action=lambda: self._describe_new_widget(widget_id, config),
-            )
+        await self._stage(
+            trace,
+            "describe",
+            "unindexed_widget",
+            default=None,
+            action=lambda: self._describe_config_widget(widget_id, config if created else None, request.locale),
+        )
 
         return ResolveOutcome(
             directive_ref=request.directive.ref,
@@ -325,17 +315,40 @@ class Resolver:
             deduplicated=not created,
         )
 
-    async def _describe_new_widget(
+    async def _validate_config(
+        self,
+        directive: MainPassDirective,
+        result: ValidConfig | InvalidConfigDraft | None,
+    ) -> ValidConfig | InvalidConfigDraft | None:
+        if not isinstance(result, ValidConfig):
+            return result
+        check = await self._validator.check(directive, result)
+        if check.ok:
+            return result
+        draft = ConfigDraft(
+            primitive_id=result.primitive_id,
+            mode=result.mode,
+            params_json=result.params_json or json.dumps(result.params, ensure_ascii=False),
+            reason="the configuration failed validation",
+        )
+        return InvalidConfigDraft(draft, check.issues)
+
+    async def _describe_config_widget(
         self,
         widget_id: UUID,
-        config: ValidConfig,
+        config: ValidConfig | None,
+        locale: str,
     ) -> None:
-        """Describe a new widget and index the descriptions."""
+        """Index new configurations and retry indexing a previously saved one."""
+        if config is None:
+            config = await self._library.unindexed_config(widget_id)
+            if config is None:
+                return
         record = await self._assembler.primitive_record(config.primitive_id)
         if record is None:
             raise LookupError(f"primitive {config.primitive_id} is not in the catalog")
 
-        draft = await self._describer.describe_config(widget_id, config, record)
+        draft = await self._describer.describe_config(widget_id, config, record, locale=locale)
         texts = [draft.description, *draft.paraphrases]
         vectors = await self._embeddings.embed(texts)
         if len(vectors) != len(texts):

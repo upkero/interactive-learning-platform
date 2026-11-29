@@ -134,12 +134,17 @@ class WidgetLibrary:
         paraphrases: list[str],
         embeddings: list[list[float]],
     ) -> list[WidgetDescriptionRecord]:
-        """Add main description + paraphrases with embeddings."""
+        """Write one complete index per widget, including on concurrent retries."""
         if len(embeddings) != 1 + len(paraphrases):
             raise ValueError("Expected 1 + len(paraphrases) embeddings")
 
         async with self._session_factory() as session, session.begin():
+            lock_key = f"widget-descriptions:{widget_id}"
+            await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(lock_key))))
             desc_repo = self._widget_desc_repo(session)
+            existing = await desc_repo.list_by_widget(widget_id)
+            if existing:
+                return sorted(existing, key=lambda record: record.is_paraphrase)
 
             # Main description
             main_record = await desc_repo.create(
@@ -161,6 +166,21 @@ class WidgetLibrary:
                 paraphrase_records.append(record)
 
             return [main_record, *paraphrase_records]
+
+    async def unindexed_config(self, widget_id: UUID) -> ValidConfig | None:
+        """Read the persisted configuration when it still needs descriptions."""
+        async with self._session_factory() as session:
+            if await self._widget_desc_repo(session).list_by_widget(widget_id):
+                return None
+            widget = await self._widget_repo(session).get(widget_id)
+            if widget is None or widget.kind is not WidgetKind.CONFIG or widget.primitive_id is None:
+                return None
+            return ValidConfig(
+                primitive_id=widget.primitive_id,
+                mode=widget.mode or "",
+                params=widget.params or {},
+                primitive_version=widget.version,
+            )
 
     async def save_usage(
         self,

@@ -184,13 +184,16 @@ async def test_container_client_on_closed_port_fails_fast(
         await container.close()
 
 
-async def test_embedding_service_cache_miss_on_timeout(
+async def test_embedding_service_cache_miss_then_hit_on_live_redis(
     redis_available: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """EmbeddingService treats Redis timeout as cache miss and calls embedder.
+    """EmbeddingService cache miss on new key, then hit on second call (live Redis).
 
     Uses a unique key per run to ensure clean state.
+    Scenario: first call is a miss (new key), second call hits the cache.
+    This is NOT a timeout test - timeout scenario is covered by
+    test_silent_tcp_server_returns_in_bounded_time in unit tests.
     """
     test_suffix = uuid4().hex[:8]
     unique_text = f"hello world {test_suffix}"
