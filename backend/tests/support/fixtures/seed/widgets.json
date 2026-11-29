@@ -120,5 +120,26 @@
                 "is_paraphrase": true
             }
         ]
+    },
+    {
+        "kind": "config",
+        "primitive_id": "key-terms",
+        "mode": "single",
+        "params": {
+            "title": "Key terms",
+            "terms": ["adaptive learning", "semantic chunking", "topic tree", "embedding vector"]
+        },
+        "directive_ref": "wdg-key-terms-dup",
+        "position": 6,
+        "descriptions": [
+            {
+                "text": "Show a glossary explaining the key terms mentioned in the part.",
+                "is_paraphrase": false
+            },
+            {
+                "text": "A collapsible panel defining the terminology used above.",
+                "is_paraphrase": true
+            }
+        ]
     }
 ]
