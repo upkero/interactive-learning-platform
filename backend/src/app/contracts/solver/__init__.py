@@ -16,6 +16,7 @@ from src.app.contracts.solver.main_pass import (
     ReaderProfile,
 )
 from src.app.contracts.solver.merge_candidate import MergeCandidate
+from src.app.contracts.solver.widget_candidate import WidgetCandidate, WidgetMatch, WidgetWithDescription
 
 __all__ = [
     "DIRECTIVE_KINDS",
@@ -32,4 +33,7 @@ __all__ = [
     "ReaderGoal",
     "ReaderLevel",
     "ReaderProfile",
+    "WidgetCandidate",
+    "WidgetMatch",
+    "WidgetWithDescription",
 ]
