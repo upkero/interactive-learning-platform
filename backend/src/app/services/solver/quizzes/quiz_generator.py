@@ -13,7 +13,7 @@ from src.app.contracts.quizzes.quiz_generation import (
     QuizGenerationOutcome,
 )
 from src.app.contracts.solver.main_pass import MainPassDirective
-from src.app.exceptions.llm import LLMSchemaError
+from src.app.exceptions.llm import LLMOutputTruncatedError, LLMSchemaError
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
 from src.app.observability.decision_log import DecisionLog
@@ -54,9 +54,9 @@ class QuizGenerator:
     5. Re-verify the repaired quiz.
        - Match -> outcome="rewritten"
        - Mismatch/ambiguous/recompute_failed -> outcome="dropped"
-    6. Record exactly one decision for a completed quiz. If a model
-       still returns an invalid or empty answer after its schema retry,
-       record the quiz as dropped. Provider errors propagate to the caller.
+    6. Record exactly one decision for a completed quiz. Drop a quiz if its
+       response remains invalid after a schema retry or if a model truncates
+       its response. Other provider errors propagate to the caller.
     """
 
     def __init__(
@@ -104,6 +104,8 @@ class QuizGenerator:
         except LLMSchemaError:
             # The exception can contain model output. Log only the stable reason.
             result = QuizGenerationResult(quiz=None, outcome="dropped", reason="invalid_model_response")
+        except LLMOutputTruncatedError:
+            result = QuizGenerationResult(quiz=None, outcome="dropped", reason="truncated_model_response")
 
         self._decision_log.quiz_check(
             quiz_key=context.quiz_key,

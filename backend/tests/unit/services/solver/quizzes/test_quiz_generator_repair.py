@@ -10,7 +10,7 @@ import pytest
 from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
-from src.app.exceptions.llm import LLMSchemaError, LLMTimeoutError
+from src.app.exceptions.llm import LLMOutputTruncatedError, LLMSchemaError, LLMTimeoutError
 from src.app.observability.decision_log import DecisionLog
 from src.app.services.solver.quizzes.prompts import PROMPT_VERSION
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerationResult, QuizGenerator
@@ -362,11 +362,24 @@ class TestQuizGeneratorErrorPropagation:
         [(0, 0, "main"), (1, 0, "solver"), (1, 1, "main"), (2, 1, "solver")],
         ids=["generate", "verify", "repair", "verify-repair"],
     )
-    async def test_exhausted_schema_retry_drops_quiz(
+    @pytest.mark.parametrize(
+        ("errors", "reason"),
+        [
+            (
+                [LLMSchemaError("Malformed response", raw_output="{"), LLMSchemaError("Empty response", raw_output="")],
+                "invalid_model_response",
+            ),
+            ([LLMOutputTruncatedError("Response exceeded the token limit")], "truncated_model_response"),
+        ],
+        ids=["exhausted-schema-retry", "truncated-output"],
+    )
+    async def test_unusable_model_response_drops_quiz(
         self,
         main_before_failure: int,
         solver_before_failure: int,
         failed_model: str,
+        errors: Sequence[BaseException],
+        reason: str,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         main_script: list[Quiz | BaseException] = [build_single_choice_quiz()] * main_before_failure
@@ -374,12 +387,7 @@ class TestQuizGeneratorErrorPropagation:
             make_solver_answer(choice_ids=["a"])
         ] * solver_before_failure
         failed_script = main_script if failed_model == "main" else solver_script
-        failed_script.extend(
-            [
-                LLMSchemaError("Malformed response", raw_output="{"),
-                LLMSchemaError("Empty response", raw_output=""),
-            ]
-        )
+        failed_script.extend(errors)
         main_llm = make_fake_main_llm(main_script)
         cheap_llm = make_fake_cheap_llm(solver_script)
         metrics = make_recording_metrics()
@@ -390,7 +398,7 @@ class TestQuizGeneratorErrorPropagation:
         with caplog.at_level(logging.INFO, logger="grasp.decisions"):
             result = await generator.generate(make_directive(), make_context())
 
-        assert result == QuizGenerationResult(quiz=None, outcome="dropped", reason="invalid_model_response")
+        assert result == QuizGenerationResult(quiz=None, outcome="dropped", reason=reason)
         assert len(main_llm.requests) == len(main_script)
         assert len(cheap_llm.requests) == len(solver_script)
         (event,) = caplog.records
