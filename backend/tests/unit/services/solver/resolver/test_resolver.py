@@ -512,21 +512,35 @@ async def test_two_refusals_then_synthesis() -> None:
     assert generator.calls == [directive]
 
 
-async def test_exception_on_each_stage_is_caught_and_degraded() -> None:
-    """Case 3: exceptions on search, rerank, assembler.build, validator.check
-    -> DegradingResolver catches and degrades."""
+@pytest.mark.parametrize(
+    ("stage", "expected_stage"),
+    [
+        ("search", "search"),
+        ("rerank", "rerank"),
+        ("configure_build", "configure"),
+        ("configure_validate", "configure"),
+        ("synthesize", "synthesize"),
+    ],
+)
+async def test_exception_on_each_stage_is_caught_and_degraded(stage: str, expected_stage: str) -> None:
+    """Case 3: every stage fails in turn -> DegradingResolver catches it and degrades."""
     directive = make_directive(ref="w3")
     request = make_request(directive=directive)
-
-    # We need candidates for rerank to be called
     candidate = make_candidate()
-    search = FakeSearch(responses=[[candidate]], exception=RuntimeError("search failed"))
-    # But the exception is raised on first call, so we need a different approach:
-    # Let's make search succeed but rerank fail
-    search = FakeSearch(responses=[[candidate]])
-    reranker = FakeReranker(exception=RuntimeError("rerank failed"))
-    assembler = FakeConfigAssembler(build_exception=RuntimeError("assembler failed"))
-    validator = FakeConfigValidator(exception=RuntimeError("validator failed"))
+
+    search = FakeSearch(
+        responses=[[candidate]],
+        exception=RuntimeError("search failed") if stage == "search" else None,
+    )
+    reranker = FakeReranker(exception=RuntimeError("rerank failed") if stage == "rerank" else None)
+    assembler = FakeConfigAssembler(
+        build_results=[make_config()] if stage == "configure_validate" else [],
+        build_exception=RuntimeError("assembler failed") if stage == "configure_build" else None,
+    )
+    validator = FakeConfigValidator(
+        exception=RuntimeError("validator failed") if stage == "configure_validate" else None
+    )
+    generator = FakeCodeGenerator(exception=RuntimeError("generator failed") if stage == "synthesize" else None)
     library = FakeWidgetLibrary()
     describer = FakeDescriber()
     embeddings = FakeEmbeddingService()
@@ -539,6 +553,7 @@ async def test_exception_on_each_stage_is_caught_and_degraded() -> None:
         library=library,
         describer=describer,
         embeddings=embeddings,
+        code_generator=generator,
     )
 
     outcome = await resolver.resolve(request)
@@ -546,11 +561,54 @@ async def test_exception_on_each_stage_is_caught_and_degraded() -> None:
     assert outcome.decision == "fallback"
     assert outcome.status == "fallback"
     assert outcome.widget_id is None
-    # Check degradations contain stage names
-    stage_names = {d.stage for d in outcome.degradations}
-    assert "rerank" in stage_names
-    assert "configure" in stage_names
-    # Note: validator.check is also in configure stage
+    stage_names = {item.stage for item in outcome.degradations}
+    assert expected_stage in stage_names
+    assert all(item.reason == "RuntimeError" for item in outcome.degradations)
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "search",
+        "rerank",
+        "configure_build",
+        "configure_validate",
+        "synthesize",
+    ],
+)
+async def test_strict_resolver_propagates_stage_exception(stage: str) -> None:
+    """Case 3: the strict Resolver lets the error of a stage reach the caller."""
+    directive = make_directive(ref="w3")
+    request = make_request(directive=directive)
+    candidate = make_candidate()
+
+    search = FakeSearch(
+        responses=[[candidate]],
+        exception=RuntimeError("search failed") if stage == "search" else None,
+    )
+    reranker = FakeReranker(exception=RuntimeError("rerank failed") if stage == "rerank" else None)
+    assembler = FakeConfigAssembler(
+        build_results=[make_config()] if stage == "configure_validate" else [],
+        build_exception=RuntimeError("assembler failed") if stage == "configure_build" else None,
+    )
+    validator = FakeConfigValidator(
+        exception=RuntimeError("validator failed") if stage == "configure_validate" else None
+    )
+    generator = FakeCodeGenerator(exception=RuntimeError("generator failed") if stage == "synthesize" else None)
+
+    resolver = Resolver(
+        search=search,
+        reranker=reranker,
+        assembler=assembler,
+        validator=validator,
+        library=FakeWidgetLibrary(),
+        describer=FakeDescriber(),
+        embeddings=FakeEmbeddingService(),
+        code_generator=generator,
+    )
+
+    with pytest.raises(RuntimeError):
+        await resolver.resolve(request)
 
 
 async def test_fallback_image_text_mapping() -> None:
