@@ -24,6 +24,7 @@ from src.app.contracts.llm.llm_message import LLMMessage
 from src.app.contracts.llm.llm_request import LLMRequest
 from src.app.contracts.llm.system_block import SystemBlock
 from src.app.contracts.sandbox.run import SandboxRunRequest, SandboxRunResult
+from src.app.exceptions.llm import LLMOutputTruncatedError
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.interfaces.sandbox import Sandbox
 from src.app.llm.structured import call_structured
@@ -125,50 +126,79 @@ class CodeGenerator:
             SandboxTimeoutError: If sandbox execution times out.
         """
         feedback: CodegenFeedback | None = None
+        pending_review: tuple[GeneratedWidget, SandboxRunResult] | None = None
 
         for attempt in range(1, self._settings.max_attempts + 1):
-            # 1. Generate draft via LLM
-            draft = await call_structured(
-                self._llm,
-                self._draft_request(request, feedback),
-                GeneratedWidget,
-            )
-
-            # 2. Preflight validation
-            issues = preflight(draft.source_tsx, max_bytes=self._settings.max_source_bytes)
-
-            run: SandboxRunResult | None = None
-            verdict: JudgeVerdict | None = None
-
-            if not issues:
-                # 3. Run in sandbox (only if preflight passes)
-                param_sets = tuple(draft.param_sets())
-                run = await self._sandbox.run(
-                    SandboxRunRequest(
-                        source_tsx=draft.source_tsx,
-                        param_sets=param_sets,
-                        mode=request.mode,
-                        labels=draft.labels,
-                        locale=request.locale,
+            run: SandboxRunResult | None
+            issues: tuple[CodegenIssue, ...]
+            if pending_review is not None:
+                draft, run = pending_review
+                issues = ()
+            else:
+                try:
+                    draft = await call_structured(self._llm, self._draft_request(request, feedback), GeneratedWidget)
+                except LLMOutputTruncatedError:
+                    issues = (
+                        CodegenIssue(
+                            check_id="OUTPUT_TRUNCATED",
+                            severity="blocker",
+                            message="The generator response ended before the JSON was complete.",
+                            fix_hint="Return a complete JSON response with a smaller, simpler widget.",
+                        ),
                     )
-                )
+                    self._record_rejection(request, attempt, "codegen", issues)
+                    feedback = CodegenFeedback(
+                        attempt=attempt,
+                        previous_source=feedback.previous_source if feedback else "",
+                        issues=issues,
+                    )
+                    continue
 
-                # One screenshot per parameter set plus a dark render of the first.
-                issues = self._runtime_issues(run, expected_screenshots=len(param_sets) + 1)
+                issues = preflight(draft.source_tsx, max_bytes=self._settings.max_source_bytes)
+                run = None
+                if not issues:
+                    param_sets = tuple(draft.param_sets())
+                    run = await self._sandbox.run(
+                        SandboxRunRequest(
+                            source_tsx=draft.source_tsx,
+                            param_sets=param_sets,
+                            mode=request.mode,
+                            labels=draft.labels,
+                            locale=request.locale,
+                        )
+                    )
+                    issues = self._runtime_issues(run, expected_screenshots=len(param_sets) + 1)
 
+            stage = "sandbox" if run is not None else "preflight"
             if not issues and run is not None:
-                # 5. Judge evaluation (only if sandbox ran cleanly)
-                verdict = await self._judge.evaluate(request, draft, run)
-
-                # Record judge verdict
-                self._decisions.judge_verdict(
-                    widget_ref=request.directive_ref,
-                    attempt=attempt,
-                    accepted=verdict.accepted,
-                    issues=[issue.check_id for issue in verdict.issues],
-                )
+                stage = "judge"
+                try:
+                    verdict = await self._judge.evaluate(request, draft, run)
+                except LLMOutputTruncatedError:
+                    pending_review = (draft, run)
+                    self._record_rejection(
+                        request,
+                        attempt,
+                        stage,
+                        (
+                            CodegenIssue(
+                                check_id="OUTPUT_TRUNCATED",
+                                severity="blocker",
+                                message="The judge response ended before the verdict was complete.",
+                                fix_hint="Re-evaluate the same render with a concise verdict.",
+                            ),
+                        ),
+                    )
+                    continue
+                pending_review = None
 
                 if verdict.accepted:
+                    self._decisions.judge_verdict(
+                        widget_ref=request.directive_ref,
+                        attempt=attempt,
+                        accepted=True,
+                        issues=[issue.check_id for issue in verdict.issues],
+                    )
                     logger.info(
                         "codegen.accepted",
                         extra={
@@ -185,7 +215,6 @@ class CodeGenerator:
                         verdict=verdict,
                     )
 
-                # Judge rejected: issues come from verdict
                 issues = tuple(
                     CodegenIssue(
                         check_id=issue.check_id,
@@ -195,32 +224,9 @@ class CodeGenerator:
                     )
                     for issue in verdict.issues
                 )
-            else:
-                # 5b. No judge call (preflight or runtime rejection) — still log decision
-                self._decisions.judge_verdict(
-                    widget_ref=request.directive_ref,
-                    attempt=attempt,
-                    accepted=False,
-                    issues=[issue.check_id for issue in issues],
-                )
 
-            # 6. Prepare feedback for next attempt
-            logger.info(
-                "codegen.rejected",
-                extra={
-                    "event": "codegen.rejected",
-                    "directive_ref": request.directive_ref,
-                    "attempt": attempt,
-                    "part_id": request.part_id,
-                    "issues": [issue.check_id for issue in issues],
-                },
-            )
-
-            feedback = CodegenFeedback(
-                attempt=attempt,
-                previous_source=draft.source_tsx,
-                issues=issues,
-            )
+            self._record_rejection(request, attempt, stage, issues)
+            feedback = CodegenFeedback(attempt=attempt, previous_source=draft.source_tsx, issues=issues)
 
         # All attempts exhausted
         logger.info(
@@ -233,6 +239,25 @@ class CodeGenerator:
             },
         )
         return None
+
+    def _record_rejection(
+        self, request: CodegenRequest, attempt: int, stage: str, issues: tuple[CodegenIssue, ...]
+    ) -> None:
+        check_ids = [issue.check_id for issue in issues]
+        self._decisions.judge_verdict(
+            widget_ref=request.directive_ref, attempt=attempt, accepted=False, issues=check_ids
+        )
+        logger.info(
+            "codegen.rejected",
+            extra={
+                "event": "codegen.rejected",
+                "directive_ref": request.directive_ref,
+                "attempt": attempt,
+                "part_id": request.part_id,
+                "stage": stage,
+                "issues": check_ids,
+            },
+        )
 
     def _draft_request(self, request: CodegenRequest, feedback: CodegenFeedback | None) -> LLMRequest:
         """Build the LLM request for code generation.
