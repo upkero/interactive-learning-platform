@@ -6,7 +6,7 @@ query parameters that would otherwise override explicitly configured timeouts.
 
 import logging
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 from .embeddings import EmbeddingsSettings
 
@@ -27,11 +27,30 @@ _TIMEOUT_QUERY_PARAMS = {
 _PARAM_RE = re.compile(r"(?:^|[?&])([^=&]+)(?:=([^&#]*))?")
 
 
+def _decode_param_name(raw_name: str) -> str:
+    """Decode a query parameter name per redis-py / urllib.parse.parse_qs semantics.
+
+    redis-py uses urllib.parse.parse_qs which applies unquote_plus to parameter names:
+    - Percent-decoding (%XX → character)
+    - Plus sign (+) → space
+
+    This must match exactly so that encoded names like ``socket%5Ftimeout``
+    are recognized as ``socket_timeout``.
+    """
+    return unquote_plus(raw_name)
+
+
 def _strip_timeout_params_from_query(query: str) -> tuple[str, list[tuple[str, str]]]:
     """Remove timeout-controlling parameters from a query string.
 
     Returns the sanitized query string and a list of stripped (key, value) pairs.
     Preserves original percent-encoding and parameter order for non-timeout params.
+
+    Parameter names are decoded using the same semantics as redis-py's
+    urllib.parse.parse_qs (unquote_plus: percent-decoding + plus→space)
+    before comparison against the timeout parameter set. This ensures that
+    percent-encoded names like ``socket%5Ftimeout`` or ``%73ocket_connect_timeout``
+    are correctly identified and stripped.
     """
     if not query:
         return "", []
@@ -44,11 +63,15 @@ def _strip_timeout_params_from_query(query: str) -> tuple[str, list[tuple[str, s
         # match.group(1) is the key
         # match.group(2) is the value (or None if no =)
         full_match = match.group(0)
-        key = match.group(1)
+        raw_key = match.group(1)
         value = match.group(2) if match.group(2) is not None else ""
 
-        if key.lower() in _TIMEOUT_QUERY_PARAMS:
-            stripped.append((key, value))
+        # Decode the parameter name exactly as redis-py does (unquote_plus)
+        decoded_key = _decode_param_name(raw_key)
+
+        if decoded_key.lower() in _TIMEOUT_QUERY_PARAMS:
+            # Log with the decoded name for clarity, but keep raw for record
+            stripped.append((raw_key, value))
             return ""  # Remove this parameter entirely
         # Keep the parameter as-is (preserving original encoding and separator)
         kept_parts.append(full_match)
@@ -95,7 +118,8 @@ def strip_redis_timeout_params(url: str) -> str:
     new_query, stripped = _strip_timeout_params_from_query(parsed.query)
 
     if stripped:
-        stripped_repr = ", ".join(f"{k}={v!r}" for k, v in stripped)
+        # Log with decoded names for clarity (matching redis-py semantics)
+        stripped_repr = ", ".join(f"{_decode_param_name(k)}={v!r} (raw: {k}={v!r})" for k, v in stripped)
         logger.warning(
             "Removed timeout-controlling query parameters from Redis URL: %s. "
             "Timeouts are controlled exclusively by EmbeddingsSettings.",

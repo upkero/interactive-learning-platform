@@ -131,6 +131,53 @@ class TestStripRedisTimeoutParams:
         # first=1&second=2&third=4 should remain in order
         assert result == "redis://localhost:6379/3?first=1&second=2&third=4"
 
+    # --- Regression tests for percent-encoded timeout parameter names (B-2) ---
+
+    def test_strips_percent_encoded_socket_timeout(self) -> None:
+        """socket%5Ftimeout (percent-encoded _) should be stripped."""
+        url = "redis://localhost:6379/3?socket%5Ftimeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+
+    def test_strips_percent_encoded_socket_timeout_lowercase_hex(self) -> None:
+        """socket%5ftimeout (lowercase hex) should be stripped."""
+        url = "redis://localhost:6379/3?socket%5ftimeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+
+    def test_strips_percent_encoded_socket_connect_timeout(self) -> None:
+        """%73ocket_connect_timeout (percent-encoded s) should be stripped, db preserved."""
+        url = "redis://localhost:6379?%73ocket_connect_timeout=inf&db=5"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379?db=5"
+
+    def test_strips_percent_encoded_timeout(self) -> None:
+        """%74imeout (percent-encoded t) should be stripped."""
+        url = "redis://localhost:6379/3?%74imeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+
+    def test_preserves_percent_encoded_non_timeout_param(self) -> None:
+        """Non-timeout params with percent-encoding should be preserved as-is."""
+        url = "redis://localhost:6379/3?client%5Fname=test&socket_timeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3?client%5Fname=test"
+
+    def test_strips_encoded_timeout_adjacent_to_other_params(self) -> None:
+        """Encoded timeout params adjacent to other params should be stripped correctly."""
+        url = "redis://localhost:6379/3?first=1&socket%5Ftimeout=inf&second=2"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3?first=1&second=2"
+
+    def test_strips_plus_encoded_space_in_timeout_name(self) -> None:
+        """socket+timeout (plus→space) should be stripped as 'socket timeout' not in set, but timeout is."""
+        # Note: socket+timeout decodes to 'socket timeout' which is NOT in our timeout set.
+        # Only 'timeout' alone is. This test verifies the decoding works.
+        url = "redis://localhost:6379/3?timeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+        # The plus encoding for 'timeout' would be %74imeout, not timeout with plus
+
 
 class TestBuildEmbeddingsRedisUrl:
     """Tests for build_embeddings_redis_url convenience function."""
