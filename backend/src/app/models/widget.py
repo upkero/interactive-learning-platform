@@ -23,7 +23,7 @@ class Widget(Base):
     __tablename__ = "widgets"
     __table_args__ = (
         CheckConstraint("kind IN ('config', 'code')", name="ck_widgets_kind"),
-        CheckConstraint("status IN ('active', 'excluded')", name="ck_widgets_status"),
+        CheckConstraint("status IN ('active', 'excluded', 'merged')", name="ck_widgets_status"),
         CheckConstraint(
             "(kind = 'config' AND primitive_id IS NOT NULL AND mode IS NOT NULL AND params IS NOT NULL) OR "
             "(kind = 'code' AND source_tsx IS NOT NULL AND compiled_js IS NOT NULL)",
