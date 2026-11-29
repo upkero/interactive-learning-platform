@@ -15,6 +15,7 @@ from src.app.contracts.solver.main_pass import (
     ReaderLevel,
     ReaderProfile,
 )
+from src.app.contracts.solver.merge_candidate import MergeCandidate
 
 __all__ = [
     "DIRECTIVE_KINDS",
@@ -25,6 +26,7 @@ __all__ = [
     "MainPassDraft",
     "MainPassInput",
     "MainPassResult",
+    "MergeCandidate",
     "PartImage",
     "ReaderDepth",
     "ReaderGoal",
