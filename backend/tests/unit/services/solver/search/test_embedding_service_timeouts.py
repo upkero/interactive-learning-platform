@@ -4,6 +4,7 @@ Key scenario: TCP server accepts connection and NEVER replies (silent server).
 The client MUST return in bounded time, not hang.
 """
 
+import asyncio
 import contextlib
 import socket
 import threading
@@ -26,6 +27,12 @@ pytestmark = pytest.mark.unit
 # are plain sockets, so the index is never resolved by a real Redis instance;
 # it is kept distinct from the production cache database (/3) on purpose.
 _FAKE_SERVER_DB = 8
+
+# Hard deadline for a single embedding call. It is enforced twice: asyncio
+# cancels the call and fails THIS test with a readable message, and the
+# pytest-timeout marker aborts the test if the cancellation itself hangs.
+# A timeout leak in the Redis client can therefore never hang CI forever.
+_EMBED_DEADLINE_SECONDS = 5.0
 
 
 class FakeEmbedder(Embedder):
@@ -376,3 +383,98 @@ async def test_embedding_service_returns_vector_on_silent_server_with_url_timeou
         get_embeddings_settings.cache_clear()
         await container.close()
         server.stop()
+
+
+@pytest.mark.timeout(30)
+async def test_container_embedding_service_returns_vector_on_silent_server_with_url_timeout_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Container-level regression test for reviewer comment B-2 (round 4).
+
+    The URL carries conflicting timeout values, the settings carry finite ones.
+    The service taken from ``ApplicationContainer.embedding_service`` must call
+    the model and return a vector before the test deadline expires. If the
+    timeout leak returns, the deadline interrupts this test itself instead of
+    letting it hang.
+    """
+    server = SilentTCPServer()
+    port = server.start()
+
+    try:
+        settings = EmbeddingsSettings(
+            cache_redis_url=f"redis://127.0.0.1:{port}/{_FAKE_SERVER_DB}?socket_timeout=inf&socket_connect_timeout=inf",
+            cache_socket_connect_timeout_seconds=0.25,
+            cache_socket_timeout_seconds=0.25,
+            _env_file=None,
+        )
+
+        monkeypatch.setattr(container_module, "get_embeddings_settings", lambda: settings)
+        monkeypatch.setattr(
+            container_module,
+            "PrometheusMetricsCollector",
+            lambda: RecordingMetricsCollector(),
+        )
+        get_embeddings_settings.cache_clear()
+
+        embedder = FakeEmbedder()
+        monkeypatch.setattr(container_module, "LazyEmbedder", lambda *args, **kwargs: embedder)
+
+        container = ApplicationContainer()
+        try:
+            service = container.embedding_service
+
+            # The configured finite timeouts must be the effective ones.
+            pool = container.embeddings_redis.connection_pool
+            assert pool.connection_kwargs.get("socket_connect_timeout") == 0.25
+            assert pool.connection_kwargs.get("socket_timeout") == 0.25
+
+            start = time.monotonic()
+            try:
+                vectors = await asyncio.wait_for(
+                    service.embed(["test text"]),
+                    timeout=_EMBED_DEADLINE_SECONDS,
+                )
+            except TimeoutError:
+                pytest.fail(
+                    f"embedding call exceeded the {_EMBED_DEADLINE_SECONDS}s test deadline: "
+                    "the Redis timeout leak is back"
+                )
+            elapsed = time.monotonic() - start
+
+            assert elapsed < 3.0, f"Call took {elapsed:.2f}s, expected < 3s (finite timeout should fire)"
+            assert len(vectors) == 1
+            assert len(vectors[0]) == 4
+            # The model was called: the cache miss fell through to the embedder.
+            assert embedder.calls == [["test text"]]
+        finally:
+            get_embeddings_settings.cache_clear()
+            await container.close()
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+async def test_container_rejects_malformed_double_question_mark_redis_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A double-'?' URL must never reach redis-py with a leaked timeout.
+
+    ``redis://host:6379/3??socket_timeout=inf`` used to slip past the string
+    filter and give the client an infinite timeout. The URL is now rejected
+    while the client is being built, with a message that names the problem.
+    """
+    settings = EmbeddingsSettings(
+        cache_redis_url=f"redis://127.0.0.1:6379/{_FAKE_SERVER_DB}??socket_timeout=inf",
+        _env_file=None,
+    )
+
+    monkeypatch.setattr(container_module, "get_embeddings_settings", lambda: settings)
+    get_embeddings_settings.cache_clear()
+
+    container = ApplicationContainer()
+    try:
+        with pytest.raises(ValueError, match="malformed parameter name"):
+            _ = container.embeddings_redis
+    finally:
+        get_embeddings_settings.cache_clear()
+        await container.close()
