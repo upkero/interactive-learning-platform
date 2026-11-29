@@ -5,8 +5,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from src.app.seed.embeddings import cosine_similarity, fake_embedding
+
+pytestmark = pytest.mark.unit
 
 FIXTURE_PATH = Path(__file__).resolve().parents[3] / "tests" / "support" / "fixtures" / "seed" / "widgets.json"
 

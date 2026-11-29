@@ -3,8 +3,11 @@
 import math
 
 import numpy as np
+import pytest
 
 from src.app.seed.embeddings import EMBEDDING_DIM, cosine_similarity, fake_embedding
+
+pytestmark = pytest.mark.unit
 
 
 def _to_float32_and_back(vec: list[float]) -> list[float]:
