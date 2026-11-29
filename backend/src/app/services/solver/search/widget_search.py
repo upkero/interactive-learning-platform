@@ -111,6 +111,11 @@ class WidgetSearch:
             )
 
     async def _resolve_hint(self, session: AsyncSession, primitive_hint: str | None) -> str | None:
+        """Resolve the soft primitive filter; unknown ids are ignored.
+
+        The ``primitives`` table is the single source of truth (story 2.3),
+        so a hint is applied only to a primitive that really exists.
+        """
         if not primitive_hint:
             return None
         record = await self._primitive_repo(session).get(primitive_hint)

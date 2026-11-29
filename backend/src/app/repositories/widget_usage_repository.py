@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +42,10 @@ class WidgetUsageRepository(WidgetUsageRepositoryProtocol):
         row = await self._session.get(WidgetUsage, usage_id)
         return self._to_record(row) if row is not None else None
 
+    async def list_ready_for_part(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        stmt = select(WidgetUsage).where(WidgetUsage.part_id == part_id, WidgetUsage.status == UsageStatus.READY.value)
+        return [self._to_record(row) for row in await self._session.scalars(stmt)]
+
     async def find_accessible_part(self, widget_id: UUID, user_id: UUID, part_id: UUID | None) -> UUID | None:
         stmt = (
             select(WidgetUsage.part_id)
@@ -73,6 +78,38 @@ class WidgetUsageRepository(WidgetUsageRepositoryProtocol):
                 raise WidgetUsageDuplicateError from exc
             raise WidgetsIntegrityError from exc
         return [self._to_record(row) for row in created]
+
+    async def upsert_many(self, part_id: UUID, usages: Sequence[WidgetUsageDraft]) -> list[WidgetUsageRecord]:
+        """Upsert widget_usages by (part_id, directive_ref).
+
+        Updates the existing row and preserves its id and created_at.
+        """
+        records: list[WidgetUsageRecord] = []
+        for draft in usages:
+            stmt = (
+                insert(WidgetUsage)
+                .values(
+                    part_id=part_id,
+                    widget_id=draft.widget_id,
+                    directive_ref=draft.directive_ref,
+                    params=draft.params,
+                    position=draft.position,
+                    status=draft.status.value,
+                )
+                .on_conflict_do_update(
+                    index_elements=["part_id", "directive_ref"],
+                    set_={
+                        "widget_id": draft.widget_id,
+                        "params": draft.params,
+                        "position": draft.position,
+                        "status": draft.status.value,
+                    },
+                )
+                .returning(WidgetUsage)
+            )
+            result = await self._session.execute(stmt)
+            records.extend(self._to_record(row) for row in result.scalars().all())
+        return records
 
     async def set_status(self, usage_id: UUID, status: UsageStatus) -> None:
         row = await self._session.get(WidgetUsage, usage_id)

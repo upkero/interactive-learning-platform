@@ -22,3 +22,4 @@ class WidgetRecord:
     version: int
     created_from_part_id: UUID | None
     created_at: datetime
+    labels: dict[str, str] | None = None

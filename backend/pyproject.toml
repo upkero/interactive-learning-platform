@@ -51,6 +51,10 @@ dependencies = [
     "numpy>=2.0",
     "markdown-it-py>=4,<5",
     "scikit-learn>=1.5.0",
+
+    # Validation for production codegen (story 2.5)
+    "jsonschema>=4.23.0",
+    "referencing>=0.35.0",
 ]
 
 [project.optional-dependencies]
@@ -69,7 +73,6 @@ dev = [
     "pytest-repeat>=0.9.3",
     "pytest-timeout>=2.3.1",
     "httpx>=0.28.0",
-    "jsonschema>=4.23.0",
     "types-jsonschema>=4.26.0.20261006",
     "hypothesis>=6.170.17",
 ]
