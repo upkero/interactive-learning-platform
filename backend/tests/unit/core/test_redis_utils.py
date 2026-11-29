@@ -169,14 +169,108 @@ class TestStripRedisTimeoutParams:
         result = strip_redis_timeout_params(url)
         assert result == "redis://localhost:6379/3?first=1&second=2"
 
-    def test_strips_plus_encoded_space_in_timeout_name(self) -> None:
-        """socket+timeout (plus→space) should be stripped as 'socket timeout' not in set, but timeout is."""
-        # Note: socket+timeout decodes to 'socket timeout' which is NOT in our timeout set.
-        # Only 'timeout' alone is. This test verifies the decoding works.
-        url = "redis://localhost:6379/3?timeout=inf"
+    def test_plus_sign_decodes_to_space_and_is_not_a_timeout_name(self) -> None:
+        """Plus sign in parameter name decodes to space per parse_qs semantics.
+
+        ``socket+timeout`` → ``socket timeout`` (with space), which is NOT in
+        _TIMEOUT_QUERY_PARAMS, so it must be preserved as-is. This matches
+        redis-py's parse_qs behavior exactly.
+        """
+        url = "redis://localhost:6379/3?socket+timeout=inf"
+        result = strip_redis_timeout_params(url)
+        # The param name decodes to 'socket timeout' (not a timeout param), so it stays
+        assert result == "redis://localhost:6379/3?socket+timeout=inf"
+
+    def test_plus_sign_in_non_timeout_param_preserved(self) -> None:
+        """Non-timeout param with plus in name is preserved with original encoding."""
+        url = "redis://localhost:6379/3?client+name=test&socket_timeout=inf"
+        result = strip_redis_timeout_params(url)
+        # socket_timeout stripped, client+name preserved
+        assert result == "redis://localhost:6379/3?client+name=test"
+
+    # --- Multi-encoded timeout parameter names ---
+
+    def test_strips_multi_encoded_socket_timeout(self) -> None:
+        """%73ocket%5Ftimeout (both s and _ encoded) should be stripped."""
+        url = "redis://localhost:6379/3?%73ocket%5Ftimeout=inf"
         result = strip_redis_timeout_params(url)
         assert result == "redis://localhost:6379/3"
-        # The plus encoding for 'timeout' would be %74imeout, not timeout with plus
+
+    def test_strips_multi_encoded_socket_connect_timeout(self) -> None:
+        """%73ocket%5Fconnect%5Ftimeout (multiple encoded chars) should be stripped."""
+        url = "redis://localhost:6379/3?%73ocket%5Fconnect%5Ftimeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+
+    def test_strips_multi_encoded_uppercase_hex(self) -> None:
+        """%53OCKET%5FTIMEOUT (uppercase hex) should be stripped."""
+        url = "redis://localhost:6379/3?%53OCKET%5FTIMEOUT=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+
+    # --- Duplicate timeout parameters (plain + encoded) ---
+
+    def test_strips_duplicate_plain_and_encoded_timeout(self) -> None:
+        """Both plain and encoded forms of same timeout param must be stripped.
+
+        ``?socket_timeout=1&%73ocket_timeout=2`` → both removed, no query left.
+        """
+        url = "redis://localhost:6379/3?socket_timeout=1&%73ocket_timeout=2"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+        assert "?" not in result
+
+    def test_strips_duplicate_encoded_and_plain_connect_timeout(self) -> None:
+        """Duplicate socket_connect_timeout in plain and encoded forms both stripped."""
+        url = "redis://localhost:6379/3?%73ocket_connect_timeout=1&socket_connect_timeout=2&db=5"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3?db=5"
+
+    # --- Equivalence with redis-py's parse_qs decoding ---
+
+    @pytest.mark.parametrize(
+        "raw_name,expected_decoded",
+        [
+            ("socket_timeout", "socket_timeout"),
+            ("socket_connect_timeout", "socket_connect_timeout"),
+            ("timeout", "timeout"),
+            ("socket%5Ftimeout", "socket_timeout"),
+            ("socket%5ftimeout", "socket_timeout"),
+            ("%73ocket_connect_timeout", "socket_connect_timeout"),
+            ("%53OCKET_CONNECT_TIMEOUT", "SOCKET_CONNECT_TIMEOUT"),
+            ("%74imeout", "timeout"),
+            ("client%5Fname", "client_name"),
+            ("socket+timeout", "socket timeout"),
+            ("socket+connect+timeout", "socket connect timeout"),
+            ("client+name", "client name"),
+            ("%73ocket%5Ftimeout", "socket_timeout"),
+            ("%73ocket%5Fconnect%5Ftimeout", "socket_connect_timeout"),
+            ("%53OCKET%5FTIMEOUT", "SOCKET_TIMEOUT"),
+            ("a%2Bb", "a+b"),
+        ],
+    )
+    def test_decode_param_name_matches_parse_qs(self, raw_name: str, expected_decoded: str) -> None:
+        """_decode_param_name must match urllib.parse.parse_qs key decoding exactly.
+
+        This ensures our timeout parameter detection stays in sync with redis-py's
+        URL parsing semantics. We test against parse_qs because that's what
+        redis-py.ConnectionPool.parse_url uses internally.
+        """
+        from urllib.parse import parse_qs
+
+        from src.app.core.settings.redis_utils import _decode_param_name
+
+        # Get the key as parse_qs would produce it
+        parsed = parse_qs(f"{raw_name}=value")
+        parse_qs_key = next(iter(parsed.keys()))
+
+        # Our decoder
+        our_key = _decode_param_name(raw_name)
+
+        # Both must match the expected decoded form
+        assert parse_qs_key == expected_decoded, f"parse_qs mismatch: {parse_qs_key!r} != {expected_decoded!r}"
+        assert our_key == expected_decoded, f"_decode_param_name mismatch: {our_key!r} != {expected_decoded!r}"
+        assert our_key == parse_qs_key, f"Decoder diverges from parse_qs: {our_key!r} != {parse_qs_key!r}"
 
 
 class TestBuildEmbeddingsRedisUrl:
