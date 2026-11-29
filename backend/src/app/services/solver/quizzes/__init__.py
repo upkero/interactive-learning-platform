@@ -1,5 +1,7 @@
 """Quiz generation and answer key contracts."""
 
+from src.app.services.solver.quizzes.quiz_generator import QuizGenerationResult, QuizGenerator
+from src.app.services.solver.quizzes.quiz_verifier import QuizCheck, QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import (
     QUIZ_SCHEMAS,
     MultipleChoiceQuiz,
@@ -20,7 +22,12 @@ __all__ = [
     "OrderingQuiz",
     "Quiz",
     "QuizAdapter",
+    "QuizCheck",
+    "QuizGenerationResult",
+    "QuizGenerator",
+    "QuizVerifier",
     "SingleChoiceQuiz",
+    "SolverAnswer",
     "answer_view",
     "public_view",
 ]
