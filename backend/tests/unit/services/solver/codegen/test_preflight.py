@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from src.app.contracts.codegen.issue import CodegenIssue
@@ -56,14 +54,14 @@ class TestPreflightAllowedImports:
         issues = preflight(source)
         assert len(issues) == 0
 
-    def test_valid_grasp_primitives_ui_subpath_import(self) -> None:
-        """Test that subpath imports from primitives/ui are allowed."""
+    def test_rejects_unsupported_subpath_import(self) -> None:
+        """Only the declared package entry points are allowed."""
         source = """
         import { Button } from "@grasp/primitives/ui/Button";
         export default function Widget() { return <Button>Click</Button>; }
         """
         issues = preflight(source)
-        assert len(issues) == 0
+        assert [issue.check_id for issue in issues] == ["IMPORTS"]
 
     def test_disallowed_import_rejected(self) -> None:
         """Test that disallowed imports are rejected."""
@@ -364,33 +362,8 @@ class TestPreflightMultipleIssues:
         assert "TOKEN" in check_ids
 
 
-class TestAllowedImportsFromCatalog:
-    """Tests verifying ALLOWED_IMPORTS matches catalog.json."""
-
-    def test_allowed_imports_match_catalog_ui_exports(self) -> None:
-        """Test that ALLOWED_IMPORTS ui export matches catalog.json.
-
-        From catalog.json backend/resources/catalog.json:
-        uiExports: ["Button", "Slider", "StepControls", "Toggle"]
-        """
-        import os
-
-        catalog_path = "backend/resources/catalog.json"
-        if os.path.exists(catalog_path):
-            with open(catalog_path) as f:
-                json.load(f)  # Verify it loads and has correct structure
-
-            # @grasp/primitives/ui provides these exports
-            # Count should match
-            assert "@grasp/primitives/ui" in ALLOWED_IMPORTS
-
-    def test_only_four_allowed_imports(self) -> None:
-        """Test that exactly 4 imports are allowed as per requirements."""
-        assert len(ALLOWED_IMPORTS) == 4
-        assert "react" in ALLOWED_IMPORTS
-        assert "react/jsx-runtime" in ALLOWED_IMPORTS
-        assert "d3" in ALLOWED_IMPORTS
-        assert "@grasp/primitives/ui" in ALLOWED_IMPORTS
+def test_allowed_imports_match_the_widget_protocol() -> None:
+    assert ALLOWED_IMPORTS == ["react", "react/jsx-runtime", "d3", "@grasp/primitives/ui"]
 
 
 class TestForbiddenTokensComplete:

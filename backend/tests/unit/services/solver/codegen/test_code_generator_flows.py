@@ -146,7 +146,7 @@ class TestCodeGeneratorEdgeCases:
                 ok=True,
                 compiled_js="compiled",
                 console_errors=(),
-                screenshots_png_base64=("img",),
+                screenshots_png_base64=("light-1", "light-2", "dark-1"),
                 timings={"total_ms": 50.0},
             )
         )
@@ -155,7 +155,7 @@ class TestCodeGeneratorEdgeCases:
                 ok=True,
                 compiled_js="compiled",
                 console_errors=(),
-                screenshots_png_base64=("img",),
+                screenshots_png_base64=("light-1", "light-2", "dark-1"),
                 timings={"total_ms": 50.0},
             )
         )
@@ -204,7 +204,7 @@ class TestPreflightRuntimeIssues:
         )
 
         gen = CodeGenerator.__new__(CodeGenerator)
-        issues = gen._runtime_issues(run)
+        issues = gen._runtime_issues(run, expected_screenshots=3)
 
         assert len(issues) == 1
         assert issues[0].check_id == "RUNTIME"
@@ -222,7 +222,7 @@ class TestPreflightRuntimeIssues:
         )
 
         gen = CodeGenerator.__new__(CodeGenerator)
-        issues = gen._runtime_issues(run)
+        issues = gen._runtime_issues(run, expected_screenshots=3)
 
         assert len(issues) == 1
         assert issues[0].check_id == "RUNTIME"
@@ -235,12 +235,12 @@ class TestPreflightRuntimeIssues:
             ok=True,
             compiled_js="compiled",
             console_errors=(),
-            screenshots_png_base64=("img",),
+            screenshots_png_base64=("light-1", "light-2", "dark-1"),
             timings={},
         )
 
         gen = CodeGenerator.__new__(CodeGenerator)
-        issues = gen._runtime_issues(run)
+        issues = gen._runtime_issues(run, expected_screenshots=3)
 
         assert len(issues) == 0
 

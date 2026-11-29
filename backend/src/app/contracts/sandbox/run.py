@@ -1,12 +1,15 @@
 """Request and result contracts for sandbox widget execution.
 
-These frozen dataclasses define the exact payload structure for communicating with
+These frozen dataclasses define the internal contract for communicating with
 the sandbox service of story 1.11 that compiles and renders React widgets in an
 isolated Chromium environment.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
+
+from src.app.contracts.llm.image_part import ImagePart
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,11 +84,16 @@ class SandboxRunResult:
     """Base64-encoded PNG screenshots: one per parameter set in the light theme,
     the last one is the first parameter set rendered in the dark theme."""
 
-    timings: dict[str, float] = field(default_factory=dict)
-    """Timings reported by the sandbox, for example {"total_ms": 1234.5}."""
+    timings: Mapping[str, float | list[float]] = field(default_factory=dict)
+    """Timings reported by the sandbox, including total_ms and per-render render_ms."""
 
     def __post_init__(self) -> None:
         """Freeze the mutable payloads."""
         object.__setattr__(self, "console_errors", tuple(self.console_errors))
         object.__setattr__(self, "screenshots_png_base64", tuple(self.screenshots_png_base64))
         object.__setattr__(self, "timings", dict(self.timings))
+
+    @property
+    def images(self) -> tuple[ImagePart, ...]:
+        """Return screenshot parts in the sandbox's original order."""
+        return tuple(ImagePart(media_type="image/png", data_base64=shot) for shot in self.screenshots_png_base64)

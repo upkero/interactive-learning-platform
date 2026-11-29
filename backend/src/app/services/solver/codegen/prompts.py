@@ -9,14 +9,40 @@ Provides:
 from __future__ import annotations
 
 from string import Template
-from typing import TYPE_CHECKING
 
 from src.app.contracts.codegen.issue import CodegenFeedback
 from src.app.contracts.codegen.request import CodegenRequest
 from src.app.services.solver.codegen.preflight import ALLOWED_IMPORTS, FORBIDDEN_TOKENS
+from src.app.services.solver.codegen.schemas import ChecklistRule, DesignCatalog
 
-if TYPE_CHECKING:
-    from src.app.services.solver.codegen.schemas import DesignCatalog
+SEMANTIC_CHECKS = (
+    ChecklistRule(
+        id="SEM-01",
+        severity="blocker",
+        rule=(
+            "The widget shows exactly what the intent asks for, and it is correct\n"
+            "  according to the source fragment. The generated chart/controls should match what the user wanted."
+        ),
+    ),
+    ChecklistRule(
+        id="SEM-02",
+        severity="blocker",
+        rule=(
+            "Different parameter sets produce different pictures; the parameters are\n"
+            "  really used in the visualization."
+        ),
+    ),
+    ChecklistRule(
+        id="SEM-03",
+        severity="major",
+        rule=(
+            "The mode works.\n"
+            "  * watch: shows animation with pause/resume\n"
+            "  * steps: has back/forward navigation with step counter\n"
+            "  * predict: shows question first, then reveals answer on interaction"
+        ),
+    ),
+)
 
 
 # System prompt template (first block, cached)
@@ -85,16 +111,7 @@ $checklist
 
 SEMANTIC CHECKS (these are separate from the design checklist):
 
-- SEM-01 [blocker]: The widget shows exactly what the intent asks for, and it is correct
-  according to the source fragment. The generated chart/controls should match what the user wanted.
-
-- SEM-02 [blocker]: Different parameter sets produce different pictures; the parameters are
-  really used in the visualization.
-
-- SEM-03 [major]: The mode works.
-  * watch: shows animation with pause/resume
-  * steps: has back/forward navigation with step counter
-  * predict: shows question first, then reveals answer on interaction
+$semantic_checks
 
 SCREENSHOTS: the user message attaches PNG screenshots in order, numbered #1, #2, #3 and so on.
 Refer to a screenshot by its number (for example "#2 shows ..."). The light-theme renders come
@@ -169,4 +186,5 @@ def build_judge_system(catalog: DesignCatalog) -> str:
     """
     return JUDGE_SYSTEM_TEMPLATE.substitute(
         checklist="\n".join(f"- {c.id} [{c.severity}]: {c.rule}" for c in catalog.checklist),
+        semantic_checks="\n".join(f"- {c.id} [{c.severity}]: {c.rule}" for c in SEMANTIC_CHECKS),
     )

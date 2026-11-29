@@ -2,6 +2,7 @@ import inspect
 from functools import cached_property, lru_cache
 from logging import getLogger
 
+import httpx
 import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -9,6 +10,7 @@ from src.app.core.clock import SystemClock
 from src.app.core.settings.app import get_app_settings
 from src.app.core.settings.auth import AuthSettings, get_auth_settings
 from src.app.core.settings.celery import get_celery_settings
+from src.app.core.settings.codegen import get_codegen_settings
 from src.app.core.settings.embeddings import EmbeddingsSettings, get_embeddings_settings
 from src.app.core.settings.ingest import IngestSettings, get_ingest_settings
 from src.app.core.settings.llm import CheapLLMSettings, LLMSettings, get_cheap_llm_settings, get_llm_settings
@@ -17,6 +19,7 @@ from src.app.core.settings.progress import get_progress_settings
 from src.app.core.settings.quota import QuotaSettings, get_quota_settings
 from src.app.core.settings.redis_utils import create_embeddings_redis_pool
 from src.app.core.settings.reports import ReportsSettings, get_reports_settings
+from src.app.core.settings.sandbox import get_sandbox_settings
 from src.app.core.settings.smtp import get_smtp_settings
 from src.app.core.settings.solver import SolverSettings, get_solver_settings
 from src.app.core.settings.storage import get_storage_settings
@@ -36,6 +39,7 @@ from src.app.ingest.tokens import get_token_counter
 from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
+from src.app.interfaces.sandbox.sandbox import Sandbox
 from src.app.interfaces.services.part_pipeline import PartPipeline
 from src.app.interfaces.storage.object_storage_client import ObjectStorageClient
 from src.app.llm.factory import create_llm_client
@@ -57,6 +61,8 @@ from src.app.repositories.widget_description_repository import WidgetDescription
 from src.app.repositories.widget_repository import WidgetRepository
 from src.app.repositories.widget_search_repository import WidgetSearchRepository
 from src.app.repositories.widget_usage_repository import WidgetUsageRepository
+from src.app.sandbox.http_sandbox_client import HttpSandboxClient
+from src.app.sandbox.instrumented_sandbox import InstrumentedSandbox
 from src.app.services.auth.auth_service import AuthService
 from src.app.services.documents.document_ingest_runner import DocumentIngestRunner
 from src.app.services.documents.document_ingest_service import DocumentIngestService
@@ -77,6 +83,9 @@ from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.quota.quota_service import QuotaService
 from src.app.services.reports.report_service import ReportService
 from src.app.services.sharing.sharing_service import SharingService
+from src.app.services.solver.codegen.code_generator import CodeGenerator
+from src.app.services.solver.codegen.judge import Judge
+from src.app.services.solver.codegen.schemas import load_design_catalog
 from src.app.services.solver.library.library_normalizer import LibraryNormalizer
 from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
 from src.app.services.solver.library.widget_library import WidgetLibrary
@@ -88,7 +97,6 @@ from src.app.services.solver.resolver.config_validator import ConfigValidator
 from src.app.services.solver.resolver.describer import Describer
 from src.app.services.solver.resolver.instrumented_resolver import InstrumentedResolver
 from src.app.services.solver.resolver.reranker import Reranker
-from src.app.services.solver.resolver.resolver import CodeGenerator
 from src.app.services.solver.search.embedding_service import EmbeddingService
 from src.app.services.solver.search.instrumented_embedding_service import InstrumentedEmbeddingService
 from src.app.services.solver.search.widget_search import WidgetSearch
@@ -469,20 +477,9 @@ class ApplicationContainer:
             library=self.widget_library,
             describer=self.describer,
             embeddings=self.embedding_service,
-            code_generator=self.code_generator,
+            code_generator=None,
             decision_log=self.decision_log,
         )
-
-    @cached_property
-    def code_generator(self) -> CodeGenerator | None:
-        """Generator of story 2.5 behind the seam of the resolver.
-
-        The generator needs the sandbox of story 1.11, and that service has
-        no implementation yet: only the protocol and the test double exist.
-        Without a sandbox the synthesis cannot run, so the resolver keeps its
-        fallback (the original picture or the text of the fragment).
-        """
-        return None
 
     @cached_property
     def decision_log(self) -> DecisionLog:
@@ -494,6 +491,27 @@ class ApplicationContainer:
     @cached_property
     def metrics_collector(self) -> MetricsCollector:
         return PrometheusMetricsCollector()
+
+    @cached_property
+    def sandbox(self) -> Sandbox:
+        settings = get_sandbox_settings()
+        return InstrumentedSandbox(
+            client=HttpSandboxClient(client=httpx.AsyncClient(base_url=settings.url, timeout=settings.timeout_seconds)),
+            logger=getLogger("grasp.sandbox"),
+            metrics=self.metrics_collector,
+        )
+
+    @cached_property
+    def code_generator(self) -> CodeGenerator:
+        catalog = load_design_catalog()
+        return CodeGenerator(
+            llm=self.main_llm,
+            sandbox=self.sandbox,
+            judge=Judge(llm=self.main_llm, catalog=catalog),
+            catalog=catalog,
+            settings=get_codegen_settings(),
+            decisions=self.decision_log,
+        )
 
     @cached_property
     def main_llm(self) -> LLMClient:

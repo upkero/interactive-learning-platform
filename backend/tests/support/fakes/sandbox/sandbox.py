@@ -4,6 +4,8 @@ Records every request and returns queued results or raises queued exceptions.
 An unexpected call on an empty queue fails loudly with AssertionError.
 """
 
+from collections.abc import Sequence
+
 from src.app.contracts.sandbox.run import SandboxRunRequest, SandboxRunResult
 from src.app.interfaces.sandbox import Sandbox
 
@@ -27,10 +29,10 @@ class FakeSandbox(Sandbox):
             await fake.run(request)
     """
 
-    def __init__(self) -> None:
-        """Initialize with an empty queue and an empty request history."""
-        self._response_queue: list[SandboxRunResult | Exception] = []
+    def __init__(self, results: Sequence[SandboxRunResult | Exception] = ()) -> None:
+        self._response_queue = list(results)
         self._requests: list[SandboxRunRequest] = []
+        self.closed = False
 
     def queue_result(self, result: SandboxRunResult) -> None:
         """Queue a result to be returned by the next ``run()`` call."""
@@ -66,3 +68,6 @@ class FakeSandbox(Sandbox):
     def request_count(self) -> int:
         """Number of recorded requests."""
         return len(self._requests)
+
+    async def close(self) -> None:
+        self.closed = True
