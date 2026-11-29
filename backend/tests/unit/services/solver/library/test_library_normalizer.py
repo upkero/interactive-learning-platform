@@ -473,3 +473,79 @@ class TestLibraryNormalizer:
         assert report.rejected == 0
         assert report.errors == 0
         assert repo.marked_merged == []  # no DB write
+
+    async def test_clustering_error_does_not_crash_run(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Clustering error on one group -> error counted, other group processed normally.
+
+        Creates two groups (different primitive_id). First group's clustering
+        raises RuntimeError; second group clusters normally and is merged via LLM.
+        Verifies: errors=1, LLM not called for failed group, no DB writes for
+        failed group, second group merged, error logged at ERROR level.
+        """
+        # Group 1: primitive_id="prim_fail" - clustering will fail
+        w1 = _make_library_widget(wid=uuid4(), primitive_id="prim_fail", mode="watch", usage_count=10)
+        w2 = _make_library_widget(wid=uuid4(), primitive_id="prim_fail", mode="watch", usage_count=5)
+        # Group 2: primitive_id="prim_ok" - clustering succeeds, LLM merges
+        w3 = _make_library_widget(wid=uuid4(), primitive_id="prim_ok", mode="watch", usage_count=8)
+        w4 = _make_library_widget(wid=uuid4(), primitive_id="prim_ok", mode="watch", usage_count=3)
+
+        # LLM decision for group 2: merge w3 (canonical) + w4
+        decision = MergeDecision(
+            groups=[MergeGroup(widget_ids=[str(w3.id), str(w4.id)], reason="Same concept")],
+            rejected_ids=[],
+        )
+        llm = FakeLLMClient(structured=[decision])
+
+        # Capture original clustering function
+        from src.app.services.solver.library import clustering as clustering_module
+
+        original_cluster = clustering_module.cluster_by_similarity
+
+        def failing_cluster(ids: list[UUID], vectors: list[list[float]], *, threshold: float) -> list[list[UUID]]:
+            # Fail only for group 1 (ids containing w1 or w2)
+            ids_set = set(ids)
+            if w1.id in ids_set or w2.id in ids_set:
+                raise RuntimeError("Clustering failed for test")
+            return original_cluster(ids, vectors, threshold=threshold)
+
+        # Patch where it's used in library_normalizer
+        monkeypatch.setattr(
+            "src.app.services.solver.library.library_normalizer.cluster_by_similarity",
+            failing_cluster,
+        )
+
+        normalizer, repo, _session, _metrics = _build_normalizer(
+            widgets=[w1, w2, w3, w4],
+            llm=llm,
+            settings=NormalizerSettings(dry_run=False),
+        )
+
+        caplog.set_level(logging.ERROR, logger="src.app.services.solver.library.library_normalizer")
+
+        report = await normalizer.run()
+
+        # One clustering error counted
+        assert report.errors == 1
+        # Group 2: one cluster found, two widgets -> one merged (w4 into w3)
+        assert report.clusters_found == 1
+        assert report.merged == 1
+        assert report.planned_merged == 1
+        assert report.rejected == 0
+        assert report.skipped_groups == 0
+
+        # LLM called exactly once (only for group 2)
+        assert len(llm.requests) == 1
+
+        # DB writes only for group 2
+        assert len(repo.marked_merged) == 1
+        marked_ids, canonical_id = repo.marked_merged[0]
+        assert canonical_id == w3.id
+        assert set(marked_ids) == {w4.id}
+
+        # Error log present
+        error_logs = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any("Clustering failed for group" in r.message for r in error_logs)
+        # The exception message appears in the formatted traceback (exc_text)
+        assert any("Clustering failed for test" in (r.exc_text or "") for r in error_logs)
