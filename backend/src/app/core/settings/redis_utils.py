@@ -5,7 +5,8 @@ query parameters that would otherwise override explicitly configured timeouts.
 """
 
 import logging
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import re
+from urllib.parse import urlsplit
 
 from .embeddings import EmbeddingsSettings
 
@@ -20,6 +21,50 @@ _TIMEOUT_QUERY_PARAMS = {
     "timeout",  # Not a valid connection kwarg in redis-py 6.4.0; causes TypeError
 }
 
+# Regex to match query parameters (key=value or key) in a query string.
+# Handles both first param (no leading separator) and subsequent params (& or ?).
+# Groups: (leading_separator_or_empty, key, value_or_none)
+_PARAM_RE = re.compile(r"(?:^|[?&])([^=&]+)(?:=([^&#]*))?")
+
+
+def _strip_timeout_params_from_query(query: str) -> tuple[str, list[tuple[str, str]]]:
+    """Remove timeout-controlling parameters from a query string.
+
+    Returns the sanitized query string and a list of stripped (key, value) pairs.
+    Preserves original percent-encoding and parameter order for non-timeout params.
+    """
+    if not query:
+        return "", []
+
+    stripped: list[tuple[str, str]] = []
+    kept_parts: list[str] = []
+
+    def replace_match(match: re.Match[str]) -> str:
+        # match.group(0) is the full match including leading separator
+        # match.group(1) is the key
+        # match.group(2) is the value (or None if no =)
+        full_match = match.group(0)
+        key = match.group(1)
+        value = match.group(2) if match.group(2) is not None else ""
+
+        if key.lower() in _TIMEOUT_QUERY_PARAMS:
+            stripped.append((key, value))
+            return ""  # Remove this parameter entirely
+        # Keep the parameter as-is (preserving original encoding and separator)
+        kept_parts.append(full_match)
+        return full_match
+
+    # Substitute timeout params with empty string
+    _ = _PARAM_RE.sub(replace_match, query)
+
+    # Reconstruct query from kept parts (preserving original order and encoding)
+    new_query = "".join(kept_parts)
+
+    # Clean up any leading & or ? that might be left at the start
+    new_query = new_query.lstrip("&?")
+
+    return new_query, stripped
+
 
 def strip_redis_timeout_params(url: str) -> str:
     """Remove timeout-controlling query parameters from a Redis URL.
@@ -32,7 +77,8 @@ def strip_redis_timeout_params(url: str) -> str:
     This function strips ``socket_timeout``, ``socket_connect_timeout``, and
     ``timeout`` from the query string, logs a warning for each removed parameter,
     and returns the sanitized URL. All other URL components (scheme, auth, path,
-    other query parameters like ``db``) are preserved unchanged.
+    other query parameters like ``db``) are preserved unchanged, including
+    their original percent-encoding.
 
     Args:
         url: A Redis connection URL.
@@ -40,16 +86,13 @@ def strip_redis_timeout_params(url: str) -> str:
     Returns:
         The URL with timeout query parameters removed.
     """
+    # Split URL into base (scheme://netloc/path) + query + fragment
+    # Using urlsplit to correctly identify the query and fragment boundaries
     parsed = urlsplit(url)
-    query_params = parse_qsl(parsed.query, keep_blank_values=True)
+    base_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
 
-    stripped = []
-    kept = []
-    for key, value in query_params:
-        if key.lower() in _TIMEOUT_QUERY_PARAMS:
-            stripped.append((key, value))
-        else:
-            kept.append((key, value))
+    # Process query string
+    new_query, stripped = _strip_timeout_params_from_query(parsed.query)
 
     if stripped:
         stripped_repr = ", ".join(f"{k}={v!r}" for k, v in stripped)
@@ -59,8 +102,10 @@ def strip_redis_timeout_params(url: str) -> str:
             stripped_repr,
         )
 
-    new_query = urlencode(kept, doseq=True)
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
+    # Reassemble URL manually to preserve exact scheme format (e.g., unix:///)
+    if new_query:
+        return f"{base_url}?{new_query}"
+    return base_url
 
 
 def build_embeddings_redis_url(settings: EmbeddingsSettings) -> str:

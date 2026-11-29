@@ -1,5 +1,8 @@
 """Unit tests for Redis URL sanitization (story 2.3, reviewer comment B-2)."""
 
+import pytest
+from redis.connection import parse_url as redis_parse_url
+
 from src.app.core.settings.embeddings import EmbeddingsSettings
 from src.app.core.settings.redis_utils import build_embeddings_redis_url, strip_redis_timeout_params
 
@@ -53,10 +56,25 @@ class TestStripRedisTimeoutParams:
         assert result == "rediss://localhost:6379/3"
 
     def test_preserves_unix_socket(self) -> None:
+        """unix:///path with empty netloc must remain unix:/// (not unix:/)."""
         url = "unix:///tmp/redis.sock?db=3&socket_timeout=inf"
         result = strip_redis_timeout_params(url)
-        # urlunsplit normalizes unix:/// to unix:/ (single slash after scheme)
-        assert result == "unix:/tmp/redis.sock?db=3"
+        # Must preserve the triple slash: unix:/// not unix:/
+        assert result == "unix:///tmp/redis.sock?db=3"
+        # Verify it parses correctly in redis-py
+        parsed = redis_parse_url(result)  # type: ignore[no-untyped-call]
+        assert parsed["path"] == "/tmp/redis.sock"
+        assert parsed["db"] == 3
+
+    def test_preserves_unix_socket_with_credentials(self) -> None:
+        """unix://user@/path should work (non-empty netloc)."""
+        url = "unix://user@/tmp/redis.sock?db=0&socket_timeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "unix://user@/tmp/redis.sock?db=0"
+        parsed = redis_parse_url(result)  # type: ignore[no-untyped-call]
+        assert parsed["path"] == "/tmp/redis.sock"
+        assert parsed["username"] == "user"
+        assert parsed["db"] == 0
 
     def test_case_insensitive_param_names(self) -> None:
         url = "redis://localhost:6379/3?SOCKET_TIMEOUT=inf&Socket_Connect_Timeout=5"
@@ -72,6 +90,46 @@ class TestStripRedisTimeoutParams:
         url = "redis://localhost:6379/3"
         result = strip_redis_timeout_params(url)
         assert result == url
+
+    def test_preserves_percent_encoding(self) -> None:
+        """Non-timeout params must keep their original percent-encoding."""
+        url = "redis://localhost:6379/3?socket_timeout=inf&client_name=a%2Bb%26c"
+        result = strip_redis_timeout_params(url)
+        # client_name=a%2Bb%26c should be preserved exactly
+        assert result == "redis://localhost:6379/3?client_name=a%2Bb%26c"
+        parsed = redis_parse_url(result)  # type: ignore[no-untyped-call]
+        # redis-py will decode it, but the URL string must keep the encoding
+        assert "client_name" in parsed
+
+    @pytest.mark.parametrize("scheme", ["redis", "rediss", "unix"])
+    def test_all_redis_schemes_parse_after_sanitize(self, scheme: str) -> None:
+        """Each redis-py scheme must parse correctly after sanitization."""
+        if scheme == "unix":
+            url = "unix:///tmp/redis.sock?db=3&socket_timeout=inf"
+        else:
+            url = f"{scheme}://localhost:6379/3?socket_timeout=inf&socket_connect_timeout=5"
+        result = strip_redis_timeout_params(url)
+        # Must start with the original scheme
+        assert result.startswith(f"{scheme}://"), f"Scheme mismatch: {result}"
+        # Must parse without error in redis-py
+        parsed = redis_parse_url(result)  # type: ignore[no-untyped-call]
+        assert parsed["db"] == 3, f"DB lost for {scheme}: {parsed}"
+        if scheme == "unix":
+            assert parsed["path"] == "/tmp/redis.sock"
+
+    def test_timeout_only_query_removed_entirely(self) -> None:
+        """When only timeout params exist, query string should be removed."""
+        url = "redis://localhost:6379/3?socket_timeout=inf"
+        result = strip_redis_timeout_params(url)
+        assert result == "redis://localhost:6379/3"
+        assert "?" not in result
+
+    def test_mixed_timeout_and_regular_params_order_preserved(self) -> None:
+        """Order of non-timeout params should be preserved."""
+        url = "redis://localhost:6379/3?first=1&socket_timeout=inf&second=2&timeout=3&third=4"
+        result = strip_redis_timeout_params(url)
+        # first=1&second=2&third=4 should remain in order
+        assert result == "redis://localhost:6379/3?first=1&second=2&third=4"
 
 
 class TestBuildEmbeddingsRedisUrl:
