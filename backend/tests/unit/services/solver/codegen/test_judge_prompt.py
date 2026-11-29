@@ -43,6 +43,7 @@ class TestJudgeSystemPrompt:
         assert "acceptance" in system_prompt.lower()
         assert "blocker" in system_prompt.lower()
         assert "major" in system_prompt.lower()
+        assert "Omit rules that pass or do not apply" in system_prompt
 
     def test_system_prompt_contains_screenshot_instructions(self) -> None:
         """Test that the system prompt has screenshot referencing instructions."""
