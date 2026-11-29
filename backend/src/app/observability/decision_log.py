@@ -1,9 +1,11 @@
 """Decision events and metrics for the learning pipeline."""
 
 import logging
+from collections.abc import Sequence
 from typing import Literal
 
 from src.app.contracts.observability.part_summary import PartSummary
+from src.app.contracts.solver.degradation import Degradation
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
 
 ResolverDecision = Literal["reused", "configured", "generated", "fallback"]
@@ -46,18 +48,34 @@ class DecisionLog:
         candidates: list[tuple[str, float]],
         reason: str,
         duration_ms: int,
+        part_id: str | None = None,
+        degradations: Sequence[Degradation] = (),
+        issues: Sequence[str] = (),
+        deduplicated: bool = False,
     ) -> None:
+        """Write the resolver decision event and its Prometheus counter.
+
+        The counter is named ``resolver.decisions`` and reaches Prometheus as
+        ``resolver_decisions_total{decision}`` with exactly the four decision
+        values of story 2.4.
+        """
         self._metrics.increment_counter("resolver.decisions", labels={"decision": decision})
         self._logger.info(
             "Resolver decision.",
             extra={
                 "event": "resolver.decision",
+                "part_id": part_id,
                 "directive_ref": directive_ref,
                 "decision": decision,
                 "widget_id": widget_id,
                 "candidates": [{"id": item, "distance": round(distance, 4)} for item, distance in candidates],
                 "reason": reason[:500],
                 "duration_ms": duration_ms,
+                "deduplicated": deduplicated,
+                "issues": list(issues)[:10],
+                "degradations": [
+                    {"stage": item.stage, "reason": item.reason, "fallback": item.fallback} for item in degradations
+                ],
             },
         )
 

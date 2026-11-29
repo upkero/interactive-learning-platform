@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.app.models.base import Base
@@ -36,6 +37,7 @@ class Widget(Base):
     primitive_id: Mapped[str | None] = mapped_column(ForeignKey("primitives.id", ondelete="SET NULL"))
     mode: Mapped[str | None] = mapped_column(String(32))
     params: Mapped[dict[str, Any] | None]
+    labels: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     source_tsx: Mapped[str | None] = mapped_column(Text)
     compiled_js: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), server_default="active")

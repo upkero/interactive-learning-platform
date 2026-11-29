@@ -105,6 +105,8 @@ class FakeWidgetRepository(WidgetRepositoryProtocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        labels: dict[str, str] | None = None,
+        version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord:
         record = WidgetRecord(
@@ -115,9 +117,10 @@ class FakeWidgetRepository(WidgetRepositoryProtocol):
             params=params,
             source_tsx=source_tsx,
             compiled_js=compiled_js,
+            labels=labels,
             status=WidgetStatus.ACTIVE,
             canonical_id=None,
-            version=1,
+            version=version,
             created_from_part_id=created_from_part_id,
             created_at=now(),
         )
@@ -128,6 +131,44 @@ class FakeWidgetRepository(WidgetRepositoryProtocol):
         row = self._widgets.get(widget_id)
         if row is not None:
             self._widgets[widget_id] = replace(row, status=status)
+
+    async def create_config(
+        self,
+        *,
+        primitive_id: str,
+        mode: str,
+        params: dict[str, Any],
+        version: int,
+        created_from_part_id: UUID,
+    ) -> UUID:
+        record = WidgetRecord(
+            id=uuid4(),
+            kind=WidgetKind.CONFIG,
+            primitive_id=primitive_id,
+            mode=mode,
+            params=params,
+            source_tsx=None,
+            compiled_js=None,
+            status=WidgetStatus.ACTIVE,
+            canonical_id=None,
+            version=version,
+            created_from_part_id=created_from_part_id,
+            created_at=now(),
+        )
+        self._widgets[record.id] = record
+        return record.id
+
+    async def list_active_configs(self, primitive_id: str, mode: str) -> list[WidgetRecord]:
+        return [
+            row
+            for row in self._widgets.values()
+            if (
+                row.kind is WidgetKind.CONFIG
+                and row.primitive_id == primitive_id
+                and row.mode == mode
+                and row.status is WidgetStatus.ACTIVE
+            )
+        ]
 
 
 class FakeWidgetDescriptionRepository(WidgetDescriptionRepositoryProtocol):
@@ -177,11 +218,21 @@ class FakeWidgetUsageRepository(WidgetUsageRepositoryProtocol):
     """Dict-backed stub mirroring WidgetUsageRepository API."""
 
     def __init__(self) -> None:
-        self._usages: dict[UUID, WidgetUsageRecord] = {}
+        self._usages: dict[tuple[UUID, str], WidgetUsageRecord] = {}
         self.accessible_parts: set[tuple[UUID, UUID]] = set()
 
     async def get(self, usage_id: UUID) -> WidgetUsageRecord | None:
-        return self._usages.get(usage_id)
+        for record in self._usages.values():
+            if record.id == usage_id:
+                return record
+        return None
+
+    async def list_ready_for_part(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        return [
+            record
+            for record in self._usages.values()
+            if record.part_id == part_id and record.status is UsageStatus.READY
+        ]
 
     async def find_accessible_part(self, widget_id: UUID, user_id: UUID, part_id: UUID | None) -> UUID | None:
         return next(
@@ -208,14 +259,52 @@ class FakeWidgetUsageRepository(WidgetUsageRepositoryProtocol):
                 status=draft.status,
                 created_at=now(),
             )
-            self._usages[record.id] = record
+            self._usages[(part_id, draft.directive_ref)] = record
             created.append(record)
         return created
 
+    async def upsert_many(self, part_id: UUID, usages: Sequence[WidgetUsageDraft]) -> list[WidgetUsageRecord]:
+        """Upsert by (part_id, directive_ref). Preserves id and created_at on update."""
+        records: list[WidgetUsageRecord] = []
+        for draft in usages:
+            key = (part_id, draft.directive_ref)
+            existing = self._usages.get(key)
+            if existing is not None:
+                # Update existing record, preserving id and created_at
+                record = WidgetUsageRecord(
+                    id=existing.id,
+                    part_id=part_id,
+                    widget_id=draft.widget_id,
+                    directive_ref=draft.directive_ref,
+                    params=draft.params,
+                    position=draft.position,
+                    status=draft.status,
+                    created_at=existing.created_at,
+                )
+                self._usages[key] = record
+                records.append(record)
+            else:
+                # Create new record
+                record = WidgetUsageRecord(
+                    id=uuid4(),
+                    part_id=part_id,
+                    widget_id=draft.widget_id,
+                    directive_ref=draft.directive_ref,
+                    params=draft.params,
+                    position=draft.position,
+                    status=draft.status,
+                    created_at=now(),
+                )
+                self._usages[key] = record
+                records.append(record)
+        return records
+
     async def set_status(self, usage_id: UUID, status: UsageStatus) -> None:
-        row = self._usages.get(usage_id)
-        if row is not None:
-            self._usages[usage_id] = replace(row, status=status)
+        for key, record in self._usages.items():
+            if record.id == usage_id:
+                new_record = replace(record, status=status)
+                self._usages[key] = new_record
+                break
 
 
 class FakeReportRepository(ReportRepositoryProtocol):

@@ -15,6 +15,10 @@ class SolverSettings(BaseSettings):
         default="stub",
         description="Part pipeline; real is unavailable until story 2.7.",
     )
+    synth_enabled: bool = Field(
+        default=False,
+        description="Enable code synthesis through the story 1.11 sandbox.",
+    )
     main_pass_max_tokens: int = Field(
         default=16000,
         ge=1,

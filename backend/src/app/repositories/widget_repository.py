@@ -36,6 +36,7 @@ class WidgetRepository(WidgetRepositoryProtocol):
             params=dict(row.params) if row.params is not None else None,
             source_tsx=row.source_tsx,
             compiled_js=row.compiled_js,
+            labels=dict(row.labels) if row.labels is not None else None,
             status=WidgetStatus(row.status),
             canonical_id=row.canonical_id,
             version=row.version,
@@ -121,6 +122,8 @@ class WidgetRepository(WidgetRepositoryProtocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        labels: dict[str, str] | None = None,
+        version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord:
         row = Widget(
@@ -130,6 +133,8 @@ class WidgetRepository(WidgetRepositoryProtocol):
             params=params,
             source_tsx=source_tsx,
             compiled_js=compiled_js,
+            labels=labels,
+            version=version,
             created_from_part_id=created_from_part_id,
         )
         self._session.add(row)
@@ -146,3 +151,36 @@ class WidgetRepository(WidgetRepositoryProtocol):
         if row is not None:
             row.status = status.value
             await self._session.flush()
+
+    async def create_config(
+        self,
+        *,
+        primitive_id: str,
+        mode: str,
+        params: dict[str, Any],
+        version: int,
+        created_from_part_id: UUID,
+    ) -> UUID:
+        """Create a config widget with version from primitive."""
+        row = Widget(
+            kind=WidgetKind.CONFIG.value,
+            primitive_id=primitive_id,
+            mode=mode,
+            params=params,
+            version=version,
+            created_from_part_id=created_from_part_id,
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return row.id
+
+    async def list_active_configs(self, primitive_id: str, mode: str) -> list[WidgetRecord]:
+        """List active config widgets for a primitive+mode (for deduplication)."""
+        stmt = select(Widget).where(
+            Widget.kind == WidgetKind.CONFIG.value,
+            Widget.primitive_id == primitive_id,
+            Widget.mode == mode,
+            Widget.status == WidgetStatus.ACTIVE.value,
+        )
+        rows = (await self._session.scalars(stmt)).all()
+        return [self._to_record(row) for row in rows]
