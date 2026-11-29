@@ -10,6 +10,7 @@ Defines the response structures for LLM calls:
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -289,3 +290,20 @@ def build_params_schema_validator() -> None:
 def build_params_sets_validator() -> None:
     """Placeholder for params sets validation builder function."""
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class CodegenResult:
+    """Result of a successful code generation attempt.
+
+    Attributes:
+        draft: The generated widget with TSX source and metadata.
+        compiled_js: The compiled JavaScript from the sandbox (None if not run).
+        attempts: Number of attempts made (1-indexed).
+        verdict: The judge's verdict for the accepted attempt.
+    """
+
+    draft: GeneratedWidget
+    compiled_js: str | None
+    attempts: int
+    verdict: JudgeVerdict
