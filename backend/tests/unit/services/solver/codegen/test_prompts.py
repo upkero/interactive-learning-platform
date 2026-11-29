@@ -74,6 +74,9 @@ class TestBuildCodegenSystem:
         for component in sample_catalog.ui_components:
             assert component in prompt
 
+        assert "Pass `label`, never JSX children" in prompt
+        assert "`step(currentStep, totalSteps)`" in prompt
+
     def test_build_codegen_system_contains_checklist_rules(self, sample_catalog: DesignCatalog) -> None:
         """Test that system prompt contains checklist rules verbatim."""
         prompt = build_codegen_system(sample_catalog)
