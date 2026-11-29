@@ -407,6 +407,11 @@ def test_container_builds_embedding_cache_client_from_dedicated_settings(
     assert pool.connection_kwargs.get("port") == 6379
     assert pool.connection_kwargs.get("db") == 13
 
+    # The client must own the pool. Redis(connection_pool=...) leaves the pool
+    # open (auto_close_connection_pool=False), so aclose() does not disconnect
+    # the pooled sockets and they leak as ResourceWarning.
+    assert client.auto_close_connection_pool is True
+
     # Also verify the pool creation function works directly
     pool2 = create_embeddings_redis_pool(settings)
     assert pool2.connection_kwargs.get("socket_connect_timeout") == 0.5
