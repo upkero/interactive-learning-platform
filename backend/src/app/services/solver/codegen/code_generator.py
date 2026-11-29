@@ -142,22 +142,19 @@ class CodeGenerator:
 
             if not issues:
                 # 3. Run in sandbox (only if preflight passes)
+                param_sets = tuple(draft.param_sets())
                 run = await self._sandbox.run(
                     SandboxRunRequest(
                         source_tsx=draft.source_tsx,
-                        param_sets=tuple(draft.param_sets()),
+                        param_sets=param_sets,
                         mode=request.mode,
                         labels=draft.labels,
                         locale=request.locale,
-                        viewport_width=800,
-                        viewport_height=500,
                     )
                 )
 
-                # 4. Check for runtime issues (console errors, compilation failure)
-                runtime_issues = self._runtime_issues(run)
-                if runtime_issues:
-                    issues = runtime_issues
+                # One screenshot per parameter set plus a dark render of the first.
+                issues = self._runtime_issues(run, expected_screenshots=len(param_sets) + 1)
 
             if not issues and run is not None:
                 # 5. Judge evaluation (only if sandbox ran cleanly)
@@ -259,11 +256,12 @@ class CodeGenerator:
             metadata={"part_id": request.part_id},
         )
 
-    def _runtime_issues(self, run: SandboxRunResult) -> tuple[CodegenIssue, ...]:
+    def _runtime_issues(self, run: SandboxRunResult, *, expected_screenshots: int) -> tuple[CodegenIssue, ...]:
         """Extract runtime issues from sandbox result.
 
         Args:
             run: Sandbox execution result.
+            expected_screenshots: Number of screenshots required by DS-02.
 
         Returns:
             Tuple of CodegenIssue if there are runtime problems, empty tuple otherwise.
@@ -290,5 +288,26 @@ class CodeGenerator:
                     fix_hint="Remove the reported console errors (network calls, uncaught exceptions, etc.)",
                 )
             )
+
+        else:
+            screenshots = run.screenshots_png_base64
+            if not (run.compiled_js and run.compiled_js.strip()):
+                issues.append(
+                    CodegenIssue(
+                        check_id="RUNTIME",
+                        severity="blocker",
+                        message="Sandbox reported success without a compiled JavaScript module.",
+                        fix_hint="Ensure the component compiles to a non-empty module.",
+                    )
+                )
+            if len(screenshots) != expected_screenshots or any(not screenshot.strip() for screenshot in screenshots):
+                issues.append(
+                    CodegenIssue(
+                        check_id="RUNTIME",
+                        severity="blocker",
+                        message=f"Sandbox did not return {expected_screenshots} non-empty screenshots (DS-02).",
+                        fix_hint="Ensure the component renders for all parameter sets in the required themes.",
+                    )
+                )
 
         return tuple(issues)

@@ -13,12 +13,13 @@ from src.app.contracts.sandbox.run import SandboxRunResult
 from src.app.services.solver.codegen.judge import Judge
 from src.app.services.solver.codegen.prompts import build_judge_system
 from src.app.services.solver.codegen.schemas import (
-    DEFAULT_DESIGN_CATALOG_PATH,
+    DesignCatalog,
     GeneratedWidget,
     JudgeIssue,
     JudgeVerdict,
     load_design_catalog,
 )
+from tests.support.fakes.codegen import create_sample_request, create_valid_widget
 from tests.support.fakes.llm.llm_client import FakeLLMClient
 
 pytestmark = pytest.mark.unit
@@ -70,10 +71,8 @@ class TestJudge:
         )
 
     @pytest.fixture
-    def system_prompt(self) -> str:
-        """Load the judge system prompt from the actual catalog."""
-        catalog = load_design_catalog(DEFAULT_DESIGN_CATALOG_PATH)
-        return build_judge_system(catalog)
+    def catalog(self) -> DesignCatalog:
+        return load_design_catalog()
 
     @pytest.mark.asyncio
     async def test_judge_returns_verdict_from_fake_llm(
@@ -81,7 +80,7 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that Judge returns the verdict from the fake LLM."""
         # Prepare a scripted verdict
@@ -91,11 +90,11 @@ class TestJudge:
         )
 
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         verdict = await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
-        assert verdict is expected_verdict
+        assert verdict == expected_verdict
         assert verdict.accepted is True
 
     @pytest.mark.asyncio
@@ -104,12 +103,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the LLM request has purpose='judge'."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -123,12 +122,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the LLM request has max_tokens=2048."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -141,12 +140,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the LLM request metadata includes part_id."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -159,19 +158,19 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the LLM request has exactly one system block with cache=True."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
         request = fake_llm.requests[0]
         assert len(request.system) == 1
         assert request.system[0].cache is True
-        assert request.system[0].text == system_prompt
+        assert request.system[0].text == build_judge_system(catalog)
 
     @pytest.mark.asyncio
     async def test_judge_request_has_correct_number_of_images(
@@ -179,12 +178,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the number of ImageParts matches the number of screenshots."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -202,12 +201,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that all ImageParts have media_type='image/png'."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -226,12 +225,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that ImagePart data_base64 matches the screenshot data in order."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -252,12 +251,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the text part contains the intent."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -277,12 +276,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the text part contains the source fragment."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -301,12 +300,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the text part contains the TSX source code."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -327,12 +326,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the text part references screenshot numbers (#1, #2, etc.)."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -353,12 +352,12 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that the text part lists parameter sets."""
         expected_verdict = JudgeVerdict(accept=True, issues=[])
         fake_llm = FakeLLMClient(structured=[expected_verdict])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -379,7 +378,7 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that accepted is False when accept=True but there's a major issue."""
         verdict_with_major = JudgeVerdict(
@@ -387,7 +386,7 @@ class TestJudge:
             issues=[JudgeIssue(check_id="DS-04", severity="major", message="Wrong component", fix_hint="Use Button")],
         )
         fake_llm = FakeLLMClient(structured=[verdict_with_major])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         verdict = await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -400,7 +399,7 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that accepted is False when accept=True but there's a blocker issue."""
         verdict_with_blocker = JudgeVerdict(
@@ -408,7 +407,7 @@ class TestJudge:
             issues=[JudgeIssue(check_id="DS-01", severity="blocker", message="Hardcoded color", fix_hint="Use var")],
         )
         fake_llm = FakeLLMClient(structured=[verdict_with_blocker])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         verdict = await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -421,7 +420,7 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that accepted is True when accept=True with only minor issues."""
         verdict_with_minor = JudgeVerdict(
@@ -436,7 +435,7 @@ class TestJudge:
             ],
         )
         fake_llm = FakeLLMClient(structured=[verdict_with_minor])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         verdict = await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
@@ -449,14 +448,36 @@ class TestJudge:
         sample_request: CodegenRequest,
         sample_draft: GeneratedWidget,
         sample_run_result: SandboxRunResult,
-        system_prompt: str,
+        catalog: DesignCatalog,
     ) -> None:
         """Test that accepted is False when accept=False."""
         verdict_rejected = JudgeVerdict(accept=False, issues=[])
         fake_llm = FakeLLMClient(structured=[verdict_rejected])
-        judge = Judge(llm=fake_llm, system_prompt=system_prompt)
+        judge = Judge(llm=fake_llm, catalog=catalog)
 
         verdict = await judge.evaluate(sample_request, sample_draft, sample_run_result)
 
         assert verdict.accept is False
         assert verdict.accepted is False
+
+
+@pytest.mark.parametrize(("check_id", "severity"), [("DS-01", "blocker"), ("SEM-03", "major"), ("UNKNOWN", "blocker")])
+async def test_judge_cannot_accept_by_lowering_severity(check_id: str, severity: str) -> None:
+    llm = FakeLLMClient(
+        structured=[
+            JudgeVerdict(
+                accept=True,
+                issues=[JudgeIssue(check_id=check_id, severity="minor", message="Check failed", fix_hint="Fix it")],
+            )
+        ]
+    )
+    judge = Judge(llm=llm, catalog=load_design_catalog())
+
+    verdict = await judge.evaluate(
+        create_sample_request(),
+        create_valid_widget(),
+        SandboxRunResult(ok=True, compiled_js="module", screenshots_png_base64=("light-1", "light-2", "dark-1")),
+    )
+
+    assert not verdict.accepted
+    assert verdict.issues[0].severity == severity

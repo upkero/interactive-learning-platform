@@ -107,7 +107,7 @@ class TestCodeGeneratorBasic:
                 ok=True,
                 compiled_js="compiled js here",
                 console_errors=(),
-                screenshots_png_base64=("base64img",),
+                screenshots_png_base64=("light-1", "light-2", "dark-1"),
                 timings={"total_ms": 100.0},
             )
         )
@@ -166,7 +166,7 @@ class TestCodeGeneratorBasic:
                 ok=True,
                 compiled_js="compiled",
                 console_errors=(),
-                screenshots_png_base64=("img",),
+                screenshots_png_base64=("light-1", "light-2", "dark-1"),
                 timings={"total_ms": 50.0},
             )
         )
@@ -189,7 +189,7 @@ class TestCodeGeneratorBasic:
                 ok=True,
                 compiled_js="compiled",
                 console_errors=(),
-                screenshots_png_base64=("img",),
+                screenshots_png_base64=("light-1", "light-2", "dark-1"),
                 timings={"total_ms": 50.0},
             )
         )
@@ -312,20 +312,21 @@ export default async function Widget() {
         # The test verifies the correct number of verdicts are recorded
 
     @pytest.mark.asyncio
-    async def test_preflight_rejects_lodash_import(
+    @pytest.mark.parametrize("module", ["lodash", "@grasp/primitives/ui/Button"])
+    async def test_preflight_rejects_unsupported_import(
         self,
         generator: CodeGenerator,
         fake_llm: FakeLLMClient,
         fake_sandbox: FakeSandbox,
-        fake_judge: FakeJudge,
+        module: str,
         sample_request: CodegenRequest,
     ) -> None:
-        """Test: TSX with lodash import -> preflight rejects, sandbox not called."""
+        """Unsupported imports never reach the sandbox or the judge."""
         bad_widget = GeneratedWidget(
-            source_tsx="""
+            source_tsx=f"""
 import React from "react";
-import { debounce } from "lodash";
-export default function Widget() { return <div>Test</div>; }
+import item from "{module}";
+export default function Widget() {{ return <div>Test</div>; }}
 """,
             params_schema_json=json.dumps({"type": "object"}),
             usage_params_json=json.dumps({}),

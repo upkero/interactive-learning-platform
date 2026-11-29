@@ -17,7 +17,6 @@ from src.app.contracts.llm.text_part import TextPart
 from src.app.contracts.sandbox.run import SandboxRunResult
 from src.app.services.solver.codegen.code_generator import CodeGenerator
 from src.app.services.solver.codegen.judge import Judge
-from src.app.services.solver.codegen.prompts import build_judge_system
 from src.app.services.solver.codegen.schemas import (
     GeneratedWidget,
     JudgeIssue,
@@ -55,7 +54,7 @@ def _clean_run() -> SandboxRunResult:
         ok=True,
         compiled_js="compiled js",
         console_errors=(),
-        screenshots_png_base64=("light-1", "dark-1"),
+        screenshots_png_base64=("light-1", "light-2", "dark-1"),
         timings={"total_ms": 12.0},
     )
 
@@ -66,7 +65,7 @@ def _broken_run() -> SandboxRunResult:
         ok=True,
         compiled_js="compiled js",
         console_errors=("ReferenceError: x is not defined",),
-        screenshots_png_base64=("light-1", "dark-1"),
+        screenshots_png_base64=("light-1", "light-2", "dark-1"),
         timings={"total_ms": 12.0},
     )
 
@@ -106,7 +105,7 @@ class TestCodegenEndToEnd:
         generator = CodeGenerator(
             llm=llm,
             sandbox=sandbox,
-            judge=Judge(llm=llm, system_prompt=build_judge_system(catalog)),
+            judge=Judge(llm=llm, catalog=catalog),
             catalog=catalog,
             settings=create_settings(),
             decisions=create_decision_log(metrics),
@@ -141,7 +140,7 @@ class TestCodegenEndToEnd:
         assert isinstance(judge_content[0], TextPart)
         assert "#1" in judge_content[0].text
         images = [part for part in judge_content if isinstance(part, ImagePart)]
-        assert [image.data_base64 for image in images] == ["light-1", "dark-1"]
+        assert [image.data_base64 for image in images] == ["light-1", "light-2", "dark-1"]
 
         # Every attempt is recorded in the decision log.
         counter_labels = [labels for name, labels, _ in metrics.labeled_counters if name == "judge.verdicts"]
@@ -164,7 +163,7 @@ class TestCodegenEndToEnd:
         generator = CodeGenerator(
             llm=llm,
             sandbox=sandbox,
-            judge=Judge(llm=llm, system_prompt=build_judge_system(catalog)),
+            judge=Judge(llm=llm, catalog=catalog),
             catalog=catalog,
             settings=create_settings(),
             decisions=create_decision_log(metrics),
@@ -183,3 +182,38 @@ def test_request_fixture_shape() -> None:
     request: CodegenRequest = create_sample_request()
     assert request.part_id
     assert request.directive_ref
+
+
+@pytest.mark.parametrize(
+    ("compiled_js", "screenshots", "message"),
+    [
+        (None, ("light-1", "light-2", "dark-1"), "compiled JavaScript"),
+        (" ", ("light-1", "light-2", "dark-1"), "compiled JavaScript"),
+        ("compiled js", (), "3 non-empty screenshots"),
+        ("compiled js", ("light-1", "light-2"), "3 non-empty screenshots"),
+        ("compiled js", ("light-1", "light-2", ""), "3 non-empty screenshots"),
+    ],
+)
+async def test_incomplete_success_does_not_reach_the_judge(
+    compiled_js: str | None, screenshots: tuple[str, ...], message: str
+) -> None:
+    llm = FakeLLMClient(structured=[_variant("First draft"), _variant("Fixed draft"), JudgeVerdict(accept=True)])
+    sandbox = FakeSandbox()
+    sandbox.queue_result(SandboxRunResult(ok=True, compiled_js=compiled_js, screenshots_png_base64=screenshots))
+    sandbox.queue_result(_clean_run())
+    catalog = create_sample_catalog()
+    generator = CodeGenerator(
+        llm=llm,
+        sandbox=sandbox,
+        judge=Judge(llm=llm, catalog=catalog),
+        catalog=catalog,
+        settings=create_settings(),
+        decisions=create_decision_log(RecordingMetricsCollector()),
+    )
+
+    result = await generator.generate(create_sample_request())
+
+    assert result is not None
+    assert result.attempts == 2
+    assert [request.purpose for request in llm.requests] == ["codegen", "codegen", "judge"]
+    assert message in llm.requests[1].messages[0].content

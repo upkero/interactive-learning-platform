@@ -16,7 +16,10 @@ from src.app.contracts.llm.text_part import TextPart
 from src.app.contracts.sandbox.run import SandboxRunResult
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
-from src.app.services.solver.codegen.schemas import GeneratedWidget, JudgeVerdict
+from src.app.services.solver.codegen.prompts import SEMANTIC_CHECKS, build_judge_system
+from src.app.services.solver.codegen.schemas import DesignCatalog, GeneratedWidget, JudgeIssue, JudgeVerdict
+
+_SEVERITY_RANK = {"minor": 0, "major": 1, "blocker": 2}
 
 
 class Judge:
@@ -26,15 +29,16 @@ class Judge:
     and semantic checks (SEM-01..SEM-03) using screenshots and the generated code.
     """
 
-    def __init__(self, *, llm: LLMClient, system_prompt: str) -> None:
-        """Initialize the judge with an LLM client and system prompt.
+    def __init__(self, *, llm: LLMClient, catalog: DesignCatalog) -> None:
+        """Initialize the judge with an LLM client and the shared design catalog.
 
         Args:
             llm: LLM client implementing the LLMClient interface.
-            system_prompt: Pre-built judge system prompt containing the checklist.
+            catalog: Design system checklist shared with the generator.
         """
         self._llm = llm
-        self._system_prompt = system_prompt
+        self._system_prompt = build_judge_system(catalog)
+        self._severity_by_rule = {rule.id: rule.severity for rule in (*catalog.checklist, *SEMANTIC_CHECKS)}
 
     async def evaluate(
         self,
@@ -66,7 +70,15 @@ class Judge:
 
         # Call the LLM with structured output
         verdict = await call_structured(self._llm, llm_request, JudgeVerdict)
-        return verdict
+        issues = [self._canonical_issue(issue) for issue in verdict.issues]
+        return JudgeVerdict(accept=verdict.accept, issues=issues)
+
+    def _canonical_issue(self, issue: JudgeIssue) -> JudgeIssue:
+        # An unrecognized rule cannot establish that the widget passed the checklist.
+        severity = self._severity_by_rule.get(issue.check_id, "blocker")
+        if _SEVERITY_RANK[issue.severity] >= _SEVERITY_RANK[severity]:
+            return issue
+        return JudgeIssue(check_id=issue.check_id, severity=severity, message=issue.message, fix_hint=issue.fix_hint)
 
     def _build_user_content(
         self,
@@ -96,11 +108,4 @@ class Judge:
             f"Parameter sets:\n{param_sets_text}"
         )
 
-        # Build content tuple: text first, then images
-        content: list[TextPart | ImagePart] = [TextPart(text=text)]
-
-        # Add screenshots as ImagePart entries in order
-        for png_base64 in run.screenshots_png_base64:
-            content.append(ImagePart(media_type="image/png", data_base64=png_base64))
-
-        return tuple(content)
+        return (TextPart(text=text), *run.images)

@@ -17,9 +17,13 @@ from typing import Any, Literal
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, Field, field_validator, model_validator
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 
 _BACKEND_ROOT: Path = Path(__file__).resolve().parents[5]
 DEFAULT_DESIGN_CATALOG_PATH: Path = _BACKEND_ROOT / "resources" / "catalog.json"
+
+type IssueSeverity = Literal["blocker", "major", "minor"]
 
 
 class GeneratedWidget(BaseModel, extra="forbid"):
@@ -157,7 +161,7 @@ class JudgeIssue(BaseModel, extra="forbid"):
     """
 
     check_id: str = Field(description="Checklist item ID, e.g. DS-03 or SEM-01, or RUNTIME")
-    severity: Literal["blocker", "major", "minor"] = Field(description="Issue severity level")
+    severity: IssueSeverity = Field(description="Issue severity level")
     message: str = Field(description="What is wrong, referencing screenshots if relevant")
     fix_hint: str = Field(description="What to change in the code to fix the issue")
 
@@ -196,7 +200,12 @@ def validate_against_schema(data: dict[str, Any], schema: dict[str, Any]) -> Non
     except SchemaError as e:
         raise ValueError(f"Invalid JSON Schema: {e.message}") from e
 
-    errors = sorted(Draft202012Validator(schema).iter_errors(data), key=lambda error: list(error.absolute_path))
+    try:
+        # Generated schemas can resolve their own definitions without fetching external resources.
+        validator = Draft202012Validator(schema, registry=Registry())
+        errors = sorted(validator.iter_errors(data), key=lambda error: list(error.absolute_path))
+    except Unresolvable as e:
+        raise ValueError(f"Invalid JSON Schema reference: {e}") from e
     if not errors:
         return
 
@@ -216,7 +225,7 @@ class ChecklistRule(BaseModel):
     """
 
     id: str = Field(description="Stable rule ID, e.g., DS-01")
-    severity: Literal["blocker", "major", "minor"] = Field(description="Severity level")
+    severity: IssueSeverity = Field(description="Severity level")
     rule: str = Field(description="Rule text for the model")
 
 

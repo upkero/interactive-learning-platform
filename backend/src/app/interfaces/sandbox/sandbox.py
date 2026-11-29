@@ -37,3 +37,7 @@ class Sandbox(Protocol):
             SandboxTimeoutError: If execution exceeds the timeout limit.
         """
         ...
+
+    async def close(self) -> None:
+        """Release resources owned by the sandbox client."""
+        ...

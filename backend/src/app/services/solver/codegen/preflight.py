@@ -15,7 +15,7 @@ import re
 
 from src.app.contracts.codegen.issue import CodegenIssue
 
-# Allowed widget imports (mirrors ALLOWED_WIDGET_IMPORTS of story 3.5).
+# Matches ALLOWED_WIDGET_IMPORTS in the story 1.11 widget protocol.
 ALLOWED_IMPORTS: list[str] = [
     "react",
     "react/jsx-runtime",
@@ -68,7 +68,7 @@ def preflight(source_tsx: str, max_bytes: int = 20 * 1024) -> tuple[CodegenIssue
         )
 
     for import_path in _extract_imports(source_tsx):
-        if not _is_allowed_import(import_path):
+        if import_path not in ALLOWED_IMPORTS:
             issues.append(
                 CodegenIssue(
                     check_id="IMPORTS",
@@ -99,11 +99,6 @@ def _extract_imports(source_tsx: str) -> list[str]:
         for match in pattern.finditer(source_tsx):
             matches.append((match.start(), match.group(1)))
     return [path for _, path in sorted(matches)]
-
-
-def _is_allowed_import(import_path: str) -> bool:
-    """Check the module path against the allowed import list."""
-    return any(import_path == allowed or import_path.startswith(f"{allowed}/") for allowed in ALLOWED_IMPORTS)
 
 
 def _contains_token(source_tsx: str, token: str) -> bool:
