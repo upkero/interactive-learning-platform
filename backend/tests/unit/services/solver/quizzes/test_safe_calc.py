@@ -234,6 +234,17 @@ def test_overflow() -> None:
         safe_eval("1e300 * 1e300", {})
 
 
+@pytest.mark.parametrize("expr", ["1 / (1e308 * 1e308)", "min(1, 1e309)", "1 / x"])
+def test_reject_non_finite_intermediate_value(expr: str) -> None:
+    with pytest.raises(UnsafeExpressionError, match="not finite"):
+        safe_eval(expr, {"x": float("inf")})
+
+
+def test_reject_non_real_power() -> None:
+    with pytest.raises(UnsafeExpressionError, match="undefined for these real numbers"):
+        safe_eval("(-4) ** 0.5", {})
+
+
 def test_non_finite_result() -> None:
     """Test that non-finite results (inf, nan) are rejected."""
     # Use expressions that produce inf/nan via allowed operations

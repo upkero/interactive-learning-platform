@@ -18,7 +18,7 @@ _BIN_OPS: dict[type[ast.AST], Callable[[float, float], float]] = {
     ast.Div: operator.truediv,
     ast.FloorDiv: operator.floordiv,
     ast.Mod: operator.mod,
-    ast.Pow: operator.pow,
+    ast.Pow: math.pow,
 }
 
 # Unary operators allowed in expressions
@@ -112,7 +112,7 @@ def safe_eval(expr: str, names: dict[str, float]) -> float:
     Raises:
         UnsafeExpressionError: If expression is too long, too complex,
             contains disallowed syntax, would overflow, divides by zero,
-            or produces a non-finite result.
+            or produces a non-real or non-finite value.
     """
     if len(expr) > _MAX_EXPR_LENGTH:
         raise UnsafeExpressionError("Expression is too long.")
@@ -127,16 +127,18 @@ def safe_eval(expr: str, names: dict[str, float]) -> float:
 
     # Merge constants with provided names
     env = {**_CONSTS, **names}
-    value = _eval_node(tree.body, env)
-
-    if not math.isfinite(value):
-        raise UnsafeExpressionError("Result is not finite.")
-
-    return float(value)
+    return float(_eval_node(tree.body, env))
 
 
 def _eval_node(node: ast.AST, names: dict[str, float]) -> float:
-    """Recursively evaluate an AST node."""
+    """Validate each result before another operation can consume it."""
+    value = _evaluate(node, names)
+    if not math.isfinite(value):
+        raise UnsafeExpressionError("Result is not finite.")
+    return value
+
+
+def _evaluate(node: ast.AST, names: dict[str, float]) -> float:
     match node:
         case ast.Constant(value=int() | float() as v) if not isinstance(v, bool):
             return float(v)
@@ -158,6 +160,8 @@ def _eval_node(node: ast.AST, names: dict[str, float]) -> float:
                 raise UnsafeExpressionError("Division by zero.") from exc
             except OverflowError as exc:
                 raise UnsafeExpressionError("Numeric overflow.") from exc
+            except ValueError as exc:
+                raise UnsafeExpressionError("Power is undefined for these real numbers.") from exc
         case ast.UnaryOp(op=op, operand=operand) if type(op) in _UNARY_OPS:
             return _UNARY_OPS[type(op)](_eval_node(operand, names))
         case ast.Call(func=ast.Name(id=fn), args=args, keywords=[]) if fn in _FUNCS:

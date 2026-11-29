@@ -288,6 +288,16 @@ class TestSingleChoiceQuizInvalid:
         with pytest.raises(ValueError, match=match):
             SingleChoiceQuiz(**self._make_base(**kwargs))
 
+    @pytest.mark.parametrize("why_wrong", [" " * 20, "wrong".ljust(20), "\t\n" * 10])
+    def test_reject_whitespace_as_explanation(self, why_wrong: str) -> None:
+        options = [
+            make_option("a", "A"),
+            make_option("b", "B", why_wrong),
+            make_option("c", "C", "This option reflects a common misunderstanding."),
+        ]
+        with pytest.raises(ValueError, match="why_wrong"):
+            SingleChoiceQuiz(prompt="Which option?", explanation="The answer is A.", options=options, correct_id="a")
+
     def test_empty_option_text(self) -> None:
         with pytest.raises(ValueError):
             SingleChoiceQuiz(

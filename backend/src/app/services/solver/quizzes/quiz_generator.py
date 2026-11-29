@@ -13,10 +13,11 @@ from src.app.contracts.quizzes.quiz_generation import (
     QuizGenerationOutcome,
 )
 from src.app.contracts.solver.main_pass import MainPassDirective
+from src.app.exceptions.llm import LLMSchemaError
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
 from src.app.observability.decision_log import DecisionLog
-from src.app.services.solver.quizzes.prompts import build_generation_request, build_repair_request
+from src.app.services.solver.quizzes.prompts import PROMPT_VERSION, build_generation_request, build_repair_request
 from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier
 from src.app.services.solver.quizzes.schemas import (
     QUIZ_SCHEMAS,
@@ -53,13 +54,10 @@ class QuizGenerator:
     5. Re-verify the repaired quiz.
        - Match -> outcome="rewritten"
        - Mismatch/ambiguous/recompute_failed -> outcome="dropped"
-    6. Record exactly one decision log entry per generate() call.
-
-    Exceptions from LLM calls (LLMSchemaError, network errors, etc.) are
-    NOT caught; they propagate to the caller (same style as MainPassService).
+    6. Record exactly one decision for a completed quiz. If a model
+       still returns an invalid or empty answer after its schema retry,
+       record the quiz as dropped. Provider errors propagate to the caller.
     """
-
-    _VALID_TYPES = frozenset(("single_choice", "multiple_choice", "ordering", "numeric"))
 
     def __init__(
         self,
@@ -98,38 +96,47 @@ class QuizGenerator:
             QuizGenerationResult with the quiz (or None), outcome, and reason.
 
         Raises:
-            LLMSchemaError: If the LLM returns invalid JSON for the schema.
-            Other LLM exceptions: Network errors, rate limits, etc.
+            LLMError: If the provider fails to complete the request.
         """
         quiz_type = self._resolve_quiz_type(directive.params_hint)
-        schema = QUIZ_SCHEMAS[quiz_type]
+        try:
+            result = await self._generate_and_verify(directive, context, quiz_type)
+        except LLMSchemaError:
+            # The exception can contain model output. Log only the stable reason.
+            result = QuizGenerationResult(quiz=None, outcome="dropped", reason="invalid_model_response")
 
-        # Step 1: Generate the quiz
+        self._decision_log.quiz_check(
+            quiz_key=context.quiz_key,
+            quiz_type=quiz_type,
+            outcome=result.outcome,
+            reason=result.reason,
+            prompt_version=PROMPT_VERSION,
+            document_id=str(context.document_id) if context.document_id is not None else None,
+            part_id=str(context.part_id) if context.part_id is not None else None,
+        )
+        return result
+
+    async def _generate_and_verify(
+        self,
+        directive: MainPassDirective,
+        context: QuizGenerationContext,
+        quiz_type: str,
+    ) -> QuizGenerationResult:
+        schema = QUIZ_SCHEMAS[quiz_type]
         request = build_generation_request(directive, context, quiz_type)
         # QUIZ_SCHEMAS maps a type name to its concrete model class, so the
         # model answers with one closed schema; the cast only tells the type
         # checker that the value is one of the four quiz models.
         quiz = cast("Quiz", await call_structured(self._llm, request, schema))
 
-        # Step 2: Verify
         check = await self._verifier.check(
             quiz,
             source_fragment=context.source_fragment,
             quiz_key=context.quiz_key,
         )
-
         if check.ok:
-            outcome: QuizGenerationOutcome = "kept"
-            reason = "matched"
-            self._decision_log.quiz_check(
-                quiz_key=context.quiz_key,
-                quiz_type=quiz_type,
-                outcome=outcome,
-                reason=reason,
-            )
-            return QuizGenerationResult(quiz=quiz, outcome=outcome, reason=reason)
+            return QuizGenerationResult(quiz=quiz, outcome="kept", reason="matched")
 
-        # Step 3: One repair turn
         repair_request = build_repair_request(
             request,
             quiz,
@@ -138,29 +145,15 @@ class QuizGenerator:
         )
         repaired_quiz = cast("Quiz", await call_structured(self._llm, repair_request, schema))
 
-        # Step 4: Re-verify
-        check2 = await self._verifier.check(
+        repaired_check = await self._verifier.check(
             repaired_quiz,
             source_fragment=context.source_fragment,
             quiz_key=context.quiz_key,
         )
 
-        if check2.ok:
-            outcome = "rewritten"
-            reason = "matched_after_repair"
-            final_quiz = repaired_quiz
-        else:
-            outcome = "dropped"
-            reason = check2.reason
-            final_quiz = None
-
-        self._decision_log.quiz_check(
-            quiz_key=context.quiz_key,
-            quiz_type=quiz_type,
-            outcome=outcome,
-            reason=reason,
-        )
-        return QuizGenerationResult(quiz=final_quiz, outcome=outcome, reason=reason)
+        if repaired_check.ok:
+            return QuizGenerationResult(quiz=repaired_quiz, outcome="rewritten", reason="matched_after_repair")
+        return QuizGenerationResult(quiz=None, outcome="dropped", reason=repaired_check.reason)
 
     def _resolve_quiz_type(self, params_hint: str | None) -> str:
         """Resolve quiz type from directive params_hint.
@@ -174,7 +167,7 @@ class QuizGenerator:
         """
         if params_hint is not None:
             hint = params_hint.strip().lower()
-            if hint in self._VALID_TYPES:
+            if hint in QUIZ_SCHEMAS:
                 return hint
         return "single_choice"
 

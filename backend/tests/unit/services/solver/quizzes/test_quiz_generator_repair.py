@@ -1,5 +1,7 @@
 """Tests for QuizGenerator - repair request structure, decision log, errors, and result."""
 
+import logging
+from asyncio import CancelledError
 from collections.abc import Sequence
 from uuid import uuid4
 
@@ -8,7 +10,9 @@ import pytest
 from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
+from src.app.exceptions.llm import LLMSchemaError, LLMTimeoutError
 from src.app.observability.decision_log import DecisionLog
+from src.app.services.solver.quizzes.prompts import PROMPT_VERSION
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerationResult, QuizGenerator
 from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import (
@@ -319,7 +323,7 @@ class TestQuizGeneratorDecisionLog:
         assert len(counters) == 1
 
     @pytest.mark.asyncio
-    async def test_decision_log_contains_quiz_key_type_outcome_reason(self) -> None:
+    async def test_decision_log_contains_quiz_metadata(self, caplog: pytest.LogCaptureFixture) -> None:
         """Decision log entry has all required fields."""
         main_llm = make_fake_main_llm([build_single_choice_quiz()])
         cheap_llm = make_fake_cheap_llm([make_solver_answer(choice_ids=["b"])])
@@ -328,10 +332,22 @@ class TestQuizGeneratorDecisionLog:
         verifier = QuizVerifier(llm=cheap_llm)
         generator = QuizGenerator(llm=main_llm, verifier=verifier, decision_log=decision_log)
 
-        await generator.generate(make_directive("single_choice"), make_context("test-key-456"))
+        context = make_context("test-key-456")
+        with caplog.at_level(logging.INFO, logger="grasp.decisions"):
+            await generator.generate(make_directive("single_choice"), context)
 
-        counters = metrics.counters_named("quiz.generated")
-        assert counters[0].labels == {"type": "single_choice", "outcome": "kept"}
+        (event,) = caplog.records
+        expected = {
+            "event": "quiz.check",
+            "quiz_key": context.quiz_key,
+            "document_id": str(context.document_id),
+            "part_id": str(context.part_id),
+            "prompt_version": PROMPT_VERSION,
+            "type": "single_choice",
+            "outcome": "kept",
+            "reason": "matched",
+        }
+        assert {name: vars(event)[name] for name in expected} == expected
 
 
 # ==============================================================================
@@ -341,44 +357,58 @@ class TestQuizGeneratorDecisionLog:
 
 class TestQuizGeneratorErrorPropagation:
     @pytest.mark.asyncio
-    async def test_llm_schema_error_propagates(self) -> None:
-        """LLMSchemaError from call_structured is not caught (retries once then raises)."""
-        from src.app.exceptions.llm import LLMSchemaError
-
-        # call_structured retries once on schema error, so provide two exceptions
-        main_llm = make_fake_main_llm(
+    @pytest.mark.parametrize(
+        ("main_before_failure", "solver_before_failure", "failed_model"),
+        [(0, 0, "main"), (1, 0, "solver"), (1, 1, "main"), (2, 1, "solver")],
+        ids=["generate", "verify", "repair", "verify-repair"],
+    )
+    async def test_exhausted_schema_retry_drops_quiz(
+        self,
+        main_before_failure: int,
+        solver_before_failure: int,
+        failed_model: str,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        main_script: list[Quiz | BaseException] = [build_single_choice_quiz()] * main_before_failure
+        solver_script: list[SolverAnswer | BaseException] = [
+            make_solver_answer(choice_ids=["a"])
+        ] * solver_before_failure
+        failed_script = main_script if failed_model == "main" else solver_script
+        failed_script.extend(
             [
-                LLMSchemaError("Invalid JSON", raw_output='{"type": "single_choice"}'),
-                LLMSchemaError("Still invalid"),
+                LLMSchemaError("Malformed response", raw_output="{"),
+                LLMSchemaError("Empty response", raw_output=""),
             ]
         )
-        cheap_llm = make_fake_cheap_llm([make_solver_answer(choice_ids=["b"])])
+        main_llm = make_fake_main_llm(main_script)
+        cheap_llm = make_fake_cheap_llm(solver_script)
         metrics = make_recording_metrics()
-        decision_log = DecisionLog(metrics=metrics)
-        verifier = QuizVerifier(llm=cheap_llm)
-        generator = QuizGenerator(llm=main_llm, verifier=verifier, decision_log=decision_log)
+        generator = QuizGenerator(
+            llm=main_llm, verifier=QuizVerifier(llm=cheap_llm), decision_log=DecisionLog(metrics=metrics)
+        )
 
-        with pytest.raises(LLMSchemaError):
-            await generator.generate(make_directive("single_choice"), make_context())
+        with caplog.at_level(logging.INFO, logger="grasp.decisions"):
+            result = await generator.generate(make_directive(), make_context())
+
+        assert result == QuizGenerationResult(quiz=None, outcome="dropped", reason="invalid_model_response")
+        assert len(main_llm.requests) == len(main_script)
+        assert len(cheap_llm.requests) == len(solver_script)
+        (event,) = caplog.records
+        assert event.__dict__["reason"] == result.reason
+        (counter,) = metrics.counters_named("quiz.generated")
+        assert counter.labels == {"type": "single_choice", "outcome": "dropped"}
 
     @pytest.mark.asyncio
-    async def test_no_decision_log_on_exception(self) -> None:
-        """No decision log entry when exception is raised."""
-        from src.app.exceptions.llm import LLMSchemaError
-
-        main_llm = make_fake_main_llm(
-            [
-                LLMSchemaError("Invalid JSON"),
-                LLMSchemaError("Still invalid"),
-            ]
-        )
-        cheap_llm = make_fake_cheap_llm([make_solver_answer(choice_ids=["b"])])
+    @pytest.mark.parametrize("error", [LLMTimeoutError(), CancelledError()])
+    async def test_provider_failure_and_cancellation_propagate(self, error: BaseException) -> None:
+        main_llm = make_fake_main_llm([error])
+        cheap_llm = make_fake_cheap_llm([])
         metrics = make_recording_metrics()
         decision_log = DecisionLog(metrics=metrics)
         verifier = QuizVerifier(llm=cheap_llm)
         generator = QuizGenerator(llm=main_llm, verifier=verifier, decision_log=decision_log)
 
-        with pytest.raises(LLMSchemaError):
+        with pytest.raises(type(error)):
             await generator.generate(make_directive("single_choice"), make_context())
 
         counters = metrics.counters_named("quiz.generated")

@@ -363,7 +363,7 @@ class ApplicationContainer:
         return QuizGenerator(
             llm=self.main_llm,
             verifier=self.quiz_verifier,
-            decision_log=DecisionLog(metrics=self.metrics_collector),
+            decision_log=self.decision_log,
         )
 
     # -- infrastructure -----------------------------------------------------

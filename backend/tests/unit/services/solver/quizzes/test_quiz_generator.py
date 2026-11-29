@@ -436,9 +436,11 @@ class TestQuizGeneratorNumericRecompute:
         assert counters[0].labels == {"type": "numeric", "outcome": "dropped"}
 
     @pytest.mark.asyncio
-    async def test_dropped_numeric_recompute_failed_no_cheap_llm_called(self) -> None:
+    @pytest.mark.parametrize("expr", ["1 / 0", "(-4) ** 0.5", "1 / (1e308 * 1e308)"])
+    async def test_dropped_numeric_recompute_failed_no_cheap_llm_called(self, expr: str) -> None:
         """Numeric quiz with unsafe expression -> dropped without calling cheap LLM."""
-        first_quiz = build_numeric_quiz_unsafe_expr()  # Division by zero
+        unsafe = Step(name="result", expr=expr, comment="Unsafe")
+        first_quiz = build_numeric_quiz_unsafe_expr().model_copy(update={"steps": [unsafe]})
         still_unsafe = Step(name="result", expr="2 / 0", comment="Still unsafe")
         repaired_quiz = first_quiz.model_copy(update={"steps": [still_unsafe]})
 
@@ -456,6 +458,9 @@ class TestQuizGeneratorNumericRecompute:
         assert result.quiz is None
         assert len(main_llm.requests) == 2
         assert len(cheap_llm.requests) == 0  # Cheap LLM never called!
+        repair_message = main_llm.requests[1].messages[-1].content
+        assert isinstance(repair_message, str)
+        assert "recompute_failed:" in repair_message
         counters = metrics.counters_named("quiz.generated")
         assert counters[0].labels == {"type": "numeric", "outcome": "dropped"}
 

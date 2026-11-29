@@ -141,5 +141,5 @@ def _check_options(options: list[Option], correct_ids: set[str]) -> None:
             # This is a wrong option - must have why_wrong >= 20
             if option.why_wrong is None:
                 raise ValueError(f"wrong option id '{option.id}' must have why_wrong")
-            if len(option.why_wrong) < 20:
+            if len(option.why_wrong.strip()) < 20:
                 raise ValueError(f"why_wrong must be at least 20 characters for wrong option id '{option.id}'")

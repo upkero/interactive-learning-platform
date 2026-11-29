@@ -118,6 +118,7 @@ class TestPublicViewSingleChoice:
         quiz = make_single_choice_quiz("b")
         result = public_view(quiz)
 
+        assert result["type"] == "single_choice"
         for opt in result["options"]:
             assert "why_wrong" not in opt
 
@@ -217,7 +218,9 @@ class TestAnswerViewSingleChoice:
         quiz = make_single_choice_quiz("b")
         result = answer_view(quiz)
 
-        assert "b" not in result["why_wrong"]
+        explanations = result.get("why_wrong")
+        assert isinstance(explanations, dict)
+        assert "b" not in explanations
 
     def test_answer_view_single_choice_no_type(self) -> None:
         quiz = make_single_choice_quiz("c")
