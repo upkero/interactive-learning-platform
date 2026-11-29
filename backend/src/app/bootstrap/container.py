@@ -17,6 +17,7 @@ from src.app.core.settings.llm import CheapLLMSettings, LLMSettings, get_cheap_l
 from src.app.core.settings.processing import ProcessingSettings, get_processing_settings
 from src.app.core.settings.progress import get_progress_settings
 from src.app.core.settings.quota import QuotaSettings, get_quota_settings
+from src.app.core.settings.redis_utils import build_embeddings_redis_url
 from src.app.core.settings.reports import ReportsSettings, get_reports_settings
 from src.app.core.settings.smtp import get_smtp_settings
 from src.app.core.settings.solver import SolverSettings, get_solver_settings
@@ -353,10 +354,15 @@ class ApplicationContainer:
         - socket_timeout: 1.0 s default (catches silent server; TCP accepted, no reply).
         Retry: Retry(NoBackoff(), 0) = fail fast, no retries.
         Total wait per op ~ connect + read (no retries).
+
+        Timeout parameters from the Redis URL (socket_timeout, socket_connect_timeout,
+        timeout) are explicitly stripped to prevent them from overriding the
+        configured finite timeouts from EmbeddingsSettings.
         """
         settings = self.embeddings_settings
+        sanitized_url = build_embeddings_redis_url(settings)
         client: aioredis.Redis = aioredis.Redis.from_url(
-            settings.cache_redis_url,
+            sanitized_url,
             socket_connect_timeout=settings.cache_socket_connect_timeout_seconds,
             socket_timeout=settings.cache_socket_timeout_seconds,
             retry=Retry(NoBackoff(), 0),

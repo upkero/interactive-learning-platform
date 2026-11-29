@@ -522,3 +522,68 @@ def test_cache_socket_timeouts_reject_non_positive(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(ValidationError):
         _settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "Inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "INF"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "infinity"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "Inf"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "INF"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "infinity"),
+    ],
+)
+def test_cache_socket_timeouts_reject_infinity(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    """Infinity values must be rejected (allow_inf_nan=False)."""
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        _settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "nan"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "NaN"),
+        ("EMBEDDINGS_CACHE_SOCKET_CONNECT_TIMEOUT", "NAN"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "nan"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "NaN"),
+        ("EMBEDDINGS_CACHE_SOCKET_TIMEOUT", "NAN"),
+    ],
+)
+def test_cache_socket_timeouts_reject_nan(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    """NaN values must be rejected (allow_inf_nan=False)."""
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        _settings()
+
+
+def test_cache_socket_timeouts_constructor_rejects_inf_and_nan() -> None:
+    """Direct constructor calls with inf/NaN must also be rejected."""
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_connect_timeout_seconds=float("inf"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_timeout_seconds=float("inf"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_connect_timeout_seconds=float("nan"), _env_file=None)
+
+    with pytest.raises(ValidationError):
+        EmbeddingsSettings(cache_socket_timeout_seconds=float("nan"), _env_file=None)
+
+    # Finite values should still work
+    settings = EmbeddingsSettings(
+        cache_socket_connect_timeout_seconds=0.5,
+        cache_socket_timeout_seconds=0.5,
+        _env_file=None,
+    )
+    assert settings.cache_socket_connect_timeout_seconds == 0.5
+    assert settings.cache_socket_timeout_seconds == 0.5
