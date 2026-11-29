@@ -145,7 +145,7 @@ class TestNumericQuizValid:
     )
     def test_valid_numeric(self, case: tuple[str, dict[str, object]]) -> None:
         _, kwargs = case
-        quiz = NumericQuiz(**kwargs)  # type: ignore[arg-type]
+        quiz = NumericQuiz(**kwargs)
         assert quiz.answer > 0
 
 
@@ -286,7 +286,7 @@ class TestSingleChoiceQuizInvalid:
         if match is not None:
             match = str(match)
         with pytest.raises(ValueError, match=match):
-            SingleChoiceQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
+            SingleChoiceQuiz(**self._make_base(**kwargs))
 
     def test_empty_option_text(self) -> None:
         with pytest.raises(ValueError):
@@ -350,7 +350,7 @@ class TestMultipleChoiceQuizInvalid:
         if match is not None:
             match = str(match)
         with pytest.raises(ValueError, match=match):
-            MultipleChoiceQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
+            MultipleChoiceQuiz(**self._make_base(**kwargs))
 
 
 class TestOrderingQuizInvalid:
@@ -395,7 +395,7 @@ class TestOrderingQuizInvalid:
         if match is not None:
             match = str(match)
         with pytest.raises(ValueError, match=match):
-            OrderingQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
+            OrderingQuiz(**self._make_base(**kwargs))
 
 
 class TestNumericQuizInvalid:
@@ -460,7 +460,7 @@ class TestNumericQuizInvalid:
         if match is not None:
             match = str(match)
         with pytest.raises(ValueError, match=match):
-            NumericQuiz(**self._make_base(**kwargs))  # type: ignore[arg-type]
+            NumericQuiz(**self._make_base(**kwargs))
 
 
 class TestOptionIdRange:
