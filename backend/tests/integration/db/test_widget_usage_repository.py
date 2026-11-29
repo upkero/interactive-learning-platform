@@ -1,5 +1,6 @@
 """Integration tests for widget_usage_repository upsert (story 2.4.7)."""
 
+import asyncio
 from uuid import UUID
 
 import pytest
@@ -174,6 +175,48 @@ async def test_save_config_twice_creates_one_widget(
 
     async with session_factory() as session:
         rows = await session.execute(select(Widget).where(Widget.primitive_id == "save-config-primitive"))
+        stored = rows.scalars().all()
+
+    assert len(stored) == 1
+    assert stored[0].id == widget_id_1
+
+
+async def test_parallel_save_config_creates_one_widget(
+    session_factory: SessionFactory,
+    part_ids: tuple[UUID, UUID, UUID],
+) -> None:
+    """Two parallel save_config calls with equal params create one widget."""
+    _, _, part_id = part_ids
+    await _primitive(session_factory, "parallel-save-primitive")
+
+    library = WidgetLibrary(
+        session_factory=session_factory,
+        widget_repo=WidgetRepository,
+        widget_desc_repo=None,  # type: ignore[arg-type]
+        widget_usage_repo=WidgetUsageRepository,
+        primitive_repo=PrimitiveRepository,
+    )
+
+    config = ValidConfig(
+        primitive_id="parallel-save-primitive",
+        mode="explore",
+        params={"value": 100},
+        primitive_version=1,
+    )
+
+    first, second = await asyncio.gather(
+        library.save_config(config, part_id=part_id),
+        library.save_config(config, part_id=part_id),
+    )
+
+    widget_id_1, created_1 = first
+    widget_id_2, created_2 = second
+
+    assert widget_id_1 == widget_id_2
+    assert sorted([created_1, created_2]) == [False, True]
+
+    async with session_factory() as session:
+        rows = await session.execute(select(Widget).where(Widget.primitive_id == "parallel-save-primitive"))
         stored = rows.scalars().all()
 
     assert len(stored) == 1

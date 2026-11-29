@@ -67,6 +67,8 @@ class InstrumentedResolver(DegradingResolver):
             reason=trace.reason,
             duration_ms=int((perf_counter() - trace.started_at) * 1000),
             degradations=trace.degradations,
+            issues=trace.issues,
+            deduplicated=outcome.deduplicated,
         )
 
 

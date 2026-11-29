@@ -50,6 +50,8 @@ class DecisionLog:
         duration_ms: int,
         part_id: str | None = None,
         degradations: Sequence[Degradation] = (),
+        issues: Sequence[str] = (),
+        deduplicated: bool = False,
     ) -> None:
         """Write the resolver decision event and its Prometheus counter.
 
@@ -69,6 +71,8 @@ class DecisionLog:
                 "candidates": [{"id": item, "distance": round(distance, 4)} for item, distance in candidates],
                 "reason": reason[:500],
                 "duration_ms": duration_ms,
+                "deduplicated": deduplicated,
+                "issues": list(issues)[:10],
                 "degradations": [
                     {"stage": item.stage, "reason": item.reason, "fallback": item.fallback} for item in degradations
                 ],
