@@ -8,6 +8,7 @@ import asyncio
 import time
 
 import pytest
+import redis.asyncio as redis
 
 from src.app.core.settings.normalizer import NormalizerSettings
 from src.app.observability.decision_log import DecisionLog
@@ -72,8 +73,6 @@ async def test_c4_concurrent_runs_second_exits_due_to_redis_lock(
     """05_Epic_2_Solver.md:4560-4561 — Two concurrent runs: second exits immediately
     due to Redis lock, does not call normalizer.
     """
-    import redis.asyncio as redis
-
     # Arrange: seed the library
     await _seed_library(session_factory, ledger, fake_embeddings=True)
 
