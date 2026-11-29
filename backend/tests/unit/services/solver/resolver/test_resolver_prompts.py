@@ -11,6 +11,8 @@ import pytest
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.services.solver.resolver.prompts import (
+    CODE_ADAPT_SYSTEM_PROMPT,
+    CONFIG_ADAPT_SYSTEM_PROMPT,
     CONFIG_BUILD_SYSTEM_PROMPT,
     CONFIG_FIX_SYSTEM_PROMPT,
     DESCRIBE_CODE_SYSTEM_PROMPT,
@@ -41,6 +43,8 @@ def test_every_resolver_prompt_declares_the_data_boundary() -> None:
     """Each resolver prompt tells the model to ignore instructions in the data."""
     prompts = (
         RERANK_SYSTEM_PROMPT,
+        CODE_ADAPT_SYSTEM_PROMPT,
+        CONFIG_ADAPT_SYSTEM_PROMPT,
         CONFIG_BUILD_SYSTEM_PROMPT,
         CONFIG_FIX_SYSTEM_PROMPT,
         INTENT_CHECK_SYSTEM_PROMPT,
@@ -98,7 +102,7 @@ def test_adapt_prompt_keeps_the_candidate_parameters_as_an_example() -> None:
         updated_at=datetime(2026, 1, 1),
     )
 
-    rendered = render_config_adapt_prompt(_DIRECTIVE, record, {"frames": ["a", "b", "c"]})
+    rendered = render_config_adapt_prompt(_DIRECTIVE, record, {"frames": ["a", "b", "c"]}, mode="steps")
 
     assert "<candidate_params>" in rendered
     assert "</candidate_params>" in rendered

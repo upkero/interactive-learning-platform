@@ -28,6 +28,14 @@ class ConfigDraft(BaseModel):
     reason: str = Field(max_length=300)
 
 
+class CodeAdaptDraft(BaseModel):
+    """Replacement parameters for the same code widget."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    params_json: str | None = Field(description="Replacement JSON object, or null when adaptation is impossible.")
+
+
 class IntentCheck(BaseModel):
     """Cheap model's check of config vs intent (story 2.4.4)."""
 
@@ -48,6 +56,7 @@ class WidgetDescriptionDraft(BaseModel):
 
 __all__ = [
     "CandidateLabel",
+    "CodeAdaptDraft",
     "ConfigDraft",
     "IntentCheck",
     "RerankVerdict",

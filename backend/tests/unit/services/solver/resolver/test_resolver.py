@@ -1,11 +1,14 @@
 """Unit tests of the widget resolver (story 2.4)."""
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.app.contracts.llm.image_part import ImagePart
+from src.app.contracts.llm.text_part import TextPart
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.resolve import ResolveOutcome, ResolveRequest
 from src.app.contracts.solver.valid_config import ValidConfig
@@ -15,19 +18,24 @@ from src.app.contracts.widgets.primitive_record import PrimitiveRecord
 from src.app.contracts.widgets.statuses import UsageStatus
 from src.app.contracts.widgets.widget_usage_record import WidgetUsageRecord
 from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
+from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
 from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.resolver.config_assembler import ConfigAssembler
 from src.app.services.solver.resolver.config_validator import ConfigValidator, ValidationResult
 from src.app.services.solver.resolver.degrading_resolver import DegradingResolver
 from src.app.services.solver.resolver.describer import Describer
 from src.app.services.solver.resolver.llm_outputs import (
+    CodeAdaptDraft,
     ConfigDraft,
+    IntentCheck,
     RerankVerdict,
     WidgetDescriptionDraft,
 )
 from src.app.services.solver.resolver.reranker import Reranker
 from src.app.services.solver.resolver.resolver import CodeGenerator, GeneratedWidget, Resolver
 from src.app.services.solver.search.widget_search import WidgetSearch
+from tests.support.fakes.llm.llm_client import FakeLLMClient
+from tests.support.fakes.repositories.widgets import FakePrimitiveRepository
 from tests.support.time import now
 
 # ---------------------------------------------------------------------------
@@ -210,12 +218,15 @@ class FakeDescriber(Describer):
         widget_id: UUID,
         config: ValidConfig,
         primitive_record: PrimitiveRecord,
+        *,
+        locale: str = "ru",
     ) -> WidgetDescriptionDraft:
         self.calls.append(
             {
                 "widget_id": widget_id,
                 "primitive_id": config.primitive_id,
                 "mode": config.mode,
+                "locale": locale,
             }
         )
         if self._exception is not None:
@@ -234,6 +245,8 @@ class FakeDescriber(Describer):
         widget_id: UUID,
         source_tsx: str,
         screenshot_base64: str,
+        *,
+        locale: str = "ru",
     ) -> WidgetDescriptionDraft:
         raise NotImplementedError("describe_code not needed for resolver tests")
 
@@ -284,6 +297,7 @@ class FakeWidgetLibrary(WidgetLibrary):
                 "directive_ref": outcome.directive_ref,
                 "widget_id": outcome.widget_id,
                 "position": position,
+                "params": outcome.params,
             }
         )
         if self._save_usage_exception is not None:
@@ -321,6 +335,9 @@ class FakeWidgetLibrary(WidgetLibrary):
         if self._add_descriptions_exception is not None:
             raise self._add_descriptions_exception
         return self._add_descriptions_results.pop(0) if self._add_descriptions_results else []
+
+    async def unindexed_config(self, widget_id: UUID) -> ValidConfig | None:
+        return None
 
     async def list_active_configs(self, primitive_id: str, mode: str) -> list[WidgetRecord]:
         return []
@@ -387,12 +404,14 @@ def make_request(
     directive: MainPassDirective | None = None,
     image_ids: dict[str, UUID] | None = None,
     position: int = 0,
+    locale: str = "ru",
 ) -> ResolveRequest:
     return ResolveRequest(
         part_id=part_id or uuid4(),
         directive=directive or make_directive(),
         image_ids=image_ids or {},
         position=position,
+        locale=locale,
     )
 
 
@@ -750,7 +769,7 @@ async def test_new_widget_descriptions_created_and_indexed() -> None:
     """Case 7: save_config returns created=True -> describer.describe_config
     -> embeddings.embed -> library.add_descriptions."""
     directive = make_directive(ref="w10")
-    request = make_request(directive=directive)
+    request = make_request(directive=directive, locale="en")
 
     new_widget_id = uuid4()
     draft = WidgetDescriptionDraft(
@@ -789,6 +808,7 @@ async def test_new_widget_descriptions_created_and_indexed() -> None:
     # Check describer was called
     assert len(describer.calls) == 1
     assert describer.calls[0]["widget_id"] == new_widget_id
+    assert describer.calls[0]["locale"] == "en"
 
     # Check embeddings.embed was called with [description, *paraphrases]
     assert len(embeddings.calls) == 1
@@ -805,8 +825,8 @@ async def test_new_widget_descriptions_created_and_indexed() -> None:
     assert call["embeddings_count"] == 4  # 1 description + 3 paraphrases
 
 
-async def test_existing_widget_no_descriptions() -> None:
-    """Case 7 continued: save_config returns created=False (deduplicated) -> describe NOT called."""
+async def test_deduplicated_indexed_widget_skips_description() -> None:
+    """A deduplicated widget with descriptions already in the index needs no LLM call."""
     directive = make_directive(ref="w11")
     request = make_request(directive=directive)
 
@@ -1017,7 +1037,7 @@ async def test_configure_fix_attempt_fails_falls_to_synthesize() -> None:
     first_config = make_config(params={"bad": "params"})
     assembler = FakeConfigAssembler(
         build_results=[first_config],
-        fix_results=[None],  # fix fails
+        fix_results=[make_config(params={"still": "bad"})],
     )
     validator = FakeConfigValidator(
         results=[
@@ -1046,6 +1066,7 @@ async def test_configure_fix_attempt_fails_falls_to_synthesize() -> None:
     assert outcome.decision == "generated"
     assert len(assembler.build_calls) == 1
     assert len(assembler.fix_calls) == 1
+    assert len(validator.calls) == 2
     assert len(generator.calls) == 1
 
 
@@ -1110,3 +1131,177 @@ async def test_reuse_preserves_widget_id_and_params() -> None:
     assert outcome.widget_id == candidate_id
     assert outcome.params == {"reuse": "me"}
     assert outcome.deduplicated is False
+
+
+@pytest.fixture
+async def repair_catalog() -> PrimitiveCatalogLoader:
+    repo = FakePrimitiveRepository()
+    for primitive, key in (("chart", "values"), ("table", "rows")):
+        await repo.upsert(
+            primitive_id=primitive,
+            version="1",
+            description=primitive,
+            modes=["watch", "steps"],
+            params_schema={
+                "type": "object",
+                "properties": {key: {"type": "array"}},
+                "required": [key],
+                "additionalProperties": False,
+            },
+        )
+    return PrimitiveCatalogLoader(
+        session_factory=cast("async_sessionmaker[AsyncSession]", FakeSession),
+        primitive_repo=lambda _: repo,
+    )
+
+
+@pytest.mark.parametrize(("params_json", "decision"), [('{"values": [8, 3]}', "reused"), ('{"values": 8}', "fallback")])
+async def test_code_adaptation_uses_new_data_and_checks_shape(
+    repair_catalog: PrimitiveCatalogLoader,
+    params_json: str,
+    decision: str,
+) -> None:
+    candidate = make_candidate(kind=WidgetKind.CODE, primitive_id=None, mode="watch", params={"values": [1, 2]})
+    main = FakeLLMClient(
+        structured=[
+            CodeAdaptDraft(params_json=params_json),
+            ConfigDraft(primitive_id=None, params_json="{}", reason="No primitive fits"),
+        ],
+    )
+    cheap = FakeLLMClient()
+    library = FakeWidgetLibrary()
+    resolver = Resolver(
+        search=FakeSearch(responses=[[candidate]]),
+        reranker=FakeReranker(verdicts=[make_verdict(fits_as_is=False)]),
+        assembler=ConfigAssembler(main, repair_catalog),
+        validator=ConfigValidator(cheap, repair_catalog),
+        library=library,
+        describer=Describer(cheap),
+        embeddings=FakeEmbeddingService(),
+    )
+
+    outcome = await resolver.resolve(make_request())
+
+    assert outcome.decision == decision
+    if decision == "reused":
+        assert outcome.widget_id == candidate.widget_id
+        assert library.save_usage_calls[0]["params"] == {"values": [8, 3]}
+        assert len(main.requests) == 1
+    else:
+        assert outcome.widget_id is None
+        assert len(main.requests) == 2
+    assert cheap.requests == []
+
+
+@pytest.mark.parametrize(
+    ("primitive_id", "mode", "params_json"),
+    [
+        ("table", "watch", '{"rows": [8, 3]}'),
+        ("chart", "steps", '{"values": [8, 3]}'),
+    ],
+)
+async def test_config_adaptation_rejects_changed_primitive_or_mode(
+    repair_catalog: PrimitiveCatalogLoader,
+    primitive_id: str,
+    mode: str,
+    params_json: str,
+) -> None:
+    candidate = make_candidate(primitive_id="chart", mode="watch", params={"values": [1, 2]})
+    main = FakeLLMClient(
+        structured=[
+            ConfigDraft(primitive_id=primitive_id, mode=mode, params_json=params_json, reason="Changed candidate"),
+            ConfigDraft(primitive_id=None, params_json="{}", reason="No new primitive fits"),
+        ],
+    )
+    cheap = FakeLLMClient()
+    library = FakeWidgetLibrary()
+    resolver = Resolver(
+        search=FakeSearch(responses=[[candidate]]),
+        reranker=FakeReranker(verdicts=[make_verdict(fits_as_is=False)]),
+        assembler=ConfigAssembler(main, repair_catalog),
+        validator=ConfigValidator(cheap, repair_catalog),
+        library=library,
+        describer=Describer(cheap),
+        embeddings=FakeEmbeddingService(),
+    )
+
+    outcome = await resolver.resolve(make_request())
+
+    assert outcome.decision == "fallback"
+    assert library.save_usage_calls[0]["widget_id"] is None
+    assert len(main.requests) == 2
+    assert cheap.requests == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "params_json", "error"),
+    [
+        ("unknown", '{"values": [8, 3]}', "Mode 'unknown' is not allowed"),
+        ("watch", '{"values":', "Invalid params_json"),
+        ("watch", "[]", "params_json must decode to a JSON object"),
+    ],
+)
+async def test_invalid_build_draft_is_repaired_once(
+    repair_catalog: PrimitiveCatalogLoader,
+    mode: str,
+    params_json: str,
+    error: str,
+) -> None:
+    main = FakeLLMClient(
+        structured=[
+            ConfigDraft(primitive_id="chart", mode=mode, params_json=params_json, reason="First draft"),
+            ConfigDraft(primitive_id="chart", mode="watch", params_json='{"values": [8, 3]}', reason="Repaired"),
+        ],
+    )
+    cheap = FakeLLMClient(structured=[IntentCheck(matches=True)])
+    library = FakeWidgetLibrary(save_config_results=[(uuid4(), False)])
+    resolver = Resolver(
+        search=FakeSearch(),
+        reranker=FakeReranker(),
+        assembler=ConfigAssembler(main, repair_catalog),
+        validator=ConfigValidator(cheap, repair_catalog),
+        library=library,
+        describer=Describer(cheap),
+        embeddings=FakeEmbeddingService(),
+    )
+
+    outcome = await resolver.resolve(make_request())
+
+    assert outcome.decision == "configured"
+    assert outcome.params == {"values": [8, 3]}
+    assert [item.purpose for item in main.requests] == ["config_build", "config_fix"]
+    fix_prompt = main.requests[1].messages[0].content
+    assert isinstance(fix_prompt, str)
+    assert "First draft" in fix_prompt
+    assert error in fix_prompt
+    assert [item.purpose for item in cheap.requests] == ["config_check"]
+
+
+async def test_describer_passes_document_locale_and_attaches_the_screenshot() -> None:
+    draft = WidgetDescriptionDraft(
+        description="The learner can explore the behavior of the example.",
+        paraphrases=["One", "Two", "Три"],
+    )
+    llm = FakeLLMClient(structured=[draft, draft])
+    describer = Describer(llm)
+    widget_id = uuid4()
+
+    await describer.describe_config(widget_id, make_config(), make_primitive_record(), locale="ru")
+    await describer.describe_code(widget_id, "export default Widget", "png-base64", locale="en")
+
+    config_call, code_call = llm.requests
+    assert config_call.purpose == code_call.purpose == "describe"
+    config_content = config_call.messages[0].content
+    assert isinstance(config_content, str)
+    assert "<document_locale>ru</document_locale>" in config_content
+    code_content = code_call.messages[0].content
+    assert isinstance(code_content, tuple)
+    text, image = code_content
+    assert isinstance(text, TextPart)
+    assert "<document_locale>en</document_locale>" in text.text
+    assert "export default Widget" in text.text
+    assert "png-base64" not in text.text
+    assert image == ImagePart(media_type="image/png", data_base64="png-base64")
+    for call in (config_call, code_call):
+        assert "two rephrasings in the document language" in call.system[0].text
+        assert "one or two in the other language" in call.system[0].text

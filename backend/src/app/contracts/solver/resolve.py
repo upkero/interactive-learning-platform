@@ -22,12 +22,14 @@ class ResolveRequest:
     ``images.id`` values; the fallback uses it to decide whether the
     directive may fall back to the original picture. ``position`` is the
     index of the directive inside the part and is stored in ``widget_usages``.
+    ``locale`` is the language of the document, used for widget descriptions.
     """
 
     part_id: UUID
     directive: MainPassDirective
     image_ids: Mapping[str, UUID] = field(default_factory=dict)
     position: int = 0
+    locale: str = "ru"
 
 
 @dataclass(frozen=True, slots=True)
