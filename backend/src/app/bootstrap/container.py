@@ -97,6 +97,7 @@ from src.app.services.solver.resolver.config_validator import ConfigValidator
 from src.app.services.solver.resolver.describer import Describer
 from src.app.services.solver.resolver.instrumented_resolver import InstrumentedResolver
 from src.app.services.solver.resolver.reranker import Reranker
+from src.app.services.solver.resolver.synthesis import CodegenSynthesizer
 from src.app.services.solver.search.embedding_service import EmbeddingService
 from src.app.services.solver.search.instrumented_embedding_service import InstrumentedEmbeddingService
 from src.app.services.solver.search.widget_search import WidgetSearch
@@ -319,6 +320,7 @@ class ApplicationContainer:
             materials=UserMaterialRepository,
             images=ImageRepository,
             widgets=WidgetRepository,
+            usages=WidgetUsageRepository,
             storage=self.object_storage,
         )
 
@@ -477,9 +479,13 @@ class ApplicationContainer:
             library=self.widget_library,
             describer=self.describer,
             embeddings=self.embedding_service,
-            code_generator=None,
+            code_generator=self.codegen_synthesizer if self.solver_settings.synth_enabled else None,
             decision_log=self.decision_log,
         )
+
+    @cached_property
+    def codegen_synthesizer(self) -> CodegenSynthesizer:
+        return CodegenSynthesizer(generator=self.code_generator, library=self.widget_library)
 
     @cached_property
     def decision_log(self) -> DecisionLog:

@@ -36,6 +36,7 @@ class WidgetRepository(WidgetRepositoryProtocol):
             params=dict(row.params) if row.params is not None else None,
             source_tsx=row.source_tsx,
             compiled_js=row.compiled_js,
+            labels=dict(row.labels) if row.labels is not None else None,
             status=WidgetStatus(row.status),
             canonical_id=row.canonical_id,
             version=row.version,
@@ -121,6 +122,7 @@ class WidgetRepository(WidgetRepositoryProtocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        labels: dict[str, str] | None = None,
         version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord:
@@ -131,6 +133,7 @@ class WidgetRepository(WidgetRepositoryProtocol):
             params=params,
             source_tsx=source_tsx,
             compiled_js=compiled_js,
+            labels=labels,
             version=version,
             created_from_part_id=created_from_part_id,
         )

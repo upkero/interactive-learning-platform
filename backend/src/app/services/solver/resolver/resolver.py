@@ -19,6 +19,7 @@ from typing import Any, Protocol, TypeVar
 from uuid import UUID
 
 from src.app.contracts.solver.degradation import Degradation
+from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.resolve import ResolveOutcome, ResolveRequest
 from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.solver.widget_candidate import WidgetCandidate
@@ -373,7 +374,7 @@ class Resolver:
                 "describe",
                 "unindexed_widget",
                 default=None,
-                action=lambda: self._describe_code_widget(generated),
+                action=lambda: self._describe_code_widget(generated, request.locale),
             )
         return ResolveOutcome(
             directive_ref=request.directive.ref,
@@ -383,12 +384,13 @@ class Resolver:
             params=dict(generated.params),
         )
 
-    async def _describe_code_widget(self, generated: GeneratedWidget) -> None:
+    async def _describe_code_widget(self, generated: GeneratedWidget, locale: str) -> None:
         """Describe a generated code widget and index the descriptions."""
         draft = await self._describer.describe_code(
             generated.widget_id,
             generated.source_tsx,
             generated.screenshot_base64 or "",
+            locale=locale,
         )
         texts = [draft.description, *draft.paraphrases]
         vectors = await self._embeddings.embed(texts)

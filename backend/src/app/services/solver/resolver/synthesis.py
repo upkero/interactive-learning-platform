@@ -121,7 +121,7 @@ class CodegenSynthesizer:
             return None
 
         compiled_js = result.compiled_js
-        if compiled_js is None:
+        if not compiled_js or not compiled_js.strip():
             # A code widget without the compiled JavaScript cannot be stored:
             # the table requires both the source and the compiled module.
             logger.warning(
@@ -137,6 +137,7 @@ class CodegenSynthesizer:
             params=params,
             source_tsx=result.draft.source_tsx,
             compiled_js=compiled_js,
+            labels=dict(result.draft.labels),
             version=1,
             part_id=request.part_id,
         )

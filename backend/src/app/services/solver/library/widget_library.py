@@ -109,6 +109,7 @@ class WidgetLibrary:
         params: dict[str, Any],
         source_tsx: str,
         compiled_js: str,
+        labels: dict[str, str] | None = None,
         version: int,
         part_id: UUID,
     ) -> UUID:
@@ -122,6 +123,7 @@ class WidgetLibrary:
                 params=params,
                 source_tsx=source_tsx,
                 compiled_js=compiled_js,
+                labels=labels,
                 version=version,
                 created_from_part_id=part_id,
             )

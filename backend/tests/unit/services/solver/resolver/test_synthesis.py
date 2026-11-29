@@ -1,7 +1,6 @@
 """Integration of the resolver of story 2.4 with the generator of story 2.5.
 
-The sandbox of story 1.11 has no implementation yet, so the generator of
-story 2.5 runs against its test double (``FakeSandbox``). The tests below
+The generator runs against a test double of the story 1.11 sandbox. The tests
 cover the two branches that matter for the resolver: a widget the generator
 accepts (it is saved and described) and a widget it does not accept (the
 resolver falls back to the original picture or to the text).
@@ -27,7 +26,6 @@ from src.app.exceptions.sandbox import SandboxUnavailableError
 from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
 from src.app.services.solver.codegen.code_generator import CodeGenerator
 from src.app.services.solver.codegen.judge import Judge
-from src.app.services.solver.codegen.prompts import build_judge_system
 from src.app.services.solver.codegen.schemas import CodegenResult, JudgeVerdict
 from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.resolver.config_assembler import ConfigAssembler
@@ -81,6 +79,7 @@ class RecordingLibrary(WidgetLibrary):
         params: dict[str, Any],
         source_tsx: str,
         compiled_js: str,
+        labels: dict[str, str] | None = None,
         version: int,
         part_id: UUID,
     ) -> UUID:
@@ -92,6 +91,7 @@ class RecordingLibrary(WidgetLibrary):
                 "params": params,
                 "source_tsx": source_tsx,
                 "compiled_js": compiled_js,
+                "labels": labels,
                 "version": version,
                 "part_id": part_id,
             }
@@ -229,6 +229,8 @@ class RecordingDescriber(Describer):
         widget_id: UUID,
         config: ValidConfig,
         primitive_record: Any,
+        *,
+        locale: str = "ru",
     ) -> WidgetDescriptionDraft:
         """Not reached in the synthesis branch."""
         raise AssertionError("describe_config must not be reached in the synthesis branch")
@@ -238,6 +240,8 @@ class RecordingDescriber(Describer):
         widget_id: UUID,
         source_tsx: str,
         screenshot_base64: str,
+        *,
+        locale: str = "ru",
     ) -> WidgetDescriptionDraft:
         """Record the description of the generated code widget."""
         self.code_calls.append(
@@ -245,6 +249,7 @@ class RecordingDescriber(Describer):
                 "widget_id": widget_id,
                 "source_tsx": source_tsx,
                 "screenshot_base64": screenshot_base64,
+                "locale": locale,
             }
         )
         return WidgetDescriptionDraft(
@@ -299,12 +304,12 @@ def make_request(
 
 
 def clean_run() -> SandboxRunResult:
-    """Build a successful sandbox result with two screenshots."""
+    """Build a successful result with two light captures and one dark capture."""
     return SandboxRunResult(
         ok=True,
         compiled_js="compiled js",
         console_errors=(),
-        screenshots_png_base64=("light-1", "dark-1"),
+        screenshots_png_base64=("light-1", "light-2", "dark-1"),
         timings={"total_ms": 12.0},
     )
 
@@ -319,7 +324,7 @@ def build_generator(
     return CodeGenerator(
         llm=llm,
         sandbox=sandbox,
-        judge=judge or Judge(llm=llm, system_prompt=build_judge_system(catalog)),
+        judge=judge or Judge(llm=llm, catalog=catalog),
         catalog=catalog,
         settings=create_settings(),
         decisions=create_decision_log(RecordingMetricsCollector()),
@@ -437,6 +442,7 @@ async def test_accepted_widget_is_saved_in_the_library() -> None:
     assert saved["mode"] == "steps"
     assert saved["params"] == {"categories": "A,B,C", "values": 10}
     assert saved["compiled_js"] == "compiled js"
+    assert saved["labels"] == create_valid_widget().labels
     assert saved["source_tsx"] == create_valid_widget().source_tsx
 
 
@@ -457,6 +463,7 @@ async def test_the_sandbox_receives_the_request_of_the_directive() -> None:
     sandbox_request = sandbox.requests[0]
     assert sandbox_request.mode == "watch"
     assert sandbox_request.locale == "en"
+    assert sandbox_request.labels == create_valid_widget().labels
     assert sandbox_request.param_sets[0] == {"categories": "A,B,C", "values": 10}
 
 
@@ -475,7 +482,7 @@ async def test_the_resolver_returns_the_generated_widget() -> None:
         describer=describer,
         embeddings=embeddings,
     )
-    request = make_request()
+    request = make_request(locale="en")
 
     outcome = await resolver.resolve(request)
 
@@ -487,6 +494,7 @@ async def test_the_resolver_returns_the_generated_widget() -> None:
     # The new widget is described and indexed, so the next search finds it.
     assert len(describer.code_calls) == 1
     assert describer.code_calls[0]["screenshot_base64"] == "light-1"
+    assert describer.code_calls[0]["locale"] == "en"
     assert len(library.saved_descriptions) == 1
     assert library.saved_descriptions[0]["embeddings"] == 4
     assert embeddings.calls == [
@@ -560,19 +568,30 @@ async def test_without_a_generator_the_resolver_keeps_the_fallback() -> None:
     assert library.saved_usages[0].status == "fallback"
 
 
-async def test_a_widget_without_compiled_javascript_is_not_saved() -> None:
-    """A code widget needs the compiled module: without it the resolver falls back."""
-    llm = FakeLLMClient(structured=[create_valid_widget(), JudgeVerdict(accept=True, issues=[])])
+@pytest.mark.parametrize(
+    ("module", "captures"),
+    [
+        (None, ("light-1", "light-2", "dark-1")),
+        ("compiled js", ()),
+    ],
+)
+async def test_an_incomplete_sandbox_result_never_reaches_the_library(
+    module: str | None,
+    captures: tuple[str, ...],
+) -> None:
+    llm = FakeLLMClient(structured=[create_valid_widget() for _ in range(3)])
     sandbox = FakeSandbox()
-    sandbox.queue_result(SandboxRunResult(ok=True, compiled_js=None, console_errors=()))
+    for _ in range(3):
+        sandbox.queue_result(SandboxRunResult(ok=True, compiled_js=module, screenshots_png_base64=captures))
     library = RecordingLibrary()
+    resolver = build_resolver(library, generator=build_generator(llm, sandbox))
 
-    synthesizer = CodegenSynthesizer(generator=build_generator(llm, sandbox), library=library)
+    outcome = await resolver.resolve(make_request())
 
-    generated = await synthesizer.generate(make_request())
-
-    assert generated is None
+    assert outcome.decision == "fallback"
+    assert [request.purpose for request in llm.requests] == ["codegen"] * 3
     assert library.saved_code == []
+    assert library.saved_descriptions == []
 
 
 async def test_a_broken_generator_degrades_into_the_fallback() -> None:
