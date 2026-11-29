@@ -45,6 +45,22 @@ class SolverSettings(BaseSettings):
         le=MAX_KEY_TERMS,
         description="Upper bound of key terms per part; rendered into the prompt (story 2.2).",
     )
+    search_overfetch: int = Field(
+        default=40,
+        ge=1,
+        le=1000,
+        description=(
+            "Descriptions taken from HNSW before DISTINCT ON (story 2.3). "
+            "Upper bound matches pgvector's hnsw.ef_search range (1..1000). "
+            "The repository uses max(100, overfetch) so values above 100 increase ef_search."
+        ),
+    )
+    search_max_distance: float = Field(
+        default=0.4449,
+        ge=0.0,
+        le=2.0,
+        description="Cosine-distance cutoff calibrated for BGE-M3 (2.3.1). Override for a different model.",
+    )
 
     model_config = SettingsConfigDict(env_prefix="SOLVER_", env_file=".env", extra="ignore")
 
