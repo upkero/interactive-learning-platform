@@ -53,6 +53,8 @@ class WidgetRepositoryProtocol(Protocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        labels: dict[str, str] | None = None,
+        version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord: ...
 
@@ -107,6 +109,8 @@ class WidgetUsageRepositoryProtocol(Protocol):
     """Public API of the widget_usages table access."""
 
     async def get(self, usage_id: UUID) -> WidgetUsageRecord | None: ...
+
+    async def list_ready_for_part(self, part_id: UUID) -> list[WidgetUsageRecord]: ...
 
     async def find_accessible_part(self, widget_id: UUID, user_id: UUID, part_id: UUID | None) -> UUID | None: ...
 

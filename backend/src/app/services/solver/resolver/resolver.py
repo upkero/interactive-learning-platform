@@ -43,16 +43,27 @@ SEARCH_TOP_K = 5
 
 @dataclass(frozen=True, slots=True)
 class GeneratedWidget:
-    """Result of the synthesis branch; story 2.5 writes the code widget."""
+    """Result of the synthesis branch; story 2.5 writes the code widget.
+
+    ``source_tsx`` and ``screenshot_base64`` are what the resolver needs to
+    describe the new widget for the search index; they are empty when the
+    generator could not provide them.
+    """
 
     widget_id: UUID
     params: dict[str, object]
+    source_tsx: str = ""
+    screenshot_base64: str | None = None
 
 
 class CodeGenerator(Protocol):
-    """Seam of story 2.5: generates a code widget for one directive."""
+    """Seam of story 2.5: generates a code widget for one directive.
 
-    async def generate(self, directive: MainPassDirective) -> GeneratedWidget | None: ...
+    The whole context of the resolution is passed, so the generator can build
+    its own request (story 2.5) from it.
+    """
+
+    async def generate(self, request: ResolveRequest) -> GeneratedWidget | None: ...
 
 
 @dataclass(slots=True)
@@ -179,7 +190,7 @@ class Resolver:
                 "synthesize",
                 "fallback",
                 default=None,
-                action=lambda: self._synthesize(request),
+                action=lambda: self._synthesize(request, trace),
             )
             if generated is not None:
                 return generated
@@ -349,13 +360,22 @@ class Resolver:
     async def _synthesize(
         self,
         request: ResolveRequest,
+        trace: ResolutionTrace,
     ) -> ResolveOutcome | None:
-        """Synthesis branch; the generator itself is story 2.5."""
+        """Synthesis branch: the generator of story 2.5 writes a code widget."""
         if self._code_generator is None:
             return None
-        generated = await self._code_generator.generate(request.directive)
+        generated = await self._code_generator.generate(request)
         if generated is None:
             return None
+        if generated.screenshot_base64 is not None:
+            await self._stage(
+                trace,
+                "describe",
+                "unindexed_widget",
+                default=None,
+                action=lambda: self._describe_code_widget(generated, request.locale),
+            )
         return ResolveOutcome(
             directive_ref=request.directive.ref,
             decision="generated",
@@ -363,6 +383,21 @@ class Resolver:
             widget_id=generated.widget_id,
             params=dict(generated.params),
         )
+
+    async def _describe_code_widget(self, generated: GeneratedWidget, locale: str) -> None:
+        """Describe a generated code widget and index the descriptions."""
+        draft = await self._describer.describe_code(
+            generated.widget_id,
+            generated.source_tsx,
+            generated.screenshot_base64 or "",
+            locale=locale,
+        )
+        texts = [draft.description, *draft.paraphrases]
+        vectors = await self._embeddings.embed(texts)
+        if len(vectors) != len(texts):
+            raise ValueError("the embedding service returned a different number of vectors")
+
+        await self._library.add_descriptions(generated.widget_id, draft.description, draft.paraphrases, vectors)
 
 
 def _value_type(value: object) -> str:

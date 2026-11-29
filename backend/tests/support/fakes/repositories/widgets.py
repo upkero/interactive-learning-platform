@@ -105,6 +105,8 @@ class FakeWidgetRepository(WidgetRepositoryProtocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        labels: dict[str, str] | None = None,
+        version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord:
         record = WidgetRecord(
@@ -115,9 +117,10 @@ class FakeWidgetRepository(WidgetRepositoryProtocol):
             params=params,
             source_tsx=source_tsx,
             compiled_js=compiled_js,
+            labels=labels,
             status=WidgetStatus.ACTIVE,
             canonical_id=None,
-            version=1,
+            version=version,
             created_from_part_id=created_from_part_id,
             created_at=now(),
         )
@@ -223,6 +226,13 @@ class FakeWidgetUsageRepository(WidgetUsageRepositoryProtocol):
             if record.id == usage_id:
                 return record
         return None
+
+    async def list_ready_for_part(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        return [
+            record
+            for record in self._usages.values()
+            if record.part_id == part_id and record.status is UsageStatus.READY
+        ]
 
     async def find_accessible_part(self, widget_id: UUID, user_id: UUID, part_id: UUID | None) -> UUID | None:
         return next(

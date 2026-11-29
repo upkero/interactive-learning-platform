@@ -42,6 +42,10 @@ class WidgetUsageRepository(WidgetUsageRepositoryProtocol):
         row = await self._session.get(WidgetUsage, usage_id)
         return self._to_record(row) if row is not None else None
 
+    async def list_ready_for_part(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        stmt = select(WidgetUsage).where(WidgetUsage.part_id == part_id, WidgetUsage.status == UsageStatus.READY.value)
+        return [self._to_record(row) for row in await self._session.scalars(stmt)]
+
     async def find_accessible_part(self, widget_id: UUID, user_id: UUID, part_id: UUID | None) -> UUID | None:
         stmt = (
             select(WidgetUsage.part_id)
