@@ -21,6 +21,8 @@ from src.app.services.solver.codegen.schemas import (
     DesignCatalogDesign,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestBuildCodegenSystem:
     """Tests for system prompt generation."""

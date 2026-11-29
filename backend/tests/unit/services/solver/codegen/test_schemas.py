@@ -20,6 +20,8 @@ from src.app.services.solver.codegen.schemas import (
     validate_against_schema,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestGeneratedWidget:
     """Tests for GeneratedWidget schema validation."""

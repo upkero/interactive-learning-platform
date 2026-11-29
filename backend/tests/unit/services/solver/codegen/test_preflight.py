@@ -13,6 +13,8 @@ from src.app.services.solver.codegen.preflight import (
     preflight,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestPreflightAllowedImports:
     """Tests for allowed import validation."""
