@@ -3,8 +3,6 @@ from functools import cached_property, lru_cache
 from logging import getLogger
 
 import redis.asyncio as aioredis
-from redis.asyncio.retry import Retry
-from redis.backoff import NoBackoff
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from src.app.core.clock import SystemClock
@@ -17,7 +15,7 @@ from src.app.core.settings.llm import CheapLLMSettings, LLMSettings, get_cheap_l
 from src.app.core.settings.processing import ProcessingSettings, get_processing_settings
 from src.app.core.settings.progress import get_progress_settings
 from src.app.core.settings.quota import QuotaSettings, get_quota_settings
-from src.app.core.settings.redis_utils import build_embeddings_redis_url
+from src.app.core.settings.redis_utils import create_embeddings_redis_pool
 from src.app.core.settings.reports import ReportsSettings, get_reports_settings
 from src.app.core.settings.smtp import get_smtp_settings
 from src.app.core.settings.solver import SolverSettings, get_solver_settings
@@ -355,18 +353,15 @@ class ApplicationContainer:
         Retry: Retry(NoBackoff(), 0) = fail fast, no retries.
         Total wait per op ~ connect + read (no retries).
 
-        Timeout parameters from the Redis URL (socket_timeout, socket_connect_timeout,
-        timeout) are explicitly stripped to prevent them from overriding the
-        configured finite timeouts from EmbeddingsSettings.
+        The Redis URL is parsed with redis-py's own parser. All timeout and retry
+        parameters from the URL (socket_timeout, socket_connect_timeout, timeout,
+        retry_on_timeout, retry_on_error) are ignored; only the values from
+        EmbeddingsSettings are used. Malformed URLs (e.g., double '?') are rejected
+        at configuration time with a clear error.
         """
         settings = self.embeddings_settings
-        sanitized_url = build_embeddings_redis_url(settings)
-        client: aioredis.Redis = aioredis.Redis.from_url(
-            sanitized_url,
-            socket_connect_timeout=settings.cache_socket_connect_timeout_seconds,
-            socket_timeout=settings.cache_socket_timeout_seconds,
-            retry=Retry(NoBackoff(), 0),
-        )
+        pool = create_embeddings_redis_pool(settings)
+        client: aioredis.Redis = aioredis.Redis(connection_pool=pool)
         return client
 
     @cached_property
