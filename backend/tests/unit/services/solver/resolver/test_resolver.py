@@ -336,10 +336,10 @@ class FakeCodeGenerator(CodeGenerator):
     ) -> None:
         self._results = list(results) if results is not None else []
         self._exception = exception
-        self.calls: list[MainPassDirective] = []
+        self.calls: list[ResolveRequest] = []
 
-    async def generate(self, directive: MainPassDirective) -> GeneratedWidget | None:
-        self.calls.append(directive)
+    async def generate(self, request: ResolveRequest) -> GeneratedWidget | None:
+        self.calls.append(request)
         if self._exception is not None:
             raise self._exception
         return self._results.pop(0) if self._results else None
@@ -509,7 +509,7 @@ async def test_configure_returns_none_goes_to_synthesize() -> None:
     assert outcome.status == "ready"
     assert outcome.widget_id is not None
     assert assembler.build_calls == [directive]
-    assert generator.calls == [directive]
+    assert generator.calls == [request]
 
 
 @pytest.mark.parametrize(

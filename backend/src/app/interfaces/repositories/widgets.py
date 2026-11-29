@@ -53,6 +53,7 @@ class WidgetRepositoryProtocol(Protocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord: ...
 

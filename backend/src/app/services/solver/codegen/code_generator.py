@@ -186,6 +186,7 @@ class CodeGenerator:
                         compiled_js=run.compiled_js,
                         attempts=attempt,
                         verdict=verdict,
+                        screenshots_png_base64=run.screenshots_png_base64,
                     )
 
                 # Judge rejected: issues come from verdict

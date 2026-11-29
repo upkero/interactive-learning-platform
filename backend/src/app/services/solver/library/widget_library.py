@@ -122,6 +122,7 @@ class WidgetLibrary:
                 params=params,
                 source_tsx=source_tsx,
                 compiled_js=compiled_js,
+                version=version,
                 created_from_part_id=part_id,
             )
             return widget_record.id

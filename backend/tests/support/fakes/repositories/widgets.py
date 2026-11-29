@@ -105,6 +105,7 @@ class FakeWidgetRepository(WidgetRepositoryProtocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord:
         record = WidgetRecord(
@@ -117,7 +118,7 @@ class FakeWidgetRepository(WidgetRepositoryProtocol):
             compiled_js=compiled_js,
             status=WidgetStatus.ACTIVE,
             canonical_id=None,
-            version=1,
+            version=version,
             created_from_part_id=created_from_part_id,
             created_at=now(),
         )

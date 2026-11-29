@@ -286,9 +286,13 @@ class CodegenResult:
         compiled_js: The compiled JavaScript from the sandbox (None if not run).
         attempts: Number of attempts made (1-indexed).
         verdict: The judge's verdict for the accepted attempt.
+        screenshots_png_base64: Screenshots of the accepted attempt. The
+            resolver (story 2.4) needs one of them to describe the new widget
+            for the search index.
     """
 
     draft: GeneratedWidget
     compiled_js: str | None
     attempts: int
     verdict: JudgeVerdict
+    screenshots_png_base64: tuple[str, ...] = ()
