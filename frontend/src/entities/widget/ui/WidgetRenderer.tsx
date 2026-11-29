@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useWidgetReport } from '../model/useWidgetReport';
-import type { Widget, ConfigWidget, CodeWidget, FallbackWidget } from '../model/types';
+import type { Widget, ConfigWidget, FallbackWidget } from '../model/types';
 import styles from './WidgetRenderer.module.css';
 
 interface WidgetRendererProps {
@@ -37,14 +37,53 @@ export function WidgetRenderer({
   onReportSubmitted,
 }: WidgetRendererProps) {
   const t = useTranslations('viewer');
+  const locale = useLocale();
   const [iframeHeight, setIframeHeight] = useState<number>(300);
   const [loadError, setLoadError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const loadedCodeFrame = useRef<HTMLIFrameElement>(null);
   const heightCheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const codeWidget = 'kind' in widget && widget.kind === 'code' ? widget : null;
+
+  const initializeCodeFrame = useCallback((frame: HTMLIFrameElement) => {
+    if (!codeWidget) return;
+    if (!codeWidget.compiled_js) {
+      setIsLoading(false);
+      setLoadError(true);
+      return;
+    }
+    const { dataset } = document.documentElement;
+    // The sandboxed frame has an opaque origin. Address only its own window.
+    frame.contentWindow?.postMessage({
+      type: 'grasp:init',
+      code: codeWidget.compiled_js,
+      mode: codeWidget.mode ?? 'steps',
+      params: codeWidget.params ?? {},
+      labels: codeWidget.labels ?? {},
+      theme: dataset.theme === 'dark' ? 'dark' : 'light',
+      locale,
+    }, '*');
+  }, [codeWidget, locale]);
 
   // Handle postMessage from iframe for auto-height
   const handleMessage = useCallback((event: MessageEvent) => {
+    if (codeWidget) {
+      const frameWindow = iframeRef.current?.contentWindow;
+      if (!frameWindow || event.source !== frameWindow || event.origin !== 'null') return;
+      const data = event.data as { type?: string; height?: number } | null;
+      if (data?.type === 'grasp:ready') {
+        setIsLoading(false);
+      } else if (data?.type === 'grasp:error') {
+        setIsLoading(false);
+        setLoadError(true);
+      } else if (data?.type === 'grasp:resize' && typeof data.height === 'number' && Number.isFinite(data.height)) {
+        const height = Math.max(200, Math.min(data.height, 2000));
+        setIframeHeight(height);
+        onHeightChange?.(height);
+      }
+      return;
+    }
     // Only accept messages from our widget host origin
     // In production, this should be the actual widget-host domain
     const allowedOrigins = [
@@ -71,7 +110,7 @@ export function WidgetRenderer({
       setIsLoading(false);
       setLoadError(true);
     }
-  }, [onHeightChange]);
+  }, [codeWidget, onHeightChange]);
 
   useEffect(() => {
     window.addEventListener('message', handleMessage);
@@ -90,9 +129,14 @@ export function WidgetRenderer({
     setIframeHeight(300);
   }, [widgetId, widget]);
 
+  useEffect(() => {
+    const frame = iframeRef.current;
+    if (frame && loadedCodeFrame.current === frame) initializeCodeFrame(frame);
+  }, [initializeCodeFrame]);
+
   // Periodic height check as fallback
   useEffect(() => {
-    if (!iframeRef.current) return;
+    if (codeWidget || !iframeRef.current) return;
 
     heightCheckIntervalRef.current = setInterval(() => {
       try {
@@ -115,11 +159,12 @@ export function WidgetRenderer({
         clearInterval(heightCheckIntervalRef.current);
       }
     };
-  }, [iframeHeight, onHeightChange]);
+  }, [codeWidget, iframeHeight, onHeightChange]);
 
   const handleRetry = useCallback(() => {
     setIsLoading(true);
     setLoadError(false);
+    loadedCodeFrame.current = null;
     if (iframeRef.current) {
       iframeRef.current.src = iframeRef.current.src; // Reload iframe
     }
@@ -151,30 +196,21 @@ export function WidgetRenderer({
 
   // Ready widgets (ConfigWidget or CodeWidget)
   const isConfig = 'kind' in widget && widget.kind === 'config';
-  const isCode = 'kind' in widget && widget.kind === 'code';
 
   // Build widget host URL
   // In production, this would be a separate widget-host service
   // For now, we use a local route that serves the widget host
   const widgetHostBase = process.env.NEXT_PUBLIC_WIDGET_HOST_URL || 'http://localhost:3001';
-  const widgetUrl = new URL(`/widget/${widgetId}`, widgetHostBase);
-  widgetUrl.searchParams.set('mode', isConfig ? 'config' : 'code');
+  const widgetUrl = new URL(codeWidget ? '/host.html' : `/widget/${widgetId}`, widgetHostBase);
   if (isConfig) {
     const configWidget = widget satisfies ConfigWidget;
+    widgetUrl.searchParams.set('mode', 'config');
     widgetUrl.searchParams.set('primitive_id', configWidget.primitive_id);
     widgetUrl.searchParams.set('widget_mode', configWidget.mode);
     // Pass params as JSON
     widgetUrl.searchParams.set('params', JSON.stringify(configWidget.params));
-  } else if (isCode) {
-    const codeWidget = widget satisfies CodeWidget;
-    if (codeWidget.compiled_js) {
-      widgetUrl.searchParams.set('compiled_js', btoa(codeWidget.compiled_js));
-    }
-    if (codeWidget.labels) {
-      widgetUrl.searchParams.set('labels', JSON.stringify(codeWidget.labels));
-    }
+    widgetUrl.searchParams.set('title', widget.title);
   }
-  widgetUrl.searchParams.set('title', widget.title);
 
   return (
     <div className={styles.widgetContainer} role="region" aria-label={widget.title}>
@@ -208,20 +244,25 @@ export function WidgetRenderer({
         </div>
       )}
 
-      {!isLoading && !loadError && (
+      {!loadError && (
         <iframe
+          key={`${codeWidget ? 'code' : 'config'}-${widgetId}`}
           ref={iframeRef}
-          className={styles.widgetIframe}
+          className={isLoading ? `${styles.widgetIframe} ${styles.widgetIframeLoading}` : styles.widgetIframe}
           src={widgetUrl.toString()}
           title={widget.title}
           height={iframeHeight}
           width="100%"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-          allow="clipboard-read; clipboard-write"
-          loading="lazy"
-          onLoad={() => {
-            // Initial load - still wait for widget:ready message
-            setTimeout(() => { setIsLoading(false); }, 500);
+          aria-hidden={isLoading || undefined}
+          sandbox={codeWidget ? 'allow-scripts' : 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals'}
+          allow={codeWidget ? undefined : 'clipboard-read; clipboard-write'}
+          onLoad={(event) => {
+            if (codeWidget) {
+              loadedCodeFrame.current = event.currentTarget;
+              initializeCodeFrame(event.currentTarget);
+            } else {
+              setIsLoading(false);
+            }
           }}
         />
       )}

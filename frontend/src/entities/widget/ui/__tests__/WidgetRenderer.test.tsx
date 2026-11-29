@@ -160,6 +160,48 @@ describe('WidgetRenderer', () => {
   });
 
   describe('CodeWidget', () => {
+    it('initializes the isolated host and reinitializes it with usage parameters', () => {
+      const widget: CodeWidget = { ...mockCodeWidget, mode: 'predict', params: { score: 25 } };
+      const { rerender } = render(
+        <WidgetRenderer widget={widget} widgetId="widget-2" />,
+        { wrapper: createWrapper() }
+      );
+      const frame = screen.getByTitle('Test Chart') as HTMLIFrameElement;
+      const child = frame.contentWindow!;
+      const send = vi.spyOn(child, 'postMessage').mockImplementation(() => {});
+      expect(new URL(frame.src).pathname).toBe('/host.html');
+      expect(new URL(frame.src).search).toBe('');
+      expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+      expect(frame).toHaveAttribute('aria-hidden', 'true');
+
+      fireEvent.load(frame);
+
+      expect(send).toHaveBeenLastCalledWith({
+        type: 'grasp:init', code: widget.compiled_js, mode: 'predict',
+        params: { score: 25 }, labels: widget.labels, theme: 'light', locale: 'ru',
+      }, '*');
+
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', {
+          origin: 'null', source: window, data: { type: 'grasp:ready' },
+        }));
+      });
+      expect(frame).toHaveAttribute('aria-hidden', 'true');
+
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', {
+          origin: 'null', source: child, data: { type: 'grasp:ready' },
+        }));
+      });
+      expect(frame).not.toHaveAttribute('aria-hidden');
+
+      rerender(<WidgetRenderer widget={{ ...widget, params: { score: 75 } }} widgetId="widget-2" />);
+      expect(screen.getByTitle('Test Chart')).toBe(frame);
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({
+        type: 'grasp:init', params: { score: 75 }, mode: 'predict',
+      }), '*');
+    });
+
     it('renders widget container with loading state initially', async () => {
       render(
         <WidgetRenderer widget={mockCodeWidget} widgetId="widget-2" partId="part-1" />,

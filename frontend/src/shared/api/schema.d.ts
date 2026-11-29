@@ -377,6 +377,12 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
+            /** Rendering mode of the code widget */
+            mode?: "watch" | "steps" | "predict";
+            /** Parameters for this widget usage */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * Status
              * @constant
