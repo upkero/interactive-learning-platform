@@ -1,7 +1,9 @@
 """Tests for quiz view functions: public_view and answer_view."""
 
 import pytest
+from pydantic import TypeAdapter
 
+from src.app.schemas.parts import QuizOut
 from src.app.services.documents.quiz_check_service import check_answer
 from src.app.services.solver.quizzes.schemas import (
     Given,
@@ -15,6 +17,9 @@ from src.app.services.solver.quizzes.schemas import (
 from src.app.services.solver.quizzes.views import answer_view, public_view
 
 pytestmark = pytest.mark.unit
+
+_API_QUIZ = TypeAdapter(QuizOut)
+QuizType = SingleChoiceQuiz | MultipleChoiceQuiz | OrderingQuiz | NumericQuiz
 
 
 def make_option(id: str, text: str, why_wrong: str | None = None) -> Option:
@@ -361,3 +366,54 @@ class TestCheckAnswerCompatibility:
 
         result2 = check_answer(public, answer, 10.2)
         assert result2.is_correct is False
+
+
+class TestApiSchemaCompatibility:
+    """The public view must satisfy the API schema of GET /parts (story 1.4).
+
+    The page assembler (story 2.7) adds ``key`` and ``ref`` to the public
+    view; everything else must already match the client-facing schema.
+    """
+
+    @pytest.mark.parametrize(
+        "quiz",
+        [
+            make_single_choice_quiz(),
+            make_multiple_choice_quiz(),
+            make_ordering_quiz(),
+            make_numeric_quiz(),
+        ],
+        ids=["single_choice", "multiple_choice", "ordering", "numeric"],
+    )
+    def test_public_view_validates_as_api_quiz(self, quiz: QuizType) -> None:
+        payload = {**public_view(quiz), "key": "a1b2c3d4e5f6", "ref": "q1"}
+
+        validated = _API_QUIZ.validate_python(payload)
+
+        assert validated.key == "a1b2c3d4e5f6"
+        assert validated.ref == "q1"
+        assert validated.type == quiz.type
+
+    @pytest.mark.parametrize(
+        "quiz",
+        [
+            make_single_choice_quiz(),
+            make_multiple_choice_quiz(),
+            make_ordering_quiz(),
+            make_numeric_quiz(),
+        ],
+        ids=["single_choice", "multiple_choice", "ordering", "numeric"],
+    )
+    def test_public_view_carries_no_key_fields(self, quiz: QuizType) -> None:
+        payload = {**public_view(quiz), "key": "a1b2c3d4e5f6", "ref": "q1"}
+
+        assert "correct_id" not in payload
+        assert "correct_ids" not in payload
+        assert "correct_order" not in payload
+        assert "answer" not in payload
+        assert "tolerance" not in payload
+        assert "given" not in payload
+        assert "steps" not in payload
+        assert "explanation" not in payload
+        assert "why_wrong" not in payload
+        assert "common_mistakes" not in payload
