@@ -47,7 +47,9 @@ dependencies = [
     "docling>=2.152.0",
     "torch",
     "torchvision",
+    "numpy>=2.0",
     "markdown-it-py>=4,<5",
+    "scikit-learn>=1.5.0",
 ]
 
 [dependency-groups]
