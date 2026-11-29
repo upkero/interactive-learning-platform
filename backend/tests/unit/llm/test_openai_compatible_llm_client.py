@@ -10,6 +10,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx2
 import pytest
@@ -17,13 +18,18 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, SecretStr
 
 from evals.usage_report import read_summaries, write_report
+from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.llm.image_part import ImagePart
 from src.app.contracts.llm.llm_message import LLMMessage
 from src.app.contracts.llm.llm_request import LLMRequest
 from src.app.contracts.llm.system_block import SystemBlock
 from src.app.contracts.llm.text_part import TextPart
 from src.app.contracts.llm.token_usage import TokenUsage
-from src.app.core.settings.llm import LLMSettings
+from src.app.contracts.solver.main_pass import MainPassDirective
+from src.app.contracts.solver.valid_config import ValidConfig
+from src.app.contracts.solver.widget_candidate import WidgetCandidate
+from src.app.contracts.widgets import PrimitiveRecord, WidgetKind
+from src.app.core.settings.llm import CheapLLMSettings, CodeDescriptionLLMSettings, LLMSettings
 from src.app.exceptions.llm import (
     LLMGenerationError,
     LLMOutputTruncatedError,
@@ -31,10 +37,13 @@ from src.app.exceptions.llm import (
     LLMSchemaError,
     LLMTimeoutError,
 )
+from src.app.llm import factory as llm_factory
 from src.app.llm.instrumented_llm_client import InstrumentedLLMClient
 from src.app.llm.openai_compatible_llm_client import OpenAICompatibleLLMClient
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
+from src.app.services.solver.resolver.llm_outputs import RerankVerdict, WidgetDescriptionDraft
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
+from tests.support.time import now
 
 pytestmark = pytest.mark.unit
 
@@ -341,3 +350,109 @@ async def test_close_closes_the_sdk_http_client() -> None:
     await client.close()
 
     assert http_client.is_closed
+
+
+@pytest.mark.parametrize("vision_model", [None, "configured-vision-model"])
+async def test_container_routes_only_code_description_to_configured_vision_model(
+    monkeypatch: pytest.MonkeyPatch, vision_model: str | None
+) -> None:
+    if vision_model is None:
+        monkeypatch.delenv("LLM_CODE_DESCRIBE_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("LLM_CODE_DESCRIBE_MODEL", vision_model)
+    for name in ("PROVIDER", "API_KEY", "BASE_URL", "TIMEOUT_SECONDS", "MAX_RETRIES"):
+        monkeypatch.delenv(f"LLM_CODE_DESCRIBE_{name}", raising=False)
+    monkeypatch.setattr(
+        "src.app.bootstrap.container.get_code_description_llm_settings",
+        lambda: CodeDescriptionLLMSettings(_env_file=None),
+    )
+    monkeypatch.setattr(
+        "src.app.bootstrap.container.get_cheap_llm_settings",
+        lambda: CheapLLMSettings(_env_file=None, model="cheap-model"),
+    )
+    monkeypatch.setattr(
+        "src.app.bootstrap.container.get_llm_settings",
+        lambda: LLMSettings(
+            _env_file=None,
+            provider="openai_compatible",
+            api_key=SecretStr("test-key"),
+            base_url="https://llm.test/v1",
+            model="main-model",
+        ),
+    )
+
+    requests: list[dict[str, Any]] = []
+    clients: list[httpx2.AsyncClient] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        payload = json.loads(request.content)
+        requests.append(payload)
+        reply: BaseModel
+        if payload["response_format"]["json_schema"]["name"] == "RerankVerdict":
+            reply = RerankVerdict(choice="c1", fits_as_is=True, reason="Fits")
+        else:
+            reply = WidgetDescriptionDraft(
+                description="The learner can explore the behavior of the example.",
+                paraphrases=["One", "Two", "Три"],
+            )
+        return httpx2.Response(
+            200,
+            json={
+                "id": "test-completion",
+                "object": "chat.completion",
+                "created": 1,
+                "model": payload["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": reply.model_dump_json()},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    def build_sdk(**kwargs: Any) -> AsyncOpenAI:
+        http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+        clients.append(http_client)
+        return AsyncOpenAI(http_client=http_client, **kwargs)
+
+    monkeypatch.setattr(llm_factory, "AsyncOpenAI", build_sdk)
+    container = ApplicationContainer()
+    try:
+        directive = MainPassDirective(ref="w1", kind="widget", intent="Show a plot", source_span="Two numbers")
+        widget_id = uuid4()
+        candidate = WidgetCandidate(
+            widget_id=widget_id,
+            kind=WidgetKind.CONFIG,
+            primitive_id="plot",
+            mode="watch",
+            params={"values": [1, 2]},
+            matched_text="plot",
+            description="A line plot",
+            distance=0.1,
+        )
+        config = ValidConfig(primitive_id="plot", mode="watch", params={"values": [1, 2]}, primitive_version=1)
+        record = PrimitiveRecord(
+            id="plot",
+            version="1",
+            description="A line plot",
+            modes=["watch"],
+            params_schema={},
+            updated_at=now(),
+        )
+        await container.reranker.choose(directive, [candidate])
+        await container.describer.describe_config(widget_id, config, record)
+        await container.describer.describe_code(uuid4(), "export default Widget", "cG5n")
+        assert all(not client.is_closed for client in clients)
+    finally:
+        await container.close()
+
+    assert [payload["model"] for payload in requests] == ["cheap-model", "cheap-model", vision_model or "cheap-model"]
+    assert isinstance(requests[1]["messages"][-1]["content"], str)
+    assert requests[2]["messages"][-1]["content"][1] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,cG5n"},
+    }
+    assert len(clients) == (2 if vision_model else 1)
+    assert all(client.is_closed for client in clients)

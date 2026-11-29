@@ -11,7 +11,13 @@ from src.app.core.settings.auth import AuthSettings, get_auth_settings
 from src.app.core.settings.celery import get_celery_settings
 from src.app.core.settings.embeddings import EmbeddingsSettings, get_embeddings_settings
 from src.app.core.settings.ingest import IngestSettings, get_ingest_settings
-from src.app.core.settings.llm import CheapLLMSettings, LLMSettings, get_cheap_llm_settings, get_llm_settings
+from src.app.core.settings.llm import (
+    CheapLLMSettings,
+    LLMSettings,
+    get_cheap_llm_settings,
+    get_code_description_llm_settings,
+    get_llm_settings,
+)
 from src.app.core.settings.processing import ProcessingSettings, get_processing_settings
 from src.app.core.settings.progress import get_progress_settings
 from src.app.core.settings.quota import QuotaSettings, get_quota_settings
@@ -455,7 +461,7 @@ class ApplicationContainer:
     @cached_property
     def describer(self) -> Describer:
         """Generates descriptions for new widgets (story 2.4.6)."""
-        return Describer(cheap_llm=self.cheap_llm)
+        return Describer(cheap_llm=self.cheap_llm, code_llm=self.code_description_llm)
 
     @cached_property
     def widget_resolver(self) -> InstrumentedResolver:
@@ -496,6 +502,18 @@ class ApplicationContainer:
         return InstrumentedLLMClient(
             client=create_llm_client(self.cheap_llm_overrides.resolve(self.llm_settings)),
             logger=getLogger("grasp.llm.cheap"),
+            metrics=self.metrics_collector,
+        )
+
+    @cached_property
+    def code_description_llm(self) -> LLMClient | None:
+        """Configure the optional vision model through the normal LLM client factory."""
+        settings = get_code_description_llm_settings().resolve(self.cheap_llm_overrides.resolve(self.llm_settings))
+        if settings is None:
+            return None
+        return InstrumentedLLMClient(
+            client=create_llm_client(settings),
+            logger=getLogger("grasp.llm.code_description"),
             metrics=self.metrics_collector,
         )
 

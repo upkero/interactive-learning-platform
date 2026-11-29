@@ -26,8 +26,9 @@ logger = logging.getLogger(__name__)
 class Describer:
     """Generates descriptions and paraphrases for new widgets."""
 
-    def __init__(self, cheap_llm: LLMClient) -> None:
+    def __init__(self, cheap_llm: LLMClient, *, code_llm: LLMClient | None = None) -> None:
         self._llm = cheap_llm
+        self._code_llm = code_llm if code_llm is not None else cheap_llm
 
     async def describe_config(
         self,
@@ -74,7 +75,7 @@ class Describer:
 
         try:
             draft = await call_structured(
-                self._llm,
+                self._code_llm,
                 LLMRequest(
                     purpose="describe",
                     messages=(LLMMessage(role="user", content=content),),

@@ -1155,11 +1155,22 @@ async def repair_catalog() -> PrimitiveCatalogLoader:
     )
 
 
-@pytest.mark.parametrize(("params_json", "decision"), [('{"values": [8, 3]}', "reused"), ('{"values": 8}', "fallback")])
+@pytest.mark.parametrize(
+    ("params_json", "decision", "expected"),
+    [
+        ('{"values": [8, 3]}', "reused", {"values": [8, 3]}),
+        ('{"values": [1.7e308, -12.5]}', "reused", {"values": [1.7e308, -12.5]}),
+        ('{"values": 8}', "fallback", {"fallback": "text"}),
+        ('{"values": [{"value": NaN}]}', "fallback", {"fallback": "text"}),
+        ('{"values": [Infinity]}', "fallback", {"fallback": "text"}),
+        ('{"values": [1e400]}', "fallback", {"fallback": "text"}),
+    ],
+)
 async def test_code_adaptation_uses_new_data_and_checks_shape(
     repair_catalog: PrimitiveCatalogLoader,
     params_json: str,
     decision: str,
+    expected: dict[str, object],
 ) -> None:
     candidate = make_candidate(kind=WidgetKind.CODE, primitive_id=None, mode="watch", params={"values": [1, 2]})
     main = FakeLLMClient(
@@ -1183,9 +1194,9 @@ async def test_code_adaptation_uses_new_data_and_checks_shape(
     outcome = await resolver.resolve(make_request())
 
     assert outcome.decision == decision
+    assert library.save_usage_calls[0]["params"] == expected
     if decision == "reused":
         assert outcome.widget_id == candidate.widget_id
-        assert library.save_usage_calls[0]["params"] == {"values": [8, 3]}
         assert len(main.requests) == 1
     else:
         assert outcome.widget_id is None
@@ -1239,6 +1250,9 @@ async def test_config_adaptation_rejects_changed_primitive_or_mode(
         ("unknown", '{"values": [8, 3]}', "Mode 'unknown' is not allowed"),
         ("watch", '{"values":', "Invalid params_json"),
         ("watch", "[]", "params_json must decode to a JSON object"),
+        ("watch", '{"values": [{"value": NaN}]}', "only finite numbers"),
+        ("watch", '{"values": [-Infinity]}', "only finite numbers"),
+        ("watch", '{"values": [-1e400]}', "only finite numbers"),
     ],
 )
 async def test_invalid_build_draft_is_repaired_once(
