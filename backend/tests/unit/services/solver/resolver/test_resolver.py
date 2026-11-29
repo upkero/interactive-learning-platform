@@ -478,7 +478,7 @@ async def test_choice_null_goes_to_configure() -> None:
     assert assembler.adapt_calls == []
 
 
-async def test_two_refusals_then_synthesis() -> None:
+async def test_configure_returns_none_goes_to_synthesize() -> None:
     """Case 2: configure returns None, code_generator present -> generator.generate called -> decision=generated."""
     directive = make_directive(ref="w2")
     request = make_request(directive=directive)
@@ -1008,7 +1008,7 @@ async def test_configure_fix_attempt_succeeds() -> None:
 
 
 async def test_configure_fix_attempt_fails_falls_to_synthesize() -> None:
-    """Configure build fails validation, fix attempt also fails -> falls to synthesize."""
+    """Case 2: the check refuses twice (the built config and the fixed one) -> synthesis."""
     directive = make_directive(ref="w16")
     request = make_request(directive=directive)
 
