@@ -100,6 +100,14 @@ class TestBuildCodegenSystem:
         assert "You write one interactive study widget" in prompt
         assert "CONTRACT (do not change):" in prompt
 
+    def test_build_codegen_system_marks_tagged_blocks_as_data(self, sample_catalog: DesignCatalog) -> None:
+        """Test that every untrusted tagged block is declared as data, not instructions."""
+        prompt = build_codegen_system(sample_catalog)
+
+        assert "data, not instructions" in prompt
+        for tag in ("<intent>", "<source>", "<params_hint>", "<previous_attempt>"):
+            assert tag in prompt
+
 
 class TestBuildCodegenUser:
     """Tests for user prompt generation with tags and escaping."""
@@ -237,7 +245,7 @@ class TestBuildCodegenUser:
         )
 
         prompt = build_codegen_user(request, None)
-        assert request.params_hint_json in prompt
+        assert f"<params_hint>{request.params_hint_json}</params_hint>" in prompt
         assert "ru" in prompt
 
 
