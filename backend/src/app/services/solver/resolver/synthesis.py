@@ -20,11 +20,10 @@ screenshot of the sandbox along with the saved widget.
 
 import json
 import logging
-from typing import Literal
+from typing import Literal, Protocol
 
 from src.app.contracts.codegen.request import CodegenRequest
 from src.app.contracts.solver.resolve import ResolveRequest
-from src.app.services.solver.codegen.code_generator import CodeGenerator as CodegenService
 from src.app.services.solver.codegen.schemas import CodegenResult
 from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.resolver.resolver import GeneratedWidget
@@ -32,6 +31,17 @@ from src.app.services.solver.resolver.resolver import GeneratedWidget
 logger = logging.getLogger(__name__)
 
 CodegenMode = Literal["watch", "steps", "predict"]
+
+
+class CodegenGenerator(Protocol):
+    """Contract of the generator of story 2.5 that the adapter calls.
+
+    The concrete implementation is ``CodeGenerator`` of story 2.5; the
+    protocol keeps the adapter independent of it.
+    """
+
+    async def generate(self, request: CodegenRequest) -> CodegenResult | None: ...
+
 
 # The resolver knows five primitive modes, the sandbox of story 2.5 renders
 # three of them. "break" is a process broken into parts, so it is rendered as
@@ -88,7 +98,7 @@ class CodegenSynthesizer:
     def __init__(
         self,
         *,
-        generator: CodegenService,
+        generator: CodegenGenerator,
         library: WidgetLibrary,
     ) -> None:
         """Store the generator of story 2.5 and the library of story 2.4."""
@@ -153,6 +163,7 @@ def first_screenshot(result: CodegenResult) -> str | None:
 __all__ = [
     "DEFAULT_CODEGEN_MODE",
     "MODE_BY_PRIMITIVE_MODE",
+    "CodegenGenerator",
     "CodegenMode",
     "CodegenSynthesizer",
     "build_codegen_request",

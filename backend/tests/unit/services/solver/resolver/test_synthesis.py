@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from src.app.contracts.codegen.request import CodegenRequest
 from src.app.contracts.sandbox.run import SandboxRunResult
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.resolve import ResolveOutcome, ResolveRequest
@@ -22,19 +23,22 @@ from src.app.contracts.solver.widget_candidate import WidgetCandidate
 from src.app.contracts.widgets import WidgetDescriptionRecord
 from src.app.contracts.widgets.statuses import UsageStatus
 from src.app.contracts.widgets.widget_usage_record import WidgetUsageRecord
+from src.app.exceptions.sandbox import SandboxUnavailableError
 from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
 from src.app.services.solver.codegen.code_generator import CodeGenerator
 from src.app.services.solver.codegen.judge import Judge
 from src.app.services.solver.codegen.prompts import build_judge_system
-from src.app.services.solver.codegen.schemas import JudgeVerdict
+from src.app.services.solver.codegen.schemas import CodegenResult, JudgeVerdict
 from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.resolver.config_assembler import ConfigAssembler
 from src.app.services.solver.resolver.config_validator import ConfigValidator
+from src.app.services.solver.resolver.degrading_resolver import DegradingResolver
 from src.app.services.solver.resolver.describer import Describer
 from src.app.services.solver.resolver.llm_outputs import RerankVerdict, WidgetDescriptionDraft
 from src.app.services.solver.resolver.reranker import Reranker
 from src.app.services.solver.resolver.resolver import Resolver
 from src.app.services.solver.resolver.synthesis import (
+    CodegenGenerator,
     CodegenSynthesizer,
     build_codegen_request,
     params_hint_json,
@@ -202,6 +206,18 @@ class NoopValidator(ConfigValidator):
         raise AssertionError("the validator must not be reached in the synthesis branch")
 
 
+class BrokenGenerator:
+    """Generator whose sandbox is down.
+
+    The generator of story 2.5 does not catch the infrastructure errors of
+    the sandbox: they reach the resolver, which degrades to the fallback.
+    """
+
+    async def generate(self, request: CodegenRequest) -> CodegenResult | None:
+        """Fail the way a sandbox that is unreachable fails."""
+        raise SandboxUnavailableError("the sandbox is down")
+
+
 class RecordingDescriber(Describer):
     """Describer that records the code widgets it describes."""
 
@@ -327,12 +343,15 @@ def rejected_generator(sandbox: FakeSandbox) -> CodeGenerator:
 
 def build_resolver(
     library: RecordingLibrary,
-    generator: CodeGenerator | None,
+    generator: CodegenGenerator | None,
     describer: RecordingDescriber | None = None,
     embeddings: FakeEmbeddings | None = None,
+    *,
+    degrading: bool = False,
 ) -> Resolver:
     """Build a resolver whose only working branch is the synthesis."""
-    return Resolver(
+    resolver_cls = DegradingResolver if degrading else Resolver
+    return resolver_cls(
         search=EmptySearch(),
         reranker=NoopReranker(),
         assembler=NoopAssembler(),
@@ -539,3 +558,33 @@ async def test_without_a_generator_the_resolver_keeps_the_fallback() -> None:
     assert outcome.decision == "fallback"
     assert outcome.params == {"fallback": "text"}
     assert library.saved_usages[0].status == "fallback"
+
+
+async def test_a_widget_without_compiled_javascript_is_not_saved() -> None:
+    """A code widget needs the compiled module: without it the resolver falls back."""
+    llm = FakeLLMClient(structured=[create_valid_widget(), JudgeVerdict(accept=True, issues=[])])
+    sandbox = FakeSandbox()
+    sandbox.queue_result(SandboxRunResult(ok=True, compiled_js=None, console_errors=()))
+    library = RecordingLibrary()
+
+    synthesizer = CodegenSynthesizer(generator=build_generator(llm, sandbox), library=library)
+
+    generated = await synthesizer.generate(make_request())
+
+    assert generated is None
+    assert library.saved_code == []
+
+
+async def test_a_broken_generator_degrades_into_the_fallback() -> None:
+    """The sandbox is down: the resolver degrades and falls back."""
+    library = RecordingLibrary()
+
+    resolver = build_resolver(library, generator=BrokenGenerator(), degrading=True)
+
+    outcome = await resolver.resolve(make_request())
+
+    assert outcome.decision == "fallback"
+    assert outcome.params == {"fallback": "text"}
+    assert [item.stage for item in outcome.degradations] == ["synthesize"]
+    assert outcome.degradations[0].reason == "SandboxUnavailableError"
+    assert outcome.degradations[0].fallback == "fallback"
