@@ -1,6 +1,7 @@
 """Integration tests for WidgetLibraryRepository against real Postgres."""
 
 import json
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,7 +23,7 @@ async def _create_widget(
     kind: WidgetKind = WidgetKind.CODE,
     primitive_id: str | None = None,
     mode: str | None = None,
-    params: dict | None = None,
+    params: dict[str, Any] | None = None,
     source_tsx: str | None = None,
     compiled_js: str | None = None,
     status: str = "active",
@@ -289,9 +290,9 @@ async def test_mark_merged_sets_status_and_canonical_id(session_factory: Session
         # Verify via fresh query (raw SQL update doesn't update identity map)
         from sqlalchemy import select
 
-        w1_check = (await session.scalars(select(Widget).where(Widget.id == w1.id))).first()
-        w2_check = (await session.scalars(select(Widget).where(Widget.id == w2.id))).first()
-        canonical_check = (await session.scalars(select(Widget).where(Widget.id == canonical.id))).first()
+        w1_check = (await session.scalars(select(Widget).where(Widget.id == w1.id))).one()
+        w2_check = (await session.scalars(select(Widget).where(Widget.id == w2.id))).one()
+        canonical_check = (await session.scalars(select(Widget).where(Widget.id == canonical.id))).one()
 
     assert w1_check.status == "merged"
     assert w1_check.canonical_id == canonical.id
@@ -317,7 +318,7 @@ async def test_mark_merged_idempotent_already_merged_not_updated(session_factory
         # Verify via fresh query (raw SQL update doesn't update identity map)
         from sqlalchemy import select
 
-        w1_check = (await session.scalars(select(Widget).where(Widget.id == w1.id))).first()
+        w1_check = (await session.scalars(select(Widget).where(Widget.id == w1.id))).one()
 
     assert w1_check.status == "merged"
     assert w1_check.canonical_id == canonical.id
@@ -339,8 +340,10 @@ async def test_mark_merged_only_affects_active_widgets(session_factory: SessionF
         repo = WidgetLibraryRepository(session)
         await repo.mark_merged([w_excluded.id, w_merged.id], canonical_id=canonical.id)
 
-        w_excluded_check = await session.get(Widget, w_excluded.id)
-        w_merged_check = await session.get(Widget, w_merged.id)
+        from sqlalchemy import select
+
+        w_excluded_check = (await session.scalars(select(Widget).where(Widget.id == w_excluded.id))).one()
+        w_merged_check = (await session.scalars(select(Widget).where(Widget.id == w_merged.id))).one()
 
     # Excluded and merged widgets should not be changed
     assert w_excluded_check.status == "excluded"
