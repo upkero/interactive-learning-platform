@@ -10,6 +10,7 @@ reaches the validator and can be repaired once.
 
 import json
 import logging
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -233,12 +234,20 @@ class ConfigAssembler:
 
 def _parse_params(params_json: str) -> dict[str, Any]:
     try:
-        params = json.loads(params_json)
+        params = json.loads(params_json, parse_float=_parse_finite_float, parse_constant=_parse_finite_float)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid params_json: {exc.msg} at line {exc.lineno}, column {exc.colno}.") from exc
     if not isinstance(params, dict):
         raise ValueError("params_json must decode to a JSON object.")
     return params
+
+
+def _parse_finite_float(token: str) -> float:
+    """Reject non-JSON constants and exponents that overflow a float."""
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError("params_json must contain only finite numbers.")
+    return number
 
 
 __all__ = ["ConfigAssembler", "InvalidConfigDraft"]
