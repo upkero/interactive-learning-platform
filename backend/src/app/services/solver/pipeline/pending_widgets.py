@@ -11,7 +11,6 @@ import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, cast
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -20,8 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.outcomes import WidgetFallback, WidgetOutcome
 from src.app.contracts.pipeline.part_context import PartContext
+from src.app.contracts.pipeline.pending_widget_params import PendingWidgetParams
 from src.app.contracts.pipeline.requests import WidgetResolveRequest
-from src.app.contracts.solver.main_pass import DirectiveKind, MainPassDirective
+from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.widgets import WidgetUsageRecord
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol
@@ -34,8 +34,6 @@ from src.app.services.solver.pipeline.widget_usages import write_usage
 
 logger = logging.getLogger(__name__)
 
-ATTEMPTS_KEY = "attempts"
-
 
 @dataclass(frozen=True, slots=True)
 class FinishResult:
@@ -44,6 +42,13 @@ class FinishResult:
     ready: int = 0
     failed: int = 0
     pending: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingResolution:
+    usage: WidgetUsageRecord
+    params: PendingWidgetParams | None
+    outcome: WidgetOutcome
 
 
 class PendingWidgetFinisher:
@@ -79,28 +84,34 @@ class PendingWidgetFinisher:
         deadline = asyncio.get_running_loop().time() + self._settings.widget_deadline_seconds
 
         async with self._session_factory() as session, session.begin():
+            parts = self._parts_factory(session)
+            part = await parts.lock(part_id)
+            if part is None or part.status is not PartStatus.PUBLISHED:
+                return FinishResult()
             usages = await self._usages_factory(session).list_pending(part_id)
-            if not usages or not await self._parts_factory(session).mark_pending_widget_activity(part_id):
+            if not usages or not await parts.mark_pending_widget_activity(part_id):
                 return FinishResult()
 
         context = await self._context_loader.load(part_id)
-        outcomes: dict[str, WidgetOutcome] = {}
+        resolutions = []
         for usage in usages:
-            outcomes[usage.directive_ref] = await self._resolve(usage, part_id, deadline, context)
+            params = _retry_params(usage)
+            outcome = await self._resolve(usage, params, part_id, deadline, context)
+            resolutions.append(_PendingResolution(usage, params, outcome))
 
-        return await self._apply(part_id, usages, outcomes, context)
+        return await self._apply(part_id, resolutions, context)
 
     async def _resolve(
         self,
         usage: WidgetUsageRecord,
+        params: PendingWidgetParams | None,
         part_id: UUID,
         deadline: float,
         context: PartContext,
     ) -> WidgetOutcome:
         """Run the resolver once with the fresh deadline of this run."""
         locale = context.locale
-        directive = _directive(usage)
-        if directive is None:
+        if params is None:
             logger.warning("widget.directive_unreadable", extra={"ref": usage.directive_ref})
             return WidgetOutcome.fallback_widget(
                 directive=_empty_directive(usage.directive_ref),
@@ -110,6 +121,7 @@ class PendingWidgetFinisher:
                     text=render_stage_message(locale, "widget_error", {}),
                 ),
             )
+        directive = params.directive
         try:
             async with asyncio.timeout_at(deadline):
                 return await self._widget_resolver.resolve(
@@ -145,13 +157,12 @@ class PendingWidgetFinisher:
     async def _apply(
         self,
         part_id: UUID,
-        usages: list[WidgetUsageRecord],
-        outcomes: Mapping[str, WidgetOutcome],
+        resolutions: list[_PendingResolution],
         context: PartContext,
     ) -> FinishResult:
         """Write the new slots and the new usage rows under the part lock."""
         ready = failed = pending = 0
-        applied: list[WidgetUsageRecord] = []
+        applied: list[tuple[str, WidgetOutcome]] = []
         async with self._session_factory() as session, session.begin():
             parts = self._parts_factory(session)
             part = await parts.lock(part_id)
@@ -163,51 +174,45 @@ class PendingWidgetFinisher:
             slots = dict(_mapping(content.get("widgets")))
             usages_repo = self._usages_factory(session)
 
-            # Another finish run may have resolved the slot while this one was
-            # waiting for the lock, so the pending rows are re-read under it.
-            still_pending = {usage.directive_ref for usage in await usages_repo.list_pending(part_id)}
+            # Resolve outside the transaction, then check that each slot still
+            # has the retry state it had when the resolver was called.
+            still_pending = {usage.directive_ref: usage for usage in await usages_repo.list_pending(part_id)}
 
-            for usage in usages:
-                if usage.directive_ref not in still_pending:
-                    logger.info("widget.skip_finish", extra={"ref": usage.directive_ref})
+            for resolution in resolutions:
+                ref = resolution.usage.directive_ref
+                current = still_pending.get(ref)
+                if current is None or current != resolution.usage:
+                    logger.info("widget.skip_finish", extra={"ref": ref})
                     continue
-                outcome = outcomes[usage.directive_ref]
+                params = _retry_params(current)
+                if params != resolution.params:
+                    logger.info("widget.skip_finish", extra={"ref": ref})
+                    continue
+
+                outcome = resolution.outcome
+                attempts = params.attempts + 1 if params is not None else 0
                 if outcome.status == "ready":
-                    slots[usage.directive_ref] = outcome.to_content()
-                    await write_usage(usages_repo, part_id, usage.directive_ref, outcome, usage.position)
-                    applied.append(usage)
                     ready += 1
-                    continue
-                attempts = _attempts(usage) + 1
-                if outcome.status == "pending" and attempts < self._settings.pending_retry_limit:
-                    # Another attempt is allowed: the slot keeps its fallback.
-                    slots[usage.directive_ref] = outcome.to_content()
-                    await write_usage(
-                        usages_repo,
-                        part_id,
-                        usage.directive_ref,
-                        outcome,
-                        usage.position,
-                        attempts=attempts,
-                    )
+                    applied.append((ref, outcome))
+                elif outcome.status == "pending" and attempts < self._settings.pending_retry_limit:
                     pending += 1
-                    continue
-                fallback = _fallback_outcome(outcome)
-                slots[usage.directive_ref] = fallback.to_content()
-                await write_usage(usages_repo, part_id, usage.directive_ref, fallback, usage.position)
-                failed += 1
+                else:
+                    outcome = _fallback_outcome(outcome)
+                    failed += 1
+                slots[ref] = outcome.to_content()
+                await write_usage(usages_repo, part_id, ref, outcome, current.position, attempts=attempts)
 
-            content["widgets"] = slots
-            await parts.update_content(part_id, content)
+            if ready or pending or failed:
+                content["widgets"] = slots
+                await parts.update_content(part_id, content)
 
-        for usage in applied:
-            outcome = outcomes[usage.directive_ref]
+        for ref, outcome in applied:
             await self._pipeline_notifier.widget_ready(
                 document_id=context.document_id,
                 part_id=part_id,
                 locale=context.locale,
                 part_name=str(context.part_number),
-                widget_ref=usage.directive_ref,
+                widget_ref=ref,
                 title=outcome.title,
                 status="ready",
             )
@@ -221,10 +226,11 @@ def _mapping(value: JsonValue | None) -> Mapping[str, JsonValue]:
     return {}
 
 
-def _attempts(usage: WidgetUsageRecord) -> int:
-    params = usage.params or {}
-    value = params.get(ATTEMPTS_KEY, 0)
-    return value if isinstance(value, int) else 0
+def _retry_params(usage: WidgetUsageRecord) -> PendingWidgetParams | None:
+    try:
+        return PendingWidgetParams.from_payload(usage.params, directive_ref=usage.directive_ref)
+    except ValueError:
+        return None
 
 
 def _fallback_outcome(outcome: WidgetOutcome) -> WidgetOutcome:
@@ -242,26 +248,4 @@ def _empty_directive(ref: str) -> MainPassDirective:
     return MainPassDirective(ref=ref, kind="widget", intent="", source_span="")
 
 
-def _directive(usage: WidgetUsageRecord) -> MainPassDirective | None:
-    """Rebuild the directive that the publisher stored in the usage params."""
-    params = usage.params or {}
-    payload = params.get("directive")
-    if not isinstance(payload, dict):
-        return None
-    raw: Mapping[str, Any] = payload
-    try:
-        return MainPassDirective(
-            ref=str(raw["ref"]),
-            kind=cast(DirectiveKind, raw["kind"]),
-            intent=str(raw["intent"]),
-            source_span=str(raw["source_span"]),
-            primitive_hint=raw.get("primitive_hint"),
-            mode_hint=raw.get("mode_hint"),
-            params_hint=raw.get("params_hint"),
-            image_id=raw.get("image_id"),
-        )
-    except (KeyError, TypeError):
-        return None
-
-
-__all__ = ["ATTEMPTS_KEY", "FinishResult", "PendingWidgetFinisher"]
+__all__ = ["FinishResult", "PendingWidgetFinisher"]

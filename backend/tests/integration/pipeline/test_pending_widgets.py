@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
+from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -96,13 +97,7 @@ async def _publish_with_pending(
     part_id: UUID,
 ) -> None:
     """Move the part to published with one pending widget slot."""
-    context_loader = PartContextLoader(
-        session_factory=session_factory,
-        parts_factory=DocumentPartRepository,
-        documents_factory=DocumentRepository,
-        images_factory=ImageRepository,
-        users_factory=UserRepository,
-    )
+    context_loader = _context_loader(session_factory)
     publisher = PartPublisher(
         session_factory=session_factory,
         parts_factory=DocumentPartRepository,
@@ -145,19 +140,11 @@ def _finisher(
     deadline_seconds: int = 255,
     context_loader: PartContextLoaderPort | None = None,
 ) -> PendingWidgetFinisher:
-    if context_loader is None:
-        context_loader = PartContextLoader(
-            session_factory=session_factory,
-            parts_factory=DocumentPartRepository,
-            documents_factory=DocumentRepository,
-            images_factory=ImageRepository,
-            users_factory=UserRepository,
-        )
     return PendingWidgetFinisher(
         session_factory=session_factory,
         parts_factory=DocumentPartRepository,
         usages_factory=WidgetUsageRepository,
-        context_loader=context_loader,
+        context_loader=context_loader if context_loader is not None else _context_loader(session_factory),
         widget_resolver=resolver,
         notifier=notifier,
         settings=PipelineSettings(
@@ -166,6 +153,28 @@ def _finisher(
             pending_retry_limit=2,
         ),
     )
+
+
+def _context_loader(session_factory: async_sessionmaker[AsyncSession]) -> PartContextLoader:
+    return PartContextLoader(
+        session_factory=session_factory,
+        parts_factory=DocumentPartRepository,
+        documents_factory=DocumentRepository,
+        images_factory=ImageRepository,
+        users_factory=UserRepository,
+    )
+
+
+def _run_tasks_on_test_loop(monkeypatch: pytest.MonkeyPatch, container: ApplicationContainer) -> None:
+    loop = asyncio.get_running_loop()
+
+    def runner[T](fn: Callable[[ApplicationContainer], Awaitable[T]], **log_context: str) -> T:
+        async def run() -> T:
+            return await fn(container)
+
+        return asyncio.run_coroutine_threadsafe(run(), loop).result()
+
+    monkeypatch.setattr(parts, "run_async", runner)
 
 
 async def test_pending_widget_is_finished_without_new_quota_entries(
@@ -209,6 +218,7 @@ async def test_pending_widget_is_finished_without_new_quota_entries(
 async def test_second_finish_run_changes_nothing(
     session_factory: async_sessionmaker[AsyncSession],
     container: ApplicationContainer,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ledger = container.quota_ledger
     user_id, document_id, part_id = await _chain(session_factory)
@@ -218,14 +228,27 @@ async def test_second_finish_run_changes_nothing(
     await _publish_with_pending(session_factory, ledger, part_id)
 
     resolver = FakeWidgetResolver({"w2": ready_widget(widget_directive("w2"), widget_id=widget_id)})
-    finisher = _finisher(session_factory, resolver, FakeProgressNotifier())
-
-    await finisher.finish(part_id)
-    result = await finisher.finish(part_id)
-
-    assert result.ready == 0
-    assert len(resolver.requests) == 1
+    notifier = FakeProgressNotifier()
+    finisher = _finisher(session_factory, resolver, notifier)
+    assert (await finisher.finish(part_id)).ready == 1
     async with session_factory() as session:
+        part = await session.get(DocumentPart, part_id)
+        assert part is not None
+        before = (part.content, part.pending_widgets_checked_at)
+
+    dispatcher = FakeTaskDispatcher()
+    monkeypatch.setitem(container.__dict__, "pending_widget_finisher", finisher)
+    monkeypatch.setitem(container.__dict__, "task_dispatcher", dispatcher)
+    _run_tasks_on_test_loop(monkeypatch, container)
+    await asyncio.to_thread(parts.finish_pending_widgets.run, str(part_id))
+
+    assert len(resolver.requests) == 1
+    assert len(notifier.events) == 1
+    assert dispatcher.calls == []
+    async with session_factory() as session:
+        part = await session.get(DocumentPart, part_id)
+        assert part is not None
+        assert (part.content, part.pending_widgets_checked_at) == before
         count = await session.scalar(
             select(func.count()).select_from(GenerationLedger).where(GenerationLedger.part_id == part_id)
         )
@@ -280,6 +303,58 @@ async def test_pending_slot_survives_a_failing_retry(
         assert rows[0].params["attempts"] == 1
 
 
+class _ConcurrentContextLoader:
+    def __init__(self, loader: PartContextLoader) -> None:
+        self._loader = loader
+        self._barrier = asyncio.Barrier(2)
+
+    async def load(self, part_id: UUID) -> PartContext:
+        context = await self._loader.load(part_id)
+        # Both workers must have taken the same snapshot before they can resolve.
+        async with asyncio.timeout(5):
+            await self._barrier.wait()
+        return context
+
+
+async def test_concurrent_timeouts_increment_and_requeue_once(
+    session_factory: async_sessionmaker[AsyncSession],
+    container: ApplicationContainer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = container.quota_ledger
+    user_id, document_id, part_id = await _chain(session_factory)
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=1)
+    await _publish_with_pending(session_factory, ledger, part_id)
+
+    resolver = FakeWidgetResolver(delays={"w2": 5.0})
+    finisher = _finisher(
+        session_factory,
+        resolver,
+        FakeProgressNotifier(),
+        deadline_seconds=1,
+        context_loader=_ConcurrentContextLoader(_context_loader(session_factory)),
+    )
+    dispatcher = FakeTaskDispatcher()
+    monkeypatch.setitem(container.__dict__, "pending_widget_finisher", finisher)
+    monkeypatch.setitem(container.__dict__, "task_dispatcher", dispatcher)
+    _run_tasks_on_test_loop(monkeypatch, container)
+
+    await asyncio.gather(
+        asyncio.to_thread(parts.finish_pending_widgets.run, str(part_id)),
+        asyncio.to_thread(parts.finish_pending_widgets.run, str(part_id)),
+    )
+
+    assert len(resolver.requests) == 2
+    assert dispatcher.calls == [("enqueue_finish_pending", (part_id,))]
+    async with session_factory() as session:
+        (usage,) = await WidgetUsageRepository(session).list_pending(part_id)
+        assert usage.params is not None and usage.params["attempts"] == 1
+        part = await session.get(DocumentPart, part_id)
+        assert part is not None and part.content is not None
+        assert part.content["widgets"]["w2"]["status"] == "pending"
+
+
 class _InterruptedContextLoader:
     async def load(self, part_id: UUID) -> PartContext:
         raise SoftTimeLimitExceeded()
@@ -311,15 +386,7 @@ async def test_watchdog_recovers_a_finish_task_that_leaves_the_widget_pending(
     )
     monkeypatch.setitem(container.__dict__, "pending_widget_finisher", finisher)
     monkeypatch.setitem(container.__dict__, "task_dispatcher", dispatcher)
-    loop = asyncio.get_running_loop()
-
-    def runner[T](fn: Callable[[ApplicationContainer], Awaitable[T]], **log_context: str) -> T:
-        async def run() -> T:
-            return await fn(container)
-
-        return asyncio.run_coroutine_threadsafe(run(), loop).result()
-
-    monkeypatch.setattr(parts, "run_async", runner)
+    _run_tasks_on_test_loop(monkeypatch, container)
     await asyncio.to_thread(parts.finish_pending_widgets.run, str(part_id))
     assert ("part.pending_widgets_soft_limit" if interrupted else "part.enqueue_pending_widgets_failed") in caplog.text
 
@@ -360,7 +427,7 @@ async def test_watchdog_recovers_a_finish_task_that_leaves_the_widget_pending(
     assert dispatcher.calls == [("enqueue_finish_pending", (part_id,))]
 
 
-async def test_usage_stores_the_serialized_directive_for_the_retry(
+async def test_legacy_pending_usage_defaults_to_zero_attempts(
     session_factory: async_sessionmaker[AsyncSession],
     container: ApplicationContainer,
 ) -> None:
@@ -380,12 +447,73 @@ async def test_usage_stores_the_serialized_directive_for_the_retry(
             status=UsageStatus.PENDING,
         )
 
-    resolver = FakeWidgetResolver()
+    directive = widget_directive("w2", intent="Схема", source_span="SYN")
+    resolver = FakeWidgetResolver({"w2": pending_widget(directive)})
     finisher = _finisher(session_factory, resolver, FakeProgressNotifier())
-    await finisher.finish(part_id)
+    result = await finisher.finish(part_id)
 
-    assert resolver.requests[0].directive.ref == "w2"
-    assert resolver.requests[0].directive.intent == "Схема"
+    assert result.pending == 1
+    (request,) = resolver.requests
+    assert request.directive == directive
+    async with session_factory() as session:
+        (usage,) = await WidgetUsageRepository(session).list_pending(part_id)
+        assert usage.params is not None and usage.params["attempts"] == 1
+
+
+@pytest.mark.parametrize(
+    ("directive_updates", "attempts"),
+    [
+        ({"ref": "w1"}, 0),
+        ({"kind": ["widget"]}, 0),
+        ({"intent": 123}, 0),
+        ({"source_span": None}, 0),
+        ({"primitive_hint": {}}, 0),
+        ({"mode_hint": "unknown"}, 0),
+        ({"params_hint": []}, 0),
+        ({}, True),
+        ({}, -1),
+        ({}, 1.0),
+        ({}, "1"),
+        ({}, None),
+    ],
+)
+async def test_invalid_retry_params_degrade_to_text_without_resolving(
+    session_factory: async_sessionmaker[AsyncSession],
+    container: ApplicationContainer,
+    directive_updates: dict[str, JsonValue],
+    attempts: JsonValue,
+) -> None:
+    ledger = container.quota_ledger
+    user_id, document_id, part_id = await _chain(session_factory)
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=1)
+    await _publish_with_pending(session_factory, ledger, part_id)
+
+    directive = {"ref": "w2", "kind": "widget", "intent": "Схема", "source_span": "SYN", **directive_updates}
+    async with session_factory() as session, session.begin():
+        await WidgetUsageRepository(session).upsert(
+            part_id=part_id,
+            directive_ref="w2",
+            widget_id=None,
+            params={"directive": directive, "attempts": attempts},
+            position=1,
+            status=UsageStatus.PENDING,
+        )
+
+    resolver = FakeWidgetResolver()
+    result = await _finisher(session_factory, resolver, FakeProgressNotifier()).finish(part_id)
+
+    assert (result.ready, result.failed, result.pending) == (0, 1, 0)
+    assert resolver.requests == []
+    async with session_factory() as session:
+        usage = await session.scalar(select(WidgetUsage).where(WidgetUsage.part_id == part_id))
+        assert usage is not None and usage.status == UsageStatus.FALLBACK.value
+        part = await session.get(DocumentPart, part_id)
+        assert part is not None and part.content is not None
+        slot = part.content["widgets"]["w2"]
+        assert slot["status"] == "fallback"
+        assert slot["fallback"]["type"] == "text"
+        assert usage.params == slot["fallback"]
 
 
 async def test_ready_usage_keeps_its_own_params(

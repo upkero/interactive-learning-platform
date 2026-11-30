@@ -4,14 +4,12 @@ Stories 2.7.1 (publish) and 2.7.4 (finish the pending widgets) store the
 same rows, so the mapping from an outcome to the stored usage lives here.
 """
 
-from typing import Any
 from uuid import UUID
 
 from src.app.contracts.pipeline.outcomes import WidgetOutcome
+from src.app.contracts.pipeline.pending_widget_params import PendingWidgetParams
 from src.app.contracts.widgets import UsageStatus
 from src.app.interfaces.repositories.widgets import WidgetUsageRepositoryProtocol
-
-ATTEMPTS_KEY = "attempts"
 
 
 async def write_usage(
@@ -41,12 +39,9 @@ async def write_usage(
         )
         return
     if outcome.status == "pending":
-        params: dict[str, Any] = {
-            "directive": outcome.directive_payload(),
-            "fallback": outcome.fallback.to_content() if outcome.fallback else None,
-        }
-        if attempts:
-            params[ATTEMPTS_KEY] = attempts
+        params = PendingWidgetParams(outcome.directive, attempts).to_payload(
+            outcome.fallback, directive_ref=directive_ref
+        )
         await usages_repo.upsert(
             part_id=part_id,
             directive_ref=directive_ref,
@@ -66,4 +61,4 @@ async def write_usage(
     )
 
 
-__all__ = ["ATTEMPTS_KEY", "write_usage"]
+__all__ = ["write_usage"]

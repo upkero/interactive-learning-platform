@@ -1,7 +1,7 @@
 """Typed outcomes exchanged by the part-processing stages."""
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
@@ -71,10 +71,6 @@ class WidgetOutcome:
         if self.fallback is None:
             raise ValueError("Pending or fallback widget requires a replacement")
         return {"status": self.status, "title": self.title, "fallback": self.fallback.to_content()}
-
-    def directive_payload(self) -> dict[str, JsonValue]:
-        """Serialize the source directive for a later pending-widget retry."""
-        return dict(asdict(self.directive))
 
     @classmethod
     def ready(
