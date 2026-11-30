@@ -33,7 +33,8 @@ export function WidgetFrame({ widget, title }: WidgetFrameProps) {
 
     const handleMessage = (event: MessageEvent) => {
       // Only accept messages from our iframe with origin 'null' (sandboxed)
-      if (event.source !== iframe.contentWindow || event.origin !== "null") return;
+      if (event.source !== iframe.contentWindow || event.origin !== "null")
+        return;
 
       const data = event.data as Record<string, unknown> | undefined;
       if (data?.type === "grasp:ready") {
@@ -42,7 +43,11 @@ export function WidgetFrame({ widget, title }: WidgetFrameProps) {
       } else if (data?.type === "grasp:error") {
         setIsLoading(false);
         setHasError(true);
-      } else if (data?.type === "grasp:resize" && typeof data.height === "number" && Number.isFinite(data.height)) {
+      } else if (
+        data?.type === "grasp:resize" &&
+        typeof data.height === "number" &&
+        Number.isFinite(data.height)
+      ) {
         const height = Math.max(200, Math.min(data.height, 2000));
         iframe.style.height = String(height) + "px";
       }
@@ -89,7 +94,15 @@ export function WidgetFrame({ widget, title }: WidgetFrameProps) {
     return () => {
       window.removeEventListener("message", handleMessage);
     };
-  }, [extWidget.compiled_js, extWidget.mode, extWidget.params, extWidget.labels, locale, isReady, hasError]);
+  }, [
+    extWidget.compiled_js,
+    extWidget.mode,
+    extWidget.params,
+    extWidget.labels,
+    locale,
+    isReady,
+    hasError,
+  ]);
 
   const handleRetry = () => {
     setIsLoading(true);
@@ -110,7 +123,11 @@ export function WidgetFrame({ widget, title }: WidgetFrameProps) {
       >
         <div className={styles.error}>
           <p>{t("widgetError")}</p>
-          <button type="button" className={styles.retryBtn} onClick={handleRetry}>
+          <button
+            type="button"
+            className={styles.retryBtn}
+            onClick={handleRetry}
+          >
             {t("retry")}
           </button>
         </div>
@@ -122,7 +139,8 @@ export function WidgetFrame({ widget, title }: WidgetFrameProps) {
     );
   }
 
-  const widgetHostBase = process.env.NEXT_PUBLIC_WIDGET_HOST_URL || "http://localhost:3001";
+  const widgetHostBase =
+    process.env.NEXT_PUBLIC_WIDGET_HOST_URL || "http://localhost:3001";
   const widgetUrl = new URL("/host.html", widgetHostBase);
 
   return (
@@ -132,7 +150,9 @@ export function WidgetFrame({ widget, title }: WidgetFrameProps) {
         key={`code-${extWidget.widget_id || "widget"}`}
         src={widgetUrl.toString()}
         sandbox="allow-scripts"
-        className={isLoading ? `${styles.iframe} ${styles.iframeLoading}` : styles.iframe}
+        className={
+          isLoading ? `${styles.iframe} ${styles.iframeLoading}` : styles.iframe
+        }
         title={title}
         aria-label={title}
         aria-hidden={isLoading || undefined}

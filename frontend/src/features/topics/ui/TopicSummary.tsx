@@ -1,8 +1,8 @@
-'use client';
+"use client";
 
-import { useTranslations } from 'next-intl';
-import type { TopicNodeOut } from '@/entities/document';
-import styles from './TopicSummary.module.css';
+import { useTranslations } from "next-intl";
+import type { TopicNodeOut } from "@/entities/document";
+import styles from "./TopicSummary.module.css";
 
 interface TopicSummaryProps {
   topics: TopicNodeOut[];
@@ -19,10 +19,13 @@ export function TopicSummary({
   quotaLoading,
   quotaError,
 }: TopicSummaryProps) {
-  const t = useTranslations('topics');
-  const tCommon = useTranslations('common');
+  const t = useTranslations("topics");
+  const tCommon = useTranslations("common");
 
-  const { selectedCount, partsCount, totalTokens } = calculateSelection(topics, selectedIds);
+  const { selectedCount, partsCount, totalTokens } = calculateSelection(
+    topics,
+    selectedIds
+  );
   const quotaAvailable = quotaRemaining;
   const isOverQuota = quotaAvailable !== null && totalTokens > quotaAvailable;
 
@@ -30,16 +33,16 @@ export function TopicSummary({
     return (
       <div className={styles.summary} aria-busy="true">
         <div className={styles.row}>
-          <span className={styles.label}>{t('selectedSummary')}</span>
-          <span className={styles.value}>{tCommon('loading')}</span>
+          <span className={styles.label}>{t("selectedSummary")}</span>
+          <span className={styles.value}>{tCommon("loading")}</span>
         </div>
         <div className={styles.row}>
-          <span className={styles.label}>{t('costSummary')}</span>
-          <span className={styles.value}>{tCommon('loading')}</span>
+          <span className={styles.label}>{t("costSummary")}</span>
+          <span className={styles.value}>{tCommon("loading")}</span>
         </div>
         <div className={styles.quotaRow}>
-          <span className={styles.label}>{t('quotaLabel')}</span>
-          <span className={styles.value}>{tCommon('loading')}</span>
+          <span className={styles.label}>{t("quotaLabel")}</span>
+          <span className={styles.value}>{tCommon("loading")}</span>
         </div>
       </div>
     );
@@ -49,18 +52,18 @@ export function TopicSummary({
     return (
       <div className={styles.summary} role="alert">
         <div className={styles.row}>
-          <span className={styles.label}>{t('selectedSummary')}</span>
+          <span className={styles.label}>{t("selectedSummary")}</span>
           <span className={styles.value}>
-            {t('selectedSummary', { topics: selectedCount, parts: partsCount })}
+            {t("selectedSummary", { topics: selectedCount, parts: partsCount })}
           </span>
         </div>
         <div className={styles.row}>
-          <span className={styles.label}>{t('costSummary')}</span>
+          <span className={styles.label}>{t("costSummary")}</span>
           <span className={styles.value}>{totalTokens}</span>
         </div>
         <div className={`${styles.quotaRow} ${styles.error}`}>
-          <span className={styles.label}>{t('quotaLabel')}</span>
-          <span className={styles.value}>{t('quotaError')}</span>
+          <span className={styles.label}>{t("quotaLabel")}</span>
+          <span className={styles.value}>{t("quotaError")}</span>
         </div>
       </div>
     );
@@ -69,28 +72,32 @@ export function TopicSummary({
   return (
     <div className={styles.summary}>
       <div className={styles.row}>
-        <span className={styles.label}>{t('selectedLabel')}</span>
+        <span className={styles.label}>{t("selectedLabel")}</span>
         <span className={styles.value}>
-          {t('selectedSummary', { topics: selectedCount, parts: partsCount })}
+          {t("selectedSummary", { topics: selectedCount, parts: partsCount })}
         </span>
       </div>
       <div className={styles.row}>
-        <span className={styles.label}>{t('costLabel')}</span>
-        <span className={`${styles.value} ${styles.cost} ${isOverQuota ? styles.overQuota : ''}`}>
-          {t('costSummary', { cost: totalTokens })}
+        <span className={styles.label}>{t("costLabel")}</span>
+        <span
+          className={`${styles.value} ${styles.cost} ${isOverQuota ? styles.overQuota : ""}`}
+        >
+          {t("costSummary", { cost: totalTokens })}
         </span>
       </div>
-      <div className={`${styles.quotaRow} ${isOverQuota ? styles.overQuota : ''}`}>
-        <span className={styles.label}>{t('quotaLabel')}</span>
+      <div
+        className={`${styles.quotaRow} ${isOverQuota ? styles.overQuota : ""}`}
+      >
+        <span className={styles.label}>{t("quotaLabel")}</span>
         <span className={styles.value}>
           {quotaAvailable !== null
-            ? tCommon('generationsCount', { count: quotaAvailable })
-            : t('quotaUnknown')}
+            ? tCommon("generationsCount", { count: quotaAvailable })
+            : t("quotaUnknown")}
         </span>
       </div>
       {isOverQuota && (
         <div className={styles.warning} role="alert">
-          {t('quotaWarning')}
+          {t("quotaWarning")}
         </div>
       )}
     </div>
@@ -103,7 +110,10 @@ interface SelectionStats {
   totalTokens: number;
 }
 
-function calculateSelection(topics: TopicNodeOut[], selectedIds: Set<string>): SelectionStats {
+function calculateSelection(
+  topics: TopicNodeOut[],
+  selectedIds: Set<string>
+): SelectionStats {
   let selectedCount = 0;
   let partsCount = 0;
   let totalTokens = 0;

@@ -147,10 +147,7 @@ export function PartView({
             >
               {tCommon("retry")}
             </button>
-            <ActionLink
-              href="/materials"
-              className={styles.backLink}
-            >
+            <ActionLink href="/materials" className={styles.backLink}>
               {tCommon("back")}
             </ActionLink>
           </div>
@@ -173,10 +170,7 @@ export function PartView({
             >
               {tCommon("retry")}
             </button>
-            <ActionLink
-              href="/materials"
-              className={styles.backLink}
-            >
+            <ActionLink href="/materials" className={styles.backLink}>
               {tCommon("back")}
             </ActionLink>
           </div>
@@ -191,10 +185,7 @@ export function PartView({
         <Surface>
           <div className={styles.emptyState} role="status">
             <p>{tEmpty("materialsAll")}</p>
-            <ActionLink
-              href="/materials"
-              className={styles.backLink}
-            >
+            <ActionLink href="/materials" className={styles.backLink}>
               {tCommon("back")}
             </ActionLink>
           </div>

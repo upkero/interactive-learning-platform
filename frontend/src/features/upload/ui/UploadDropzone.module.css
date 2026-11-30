@@ -188,7 +188,8 @@
 .urlInput:focus-visible {
   outline: none;
   border-color: var(--g-color-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--g-color-accent) 20%, transparent);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--g-color-accent) 20%, transparent);
 }
 
 .urlInput:disabled {

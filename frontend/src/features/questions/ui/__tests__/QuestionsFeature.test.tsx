@@ -10,9 +10,9 @@ import {
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { QuestionsFeature } from "../QuestionsFeature";
-import { useStartGeneration, usePlan } from "@/features/questions/api";
+import { usePlan } from "@/features/questions/api";
 import { useMe, useQuota } from "@/entities/user";
-import { useDocumentStatusGuard } from "@/entities/document";
+import { useDocumentStatusGuard, useGenerateDocument } from "@/entities/document";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { ApiError } from "@/shared/api/errors";
 import { useUpdatePreferences } from "@/entities/user";
@@ -24,7 +24,7 @@ const {
   mockUseMe,
   mockUseQuota,
   mockUseDocumentStatusGuard,
-  mockUseStartGeneration,
+  mockUseGenerateDocument,
   mockUsePlan,
   mockUseUpdatePreferences,
 } = vi.hoisted(() => ({
@@ -33,13 +33,12 @@ const {
   mockUseMe: vi.fn(),
   mockUseQuota: vi.fn(),
   mockUseDocumentStatusGuard: vi.fn(),
-  mockUseStartGeneration: vi.fn(),
+  mockUseGenerateDocument: vi.fn(),
   mockUsePlan: vi.fn(),
   mockUseUpdatePreferences: vi.fn(),
 }));
 
 vi.mock("@/features/questions/api", () => ({
-  useStartGeneration: mockUseStartGeneration,
   usePlan: mockUsePlan,
 }));
 
@@ -51,6 +50,7 @@ vi.mock("@/entities/user", () => ({
 
 vi.mock("@/entities/document", () => ({
   useDocumentStatusGuard: mockUseDocumentStatusGuard,
+  useGenerateDocument: mockUseGenerateDocument,
 }));
 
 vi.mock("@/shared/i18n/navigation-client", () => ({
@@ -277,7 +277,7 @@ describe("QuestionsFeature", () => {
   describe("Error handling", () => {
     it("should redirect to topics with error flag on 402 quota_exceeded", async () => {
       const error = new ApiError(402, "quota_exceeded", "Quota exceeded");
-      (useStartGeneration as vi.Mock).mockReturnValue({
+      mockUseGenerateDocument.mockReturnValue({
         mutateAsync: vi.fn().mockRejectedValue(error),
         isPending: false,
         isError: true,
@@ -306,7 +306,7 @@ describe("QuestionsFeature", () => {
         "processing_limit_reached",
         "Processing limit reached"
       );
-      (useStartGeneration as vi.Mock).mockReturnValue({
+      mockUseGenerateDocument.mockReturnValue({
         mutateAsync: vi.fn().mockRejectedValue(error),
         isPending: false,
         isError: true,
@@ -341,7 +341,7 @@ describe("QuestionsFeature", () => {
         "internal_server_error",
         "Internal server error"
       );
-      (useStartGeneration as vi.Mock).mockReturnValue({
+      mockUseGenerateDocument.mockReturnValue({
         mutateAsync: vi.fn().mockRejectedValue(error),
         isPending: false,
         isError: true,
@@ -368,7 +368,7 @@ describe("QuestionsFeature", () => {
   describe("Successful generation", () => {
     it("should call PATCH /me if notify_email changed, then navigate to progress", async () => {
       const mutateAsyncMock = vi.fn().mockResolvedValue({ success: true });
-      (useStartGeneration as vi.Mock).mockReturnValue({
+      mockUseGenerateDocument.mockReturnValue({
         mutateAsync: mutateAsyncMock,
         isPending: false,
         isError: false,
@@ -425,7 +425,7 @@ describe("QuestionsFeature", () => {
 
     it("should NOT call PATCH /me if notify_email unchanged", async () => {
       const mutateAsyncMock = vi.fn().mockResolvedValue({ success: true });
-      (useStartGeneration as vi.Mock).mockReturnValue({
+      mockUseGenerateDocument.mockReturnValue({
         mutateAsync: mutateAsyncMock,
         isPending: false,
         isError: false,

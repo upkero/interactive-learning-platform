@@ -1,21 +1,21 @@
-'use client';
+"use client";
 
-import { useCallback, useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
-import { useGenerateDocument } from '@/entities/document';
-import { useQuota } from '@/entities/user';
-import { useDocumentStatusGuard } from '@/entities/document/guard/useDocumentStatusGuard';
-import { ApiError } from '@/shared/api/errors';
-import { ActionLink } from '@/shared/ui/action-link/ActionLink';
-import { PageShell } from '@/shared/ui/page-shell/PageShell';
-import { Surface } from '@/shared/ui/surface/Surface';
-import type { GenerateRequest } from '@/entities/document';
-import styles from './QuestionsFeature.module.css';
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "@/shared/i18n/navigation-client";
+import { useTranslations } from "next-intl";
+import { useGenerateDocument } from "@/entities/document";
+import { useQuota } from "@/entities/user";
+import { useDocumentStatusGuard } from "@/entities/document";
+import { ApiError } from "@/shared/api/errors";
+import { ActionLink } from "@/shared/ui/action-link/ActionLink";
+import { PageShell } from "@/shared/ui/page-shell/PageShell";
+import { Surface } from "@/shared/ui/surface/Surface";
+import type { GenerateRequest } from "@/entities/document";
+import styles from "./QuestionsFeature.module.css";
 
-type Level = 'novice' | 'intermediate' | 'advanced';
-type Depth = 'overview' | 'standard' | 'deep';
-type Goal = 'refresh' | 'exam' | 'understand';
+type Level = "novice" | "intermediate" | "advanced";
+type Depth = "overview" | "standard" | "deep";
+type Goal = "refresh" | "exam" | "understand";
 
 interface FormData {
   level: Level;
@@ -24,39 +24,37 @@ interface FormData {
   notify_by_email: boolean;
 }
 
-const STORAGE_KEY_PREFIX = 'topics_';
+const STORAGE_KEY_PREFIX = "topics_";
 
 const LEVELS: { value: Level; labelKey: string }[] = [
-  { value: 'novice', labelKey: 'levelNovice' },
-  { value: 'intermediate', labelKey: 'levelIntermediate' },
-  { value: 'advanced', labelKey: 'levelAdvanced' },
+  { value: "novice", labelKey: "levelNovice" },
+  { value: "intermediate", labelKey: "levelIntermediate" },
+  { value: "advanced", labelKey: "levelAdvanced" },
 ];
 
 const DEPTHS: { value: Depth; labelKey: string }[] = [
-  { value: 'overview', labelKey: 'depthOverview' },
-  { value: 'standard', labelKey: 'depthStandard' },
-  { value: 'deep', labelKey: 'depthDeep' },
+  { value: "overview", labelKey: "depthOverview" },
+  { value: "standard", labelKey: "depthStandard" },
+  { value: "deep", labelKey: "depthDeep" },
 ];
 
 const GOALS: { value: Goal; labelKey: string }[] = [
-  { value: 'refresh', labelKey: 'goalRefresh' },
-  { value: 'exam', labelKey: 'goalExam' },
-  { value: 'understand', labelKey: 'goalUnderstand' },
+  { value: "refresh", labelKey: "goalRefresh" },
+  { value: "exam", labelKey: "goalExam" },
+  { value: "understand", labelKey: "goalUnderstand" },
 ];
 
 export function QuestionsFeature({ documentId }: { documentId: string }) {
-  const t = useTranslations('questions');
-  const tCommon = useTranslations('common');
-  const tErrors = useTranslations('errors');
+  const t = useTranslations("questions");
+  const tCommon = useTranslations("common");
+  const tErrors = useTranslations("errors");
 
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const locale = searchParams.get('locale') || 'ru';
 
   const [formData, setFormData] = useState<FormData>({
-    level: 'intermediate',
-    depth: 'standard',
-    goal: 'exam',
+    level: "intermediate",
+    depth: "standard",
+    goal: "exam",
     notify_by_email: false,
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -67,9 +65,13 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   const quotaQuery = useQuota();
 
   // Centralized status guard - questions step allows 'parsed' status (new API)
-  const { isLoading, error, hasRedirected: guardRedirected } = useDocumentStatusGuard({
+  const {
+    isLoading,
+    error,
+    hasRedirected: guardRedirected,
+  } = useDocumentStatusGuard({
     documentId,
-    currentStep: 'questions',
+    currentStep: "questions",
   });
 
   // Read selected topic IDs from sessionStorage on mount
@@ -80,7 +82,11 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         const parsed = JSON.parse(stored);
         const ids = parsed as unknown;
-        if (Array.isArray(ids) && ids.every((id) => typeof id === 'string') && ids.length > 0) {
+        if (
+          Array.isArray(ids) &&
+          ids.every((id) => typeof id === "string") &&
+          ids.length > 0
+        ) {
           setSelectedTopicIds(ids);
         }
       } catch {
@@ -92,7 +98,8 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   const quotaAvailable = quotaQuery.data?.available ?? null;
   const totalCost = selectedTopicIds.length; // Each topic costs 1 generation based on schema
   const isOverQuota = quotaAvailable !== null && totalCost > quotaAvailable;
-  const canSubmit = !isSubmitting && !isOverQuota && selectedTopicIds.length > 0;
+  const canSubmit =
+    !isSubmitting && !isOverQuota && selectedTopicIds.length > 0;
 
   const handleChange = useCallback(
     <K extends keyof FormData>(field: K, value: FormData[K]) => {
@@ -103,8 +110,8 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   );
 
   const handleBack = useCallback(() => {
-    router.push(`/${locale}/documents/${documentId}/topics`);
-  }, [router, locale, documentId]);
+    router.push(`/documents/${documentId}/topics`);
+  }, [router, documentId]);
 
   const handleSubmit = useCallback(() => {
     if (!canSubmit) return;
@@ -121,30 +128,42 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
       },
     };
 
-    void generateMutation.mutateAsync({
-      documentId,
-      body,
-    }).then(() => {
-      // Clear sessionStorage on success
-      sessionStorage.removeItem(`${STORAGE_KEY_PREFIX}${documentId}`);
+    void generateMutation
+      .mutateAsync({
+        documentId,
+        body,
+      })
+      .then(() => {
+        // Clear sessionStorage on success
+        sessionStorage.removeItem(`${STORAGE_KEY_PREFIX}${documentId}`);
 
-      // Navigate to progress page
-      router.push(`/${locale}/documents/${documentId}/progress`);
-    }).catch((error: unknown) => {
-      if (error instanceof ApiError) {
-        setSubmitError(tErrors(error.code));
-      } else {
-        setSubmitError(tErrors('unknown_error'));
-      }
-    }).finally(() => {
-      setIsSubmitting(false);
-    });
-  }, [canSubmit, documentId, formData, generateMutation, locale, router, selectedTopicIds, tErrors]);
+        // Navigate to progress page
+        router.push(`/documents/${documentId}/progress`);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ApiError) {
+          setSubmitError(tErrors(error.code));
+        } else {
+          setSubmitError(tErrors("unknown_error"));
+        }
+      })
+      .finally(() => {
+        setIsSubmitting(false);
+      });
+  }, [
+    canSubmit,
+    documentId,
+    formData,
+    generateMutation,
+    router,
+    selectedTopicIds,
+    tErrors,
+  ]);
 
   // Loading state
   if (isLoading) {
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <QuestionsSkeleton />
       </PageShell>
     );
@@ -153,18 +172,19 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   // Error state for guard
   if (error) {
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <Surface>
           <div className={styles.errorState} role="alert">
             <p className={styles.errorMessage}>
-              Не удалось загрузить документ. Возможно, он был удален или у вас нет доступа.
+              Не удалось загрузить документ. Возможно, он был удален или у вас
+              нет доступа.
             </p>
             <ActionLink
-              href={`/${locale}/materials`}
+              href="/materials"
               variant="secondary"
               className={styles.actionButton}
             >
-              {tCommon('back')}
+              {tCommon("back")}
             </ActionLink>
           </div>
         </Surface>
@@ -175,16 +195,16 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   // If no topics selected, show warning and redirect option
   if (selectedTopicIds.length === 0) {
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <Surface>
           <div className={styles.emptyState} role="alert">
-            <p className={styles.emptyMessage}>{t('noTopicsSelected')}</p>
+            <p className={styles.emptyMessage}>{t("noTopicsSelected")}</p>
             <ActionLink
-              href={`/${locale}/documents/${documentId}/topics`}
+              href={`/documents/${documentId}/topics`}
               variant="primary"
               onClick={handleBack}
             >
-              {t('backToTopics')}
+              {t("backToTopics")}
             </ActionLink>
           </div>
         </Surface>
@@ -195,7 +215,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   // Loading state for quota
   if (quotaQuery.isPending) {
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <QuestionsSkeleton />
       </PageShell>
     );
@@ -204,12 +224,18 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   // Error state for quota
   if (quotaQuery.isError) {
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <Surface>
           <div className={styles.errorState} role="alert">
-            <p className={styles.errorMessage}>{tErrors('network_error')}</p>
-            <button type="button" className={styles.retryButton} onClick={() => { void quotaQuery.refetch(); }}>
-              {tCommon('retry')}
+            <p className={styles.errorMessage}>{tErrors("network_error")}</p>
+            <button
+              type="button"
+              className={styles.retryButton}
+              onClick={() => {
+                void quotaQuery.refetch();
+              }}
+            >
+              {tCommon("retry")}
             </button>
           </div>
         </Surface>
@@ -223,69 +249,77 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
 
   return (
     <PageShell
-      title={t('title')}
+      title={t("title")}
       actions={
         <div className={styles.pageActions}>
           <ActionLink
-            href={`/${locale}/documents/${documentId}/topics`}
+            href={`/documents/${documentId}/topics`}
             variant="secondary"
             onClick={handleBack}
             disabled={isSubmitting}
           >
-            {tCommon('back')}
+            {tCommon("back")}
           </ActionLink>
           <ActionLink
-            href={`/${locale}/documents/${documentId}/progress`}
+            href={`/documents/${documentId}/progress`}
             variant="primary"
             onClick={handleSubmit}
             disabled={!canSubmit}
             aria-disabled={!canSubmit}
           >
-            {isSubmitting ? tCommon('loading') : t('startButton')}
+            {isSubmitting ? tCommon("loading") : t("startButton")}
           </ActionLink>
         </div>
       }
     >
-      <Surface title={t('levelLabel')}>
+      <Surface title={t("levelLabel")}>
         <RadioGroup
           name="level"
           options={LEVELS}
           value={formData.level}
-          onChange={(v) => { handleChange('level', v as Level); }}
+          onChange={(v) => {
+            handleChange("level", v as Level);
+          }}
           disabled={isSubmitting}
         />
       </Surface>
 
-      <Surface title={t('depthLabel')}>
+      <Surface title={t("depthLabel")}>
         <RadioGroup
           name="depth"
           options={DEPTHS}
           value={formData.depth}
-          onChange={(v) => { handleChange('depth', v as Depth); }}
+          onChange={(v) => {
+            handleChange("depth", v as Depth);
+          }}
           disabled={isSubmitting}
         />
       </Surface>
 
-      <Surface title={t('goalLabel')}>
+      <Surface title={t("goalLabel")}>
         <RadioGroup
           name="goal"
           options={GOALS}
           value={formData.goal}
-          onChange={(v) => { handleChange('goal', v as Goal); }}
+          onChange={(v) => {
+            handleChange("goal", v as Goal);
+          }}
           disabled={isSubmitting}
         />
       </Surface>
 
-      <Surface title={t('notifyEmailLabel')}>
+      <Surface title={t("notifyEmailLabel")}>
         <label className={styles.checkboxLabel}>
           <input
             type="checkbox"
             checked={formData.notify_by_email}
-            onChange={(e) => { handleChange('notify_by_email', e.target.checked); }}
+            onChange={(e) => {
+              handleChange("notify_by_email", e.target.checked);
+            }}
             disabled={isSubmitting}
             className={styles.checkbox}
           />
-          <span className={styles.checkboxText}>{t('notifyEmailLabel')}</span>
+          <span className={styles.checkboxText}>{t("notifyEmailLabel")}</span>
         </label>
       </Surface>
 
@@ -293,20 +327,24 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         <div className={styles.quotaSummary}>
           <Surface>
             <div className={styles.quotaRow}>
-              <span className={styles.quotaLabel}>{t('costLabel')}</span>
-              <span className={`${styles.quotaValue} ${styles.cost} ${isOverQuota ? styles.overQuota : ''}`}>
+              <span className={styles.quotaLabel}>{t("costLabel")}</span>
+              <span
+                className={`${styles.quotaValue} ${styles.cost} ${isOverQuota ? styles.overQuota : ""}`}
+              >
                 {totalCost}
               </span>
             </div>
             <div className={styles.quotaRow}>
-              <span className={styles.quotaLabel}>{t('remainingLabel')}</span>
-              <span className={`${styles.quotaValue} ${isOverQuota ? styles.overQuota : ''}`}>
+              <span className={styles.quotaLabel}>{t("remainingLabel")}</span>
+              <span
+                className={`${styles.quotaValue} ${isOverQuota ? styles.overQuota : ""}`}
+              >
                 {quotaAvailable}
               </span>
             </div>
             {isOverQuota && (
               <div className={styles.quotaWarning} role="alert">
-                {tErrors('quota_exceeded')}
+                {tErrors("quota_exceeded")}
               </div>
             )}
           </Surface>
@@ -332,8 +370,14 @@ interface RadioGroupProps {
   disabled?: boolean;
 }
 
-function RadioGroup({ name, options, value, onChange, disabled }: RadioGroupProps) {
-  const t = useTranslations('questions');
+function RadioGroup({
+  name,
+  options,
+  value,
+  onChange,
+  disabled,
+}: RadioGroupProps) {
+  const t = useTranslations("questions");
 
   return (
     <fieldset className={styles.radioGroup} disabled={disabled}>
@@ -344,7 +388,9 @@ function RadioGroup({ name, options, value, onChange, disabled }: RadioGroupProp
             name={name}
             value={option.value}
             checked={value === option.value}
-            onChange={() => { onChange(option.value); }}
+            onChange={() => {
+              onChange(option.value);
+            }}
             disabled={disabled}
             className={styles.radio}
           />

@@ -11,8 +11,12 @@
 }
 
 @keyframes pulse {
-  from { opacity: 0.7; }
-  to { opacity: 1; }
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .stageLog {
@@ -133,9 +137,18 @@
 }
 
 @keyframes progressIndeterminate {
-  0% { width: 0%; margin-left: 0%; }
-  50% { width: 60%; margin-left: 0%; }
-  100% { width: 0%; margin-left: 100%; }
+  0% {
+    width: 0%;
+    margin-left: 0%;
+  }
+  50% {
+    width: 60%;
+    margin-left: 0%;
+  }
+  100% {
+    width: 0%;
+    margin-left: 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -191,7 +204,7 @@
 
 .retryPartButton:focus-visible {
   outline: 2px solid var(--g-focus-color);
-  outline-offset: 2px.
+  outline-offset: 2px.;
 }
 
 .retryPartButton:disabled {
@@ -361,8 +374,12 @@
 }
 
 @keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

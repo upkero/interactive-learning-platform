@@ -10,8 +10,9 @@ import {
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { TopicsFeature } from "../TopicsFeature";
-import { useTopics, usePlan } from "@/features/topics/api";
-import { useDocumentStatusGuard } from "@/entities/document";
+import { usePlan } from "@/features/topics/api";
+import { useDocumentStatusGuard, useDocumentTopics } from "@/entities/document";
+import { useQuota } from "@/entities/user";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { ApiError } from "@/shared/api/errors";
 
@@ -19,24 +20,30 @@ import { ApiError } from "@/shared/api/errors";
 const {
   mockUseRouter,
   mockUseSearchParams,
-  mockUseTopics,
+  mockUseDocumentTopics,
   mockUsePlan,
   mockUseDocumentStatusGuard,
+  mockUseQuota,
 } = vi.hoisted(() => ({
   mockUseRouter: vi.fn(() => ({ replace: vi.fn(), push: vi.fn() })),
   mockUseSearchParams: vi.fn(() => new URLSearchParams()),
-  mockUseTopics: vi.fn(),
+  mockUseDocumentTopics: vi.fn(),
   mockUsePlan: vi.fn(),
   mockUseDocumentStatusGuard: vi.fn(),
+  mockUseQuota: vi.fn(),
 }));
 
 vi.mock("@/features/topics/api", () => ({
-  useTopics: mockUseTopics,
   usePlan: mockUsePlan,
 }));
 
 vi.mock("@/entities/document", () => ({
   useDocumentStatusGuard: mockUseDocumentStatusGuard,
+  useDocumentTopics: mockUseDocumentTopics,
+}));
+
+vi.mock("@/entities/user", () => ({
+  useQuota: mockUseQuota,
 }));
 
 vi.mock("@/shared/i18n/navigation-client", () => ({
@@ -145,7 +152,7 @@ describe("TopicsFeature", () => {
       error: null,
       hasRedirected: false,
     });
-    mockUseTopics.mockReturnValue({
+    mockUseDocumentTopics.mockReturnValue({
       data: mockTopics,
       isLoading: false,
       isError: false,
@@ -154,6 +161,12 @@ describe("TopicsFeature", () => {
     });
     mockUsePlan.mockReturnValue({
       data: mockPlan,
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+    mockUseQuota.mockReturnValue({
+      data: { available: 10, total: 20, resets_at: "2024-12-31" },
       isLoading: false,
       isError: false,
       error: null,
@@ -339,7 +352,7 @@ describe("TopicsFeature", () => {
 
   describe("Empty topics", () => {
     it("should block proceeding to questions and show emptyBlocked message when topics array is empty", async () => {
-      mockUseTopics.mockReturnValue({
+      mockUseDocumentTopics.mockReturnValue({
         data: [],
         isLoading: false,
         isError: false,

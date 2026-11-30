@@ -1,32 +1,29 @@
-'use client';
+"use client";
 
-import { useCallback, useMemo, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
-import { useDocumentTopics } from '@/entities/document';
-import { useQuota } from '@/entities/user';
-import { useDocumentStatusGuard } from '@/entities/document/guard/useDocumentStatusGuard';
-import { ApiError } from '@/shared/api/errors';
-import { TopicTree } from './TopicTree';
-import { TopicSummary } from './TopicSummary';
-import { ActionLink } from '@/shared/ui/action-link/ActionLink';
-import { PageShell } from '@/shared/ui/page-shell/PageShell';
-import { Surface } from '@/shared/ui/surface/Surface';
-import type { TopicNodeOut } from '@/entities/document';
-import styles from './TopicsFeature.module.css';
+import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "@/shared/i18n/navigation-client";
+import { useTranslations } from "next-intl";
+import { useDocumentTopics } from "@/entities/document";
+import { useQuota } from "@/entities/user";
+import { useDocumentStatusGuard } from "@/entities/document";
+import { ApiError } from "@/shared/api/errors";
+import { TopicTree } from "./TopicTree";
+import { TopicSummary } from "./TopicSummary";
+import { ActionLink } from "@/shared/ui/action-link/ActionLink";
+import { PageShell } from "@/shared/ui/page-shell/PageShell";
+import { Surface } from "@/shared/ui/surface/Surface";
+import type { TopicNodeOut } from "@/entities/document";
+import styles from "./TopicsFeature.module.css";
 
 // Type aliases for compatibility with selection functions
 type TopicNode = TopicNodeOut;
 
 export function TopicsFeature({ documentId }: { documentId: string }) {
-  const t = useTranslations('topics');
-  const tCommon = useTranslations('common');
-  const tErrors = useTranslations('errors');
-  const tEmpty = useTranslations('empty');
+  const t = useTranslations("topics");
+  const tCommon = useTranslations("common");
+  const tErrors = useTranslations("errors");
 
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const locale = searchParams.get('locale') || 'ru';
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,12 +32,16 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const quotaQuery = useQuota();
 
   // Centralized status guard - topics step allows 'topics_required' status
-  const { isLoading, error, hasRedirected: guardRedirected } = useDocumentStatusGuard({
+  const {
+    isLoading,
+    error,
+    hasRedirected: guardRedirected,
+  } = useDocumentStatusGuard({
     documentId,
-    currentStep: 'topics',
+    currentStep: "topics",
   });
 
-  const topics = topicsQuery.data ?? [];
+  const topics = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
 
   const { selectedCount, totalTokens } = useMemo(
     () => calculateSelection(topics, selectedIds),
@@ -53,17 +54,20 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const quotaRemaining = quotaAvailable; // Alias for TopicSummary prop
   const canProceed = selectedCount > 0 && !isOverQuota && !isSubmitting;
 
-  const handleTopicToggle = useCallback((id: string, checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) {
-        addIdAndDescendants(next, id, topics);
-      } else {
-        removeIdAndDescendants(next, id, topics);
-      }
-      return next;
-    });
-  }, [topics]);
+  const handleTopicToggle = useCallback(
+    (id: string, checked: boolean) => {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (checked) {
+          addIdAndDescendants(next, id, topics);
+        } else {
+          removeIdAndDescendants(next, id, topics);
+        }
+        return next;
+      });
+    },
+    [topics]
+  );
 
   const handleSelectAll = useCallback(() => {
     const allIds = new Set<string>();
@@ -85,20 +89,23 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     setIsSubmitting(true);
     try {
       // Store selected topic IDs in session storage for the next page
-      sessionStorage.setItem(`topics_${documentId}`, JSON.stringify(Array.from(selectedIds)));
+      sessionStorage.setItem(
+        `topics_${documentId}`,
+        JSON.stringify(Array.from(selectedIds))
+      );
       // Navigate to questions page
-      router.push(`/${locale}/documents/${documentId}/questions`);
+      router.push(`/documents/${documentId}/questions`);
     } catch {
       // Navigation error - will be handled by router
     } finally {
       setIsSubmitting(false);
     }
-  }, [canProceed, documentId, router, locale, selectedIds]);
+  }, [canProceed, documentId, router, selectedIds]);
 
   // Loading state
   if (isLoading) {
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <TopicsSkeleton />
       </PageShell>
     );
@@ -106,17 +113,22 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
 
   // Error state for topics
   if (topicsQuery.isError) {
-    const message = topicsQuery.error instanceof ApiError
-      ? tErrors(topicsQuery.error.code)
-      : tErrors('unknown_error');
+    const message =
+      topicsQuery.error instanceof ApiError
+        ? tErrors(topicsQuery.error.code)
+        : tErrors("unknown_error");
 
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <Surface>
           <div className={styles.errorState} role="alert">
             <p className={styles.errorMessage}>{message}</p>
-            <button type="button" className={styles.retryButton} onClick={handleRetryTopics}>
-              {tCommon('retry')}
+            <button
+              type="button"
+              className={styles.retryButton}
+              onClick={handleRetryTopics}
+            >
+              {tCommon("retry")}
             </button>
           </div>
         </Surface>
@@ -127,18 +139,19 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   // Error state for guard
   if (error) {
     return (
-      <PageShell title={t('title')}>
+      <PageShell title={t("title")}>
         <Surface>
           <div className={styles.errorState} role="alert">
             <p className={styles.errorMessage}>
-              Не удалось загрузить документ. Возможно, он был удален или у вас нет доступа.
+              Не удалось загрузить документ. Возможно, он был удален или у вас
+              нет доступа.
             </p>
             <ActionLink
-              href={`/${locale}/materials`}
+              href="/materials"
               variant="secondary"
               className={styles.retryButton}
             >
-              {tCommon('back')}
+              {tCommon("back")}
             </ActionLink>
           </div>
         </Surface>
@@ -149,16 +162,15 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   // Empty topics
   if (topics.length === 0) {
     return (
-      <PageShell title={t('title')}>
-        <Surface title={t('planPreviewTitle')}>
-          <p className={styles.emptyText}>{tEmpty('topicsNone')}</p>
+      <PageShell title={t("title")}>
+        <Surface title={t("planPreviewTitle")}>
+          <div className={styles.errorState} role="alert">
+            <p className={styles.errorMessage}>{t("emptyBlocked")}</p>
+          </div>
         </Surface>
         <div className={styles.actions}>
-          <ActionLink
-            href={`/${locale}/materials`}
-            variant="secondary"
-          >
-            {tCommon('back')}
+          <ActionLink href="/materials" variant="secondary">
+            {tCommon("back")}
           </ActionLink>
         </div>
       </PageShell>
@@ -171,20 +183,20 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
 
   return (
     <PageShell
-      title={t('title')}
+      title={t("title")}
       actions={
         <ActionLink
-          href={`/${locale}/documents/${documentId}/questions`}
+          href={`/documents/${documentId}/questions`}
           variant="primary"
           onClick={handleNext}
           disabled={!canProceed || isSubmitting}
           aria-disabled={!canProceed || isSubmitting}
         >
-          {isSubmitting ? tCommon('loading') : tCommon('next')}
+          {isSubmitting ? tCommon("loading") : tCommon("next")}
         </ActionLink>
       }
     >
-      <Surface title={t('planPreviewTitle')}>
+      <Surface title={t("planPreviewTitle")}>
         <div className={styles.toolbar}>
           <div className={styles.toolbarActions}>
             <button
@@ -193,7 +205,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
               onClick={handleSelectAll}
               disabled={selectedCount === topics.length}
             >
-              {t('selectAll')}
+              {t("selectAll")}
             </button>
             <button
               type="button"
@@ -201,7 +213,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
               onClick={handleDeselectAll}
               disabled={selectedCount === 0}
             >
-              {t('deselectAll')}
+              {t("deselectAll")}
             </button>
           </div>
         </div>
@@ -237,7 +249,7 @@ function TopicsSkeleton() {
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className={styles.skeletonItem}>
               <div className={styles.skeletonCheckbox} />
-              <div className={styles.skeletonTitle} style={{ width: '60%' }} />
+              <div className={styles.skeletonTitle} style={{ width: "60%" }} />
               <div className={styles.skeletonCost} />
             </div>
           ))}
@@ -269,7 +281,10 @@ interface SelectionStats {
   totalTokens: number;
 }
 
-function calculateSelection(topics: TopicNodeOut[], selectedIds: Set<string>): SelectionStats {
+function calculateSelection(
+  topics: TopicNodeOut[],
+  selectedIds: Set<string>
+): SelectionStats {
   let selectedCount = 0;
   let partsCount = 0;
   let totalTokens = 0;
@@ -300,7 +315,11 @@ function collectAllIds(topics: TopicNode[], ids: Set<string>) {
   }
 }
 
-function addIdAndDescendants(ids: Set<string>, id: string, topics: TopicNode[]) {
+function addIdAndDescendants(
+  ids: Set<string>,
+  id: string,
+  topics: TopicNode[]
+) {
   for (const topic of topics) {
     if (topic.id === id) {
       ids.add(topic.id);
@@ -315,7 +334,11 @@ function addIdAndDescendants(ids: Set<string>, id: string, topics: TopicNode[]) 
   }
 }
 
-function removeIdAndDescendants(ids: Set<string>, id: string, topics: TopicNode[]) {
+function removeIdAndDescendants(
+  ids: Set<string>,
+  id: string,
+  topics: TopicNode[]
+) {
   for (const topic of topics) {
     if (topic.id === id) {
       ids.delete(topic.id);
