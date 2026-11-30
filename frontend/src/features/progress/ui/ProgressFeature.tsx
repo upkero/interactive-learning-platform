@@ -153,7 +153,6 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
   const { status: sseStatus } = useEventStream<SseEventData>({
     url: sseUrl,
     enabled: !hasRedirected && !errorCode && !guardRedirected,
-    terminalEvents: ['document_done', 'fatal_error'],
     onEvent: handleEvent,
   });
 

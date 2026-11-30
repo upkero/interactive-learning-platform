@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useTranslations, useLocale } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
 import { usePart } from "@/entities/part";
 import { useSubmitQuizAttempt, type QuizAttemptResponse } from "../api";
@@ -17,7 +17,6 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
   const t = useTranslations("quiz");
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
-  const locale = useLocale();
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [resultsByKey, setResultsByKey] = useState<
@@ -116,7 +115,7 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
         >
           {tCommon("retry")}
         </button>
-        <Link href={`/${locale}/parts/${partId}`} className={styles.backLink}>
+        <Link href={`/parts/${partId}`} className={styles.backLink}>
           {t("backToMaterial")}
         </Link>
       </div>
@@ -127,7 +126,7 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
     return (
       <div className={styles.emptyState} role="status">
         <p>{t("emptyQuiz")}</p>
-        <Link href={`/${locale}/parts/${partId}`} className={styles.backLink}>
+        <Link href={`/parts/${partId}`} className={styles.backLink}>
           {t("backToMaterial")}
         </Link>
       </div>
@@ -138,7 +137,7 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
     return (
       <div className={styles.emptyState} role="status">
         <p>{t("emptyQuiz")}</p>
-        <Link href={`/${locale}/parts/${partId}`} className={styles.backLink}>
+        <Link href={`/parts/${partId}`} className={styles.backLink}>
           {t("backToMaterial")}
         </Link>
       </div>
@@ -212,7 +211,7 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
           </button>
         </nav>
 
-        <Link href={`/${locale}/parts/${partId}`} className={styles.backLink}>
+        <Link href={`/parts/${partId}`} className={styles.backLink}>
           {t("backToMaterial")}
         </Link>
       </main>

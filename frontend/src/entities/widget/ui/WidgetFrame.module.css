@@ -15,6 +15,12 @@
   background-color: var(--g-color-surface);
 }
 
+.iframeLoading {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .loadingOverlay {
   position: absolute;
   inset: 0;

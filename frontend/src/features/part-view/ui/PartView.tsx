@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo } from "react";
-import { useTranslations, useLocale } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
 import { ActionLink } from "@/shared/ui/action-link/ActionLink";
 import { usePart } from "@/entities/part";
@@ -32,7 +32,6 @@ export function PartView({
   const tCommon = useTranslations("common");
   const tProgress = useTranslations("progress");
   const tEmpty = useTranslations("empty");
-  const locale = useLocale();
 
   const [showTOC, setShowTOC] = useState(true);
   const [selectedSectionIndex, setSelectedSectionIndex] = useState<
@@ -149,7 +148,7 @@ export function PartView({
               {tCommon("retry")}
             </button>
             <ActionLink
-              href={`/${locale}/materials`}
+              href="/materials"
               className={styles.backLink}
             >
               {tCommon("back")}
@@ -175,7 +174,7 @@ export function PartView({
               {tCommon("retry")}
             </button>
             <ActionLink
-              href={`/${locale}/materials`}
+              href="/materials"
               className={styles.backLink}
             >
               {tCommon("back")}
@@ -193,7 +192,7 @@ export function PartView({
           <div className={styles.emptyState} role="status">
             <p>{tEmpty("materialsAll")}</p>
             <ActionLink
-              href={`/${locale}/materials`}
+              href="/materials"
               className={styles.backLink}
             >
               {tCommon("back")}
@@ -212,7 +211,7 @@ export function PartView({
       actions={
         <>
           <ActionLink
-            href={`/${locale}/materials`}
+            href="/materials"
             variant="secondary"
             onClick={handleBackToMaterials}
             className={styles.backLink}
@@ -237,7 +236,7 @@ export function PartView({
                       {documentParts.map((docPart) => (
                         <li key={docPart.id} className={styles.tocItem}>
                           <Link
-                            href={`/${locale}/parts/${docPart.id}`}
+                            href={`/parts/${docPart.id}`}
                             className={`${styles.tocLink} ${docPart.id === partId ? styles.active : ""} ${docPart.status === "failed" ? styles.failed : ""}`}
                             aria-current={
                               docPart.id === partId ? "page" : undefined
@@ -397,7 +396,7 @@ export function PartView({
 
             <footer className={styles.footer}>
               <Link
-                href={`/${locale}/parts/${partId}/quiz`}
+                href={`/parts/${partId}/quiz`}
                 className={styles.quizButton}
                 aria-label={t("startQuizButton")}
               >

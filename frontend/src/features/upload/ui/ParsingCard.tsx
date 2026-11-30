@@ -69,7 +69,6 @@ export function ParsingCard({ documentId }: { documentId: string }) {
   const { status: sseStatus } = useEventStream<ParsingEventData>({
     url: sseUrl,
     enabled: !hasRedirected && !errorCode && !guardRedirected,
-    terminalEvents: ['parsing_done', 'document_done', 'fatal_error'],
     onEvent: handleEvent,
   });
 

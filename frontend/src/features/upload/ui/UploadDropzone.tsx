@@ -2,9 +2,9 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ActionLink } from '@/shared/ui';
-import { useUploadDocument } from '@/entities/document';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { ActionLink } from '@/shared/ui/action-link/ActionLink';
+import { useUploadDocument } from '@/features/upload/api';
+import { useRouter } from '@/shared/i18n/navigation-client';
 import { ApiError } from '@/shared/api/errors';
 import styles from './UploadDropzone.module.css';
 
@@ -16,8 +16,6 @@ export function UploadDropzone() {
   const tErrors = useTranslations('errors');
   const tCommon = useTranslations('common');
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const locale = searchParams.get('locale') || 'ru';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
 
@@ -102,8 +100,7 @@ export function UploadDropzone() {
         const formData = new FormData();
         formData.append('file', selectedFile);
         const document = await uploadMutation.mutateAsync(formData);
-        if (!document) throw new Error('Upload failed');
-        router.push(`/${locale}/upload?doc=${document.id}`);
+        router.push(`/upload?doc=${document.id}`);
       } catch (error) {
         if (error instanceof ApiError) {
           setFileError(tErrors(error.code));
@@ -123,8 +120,7 @@ export function UploadDropzone() {
         const formData = new FormData();
         formData.append('google_doc_url', googleDocUrl.trim());
         const document = await uploadMutation.mutateAsync(formData);
-        if (!document) throw new Error('Import failed');
-        router.push(`/${locale}/upload?doc=${document.id}`);
+        router.push(`/upload?doc=${document.id}`);
       } catch (error) {
         if (error instanceof ApiError) {
           setUrlError(tErrors(error.code));
@@ -135,7 +131,7 @@ export function UploadDropzone() {
         setIsSubmitting(false);
       }
     }
-  }, [activeTab, selectedFile, googleDocUrl, uploadMutation, router, locale, t, tErrors]);
+  }, [activeTab, selectedFile, googleDocUrl, uploadMutation, router, t, tErrors]);
 
   const handleReset = useCallback(() => {
     setSelectedFile(null);
@@ -237,7 +233,7 @@ export function UploadDropzone() {
 
       <div className={styles.actions}>
         <ActionLink
-          href={`/${locale}/materials`}
+          href="/materials"
           variant="secondary"
           disabled={isSubmitting}
         >
