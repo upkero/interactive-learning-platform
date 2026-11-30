@@ -4,7 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from src.app.services.solver.main_pass.directives import Directive, PageDraft
+from src.app.services.solver.main_pass.prompts import MAIN_PASS_SYSTEM_PROMPT
 from src.app.services.solver.main_pass.source_spans import locate_spans
+from src.app.services.solver.quizzes.schemas import QUIZ_SCHEMAS
 
 pytestmark = pytest.mark.unit
 
@@ -42,6 +44,18 @@ def test_kind_specific_fields() -> None:
     ):
         with pytest.raises(ValidationError):
             directive(**updates)
+
+
+def test_main_pass_instructs_the_model_to_choose_a_quiz_type() -> None:
+    field_description = Directive.model_fields["params_hint"].description
+    assert field_description is not None
+    assert "set params_hint to exactly one" in MAIN_PASS_SYSTEM_PROMPT
+    for quiz_type in QUIZ_SCHEMAS:
+        assert quiz_type in MAIN_PASS_SYSTEM_PROMPT
+        assert quiz_type in field_description
+        assert directive(ref="q1", kind="quiz", params_hint=quiz_type).params_hint == quiz_type
+    assert directive(ref="q1", kind="quiz").params_hint is None
+    assert directive(params_hint="Mass: 2 kg").params_hint == "Mass: 2 kg"
 
 
 def test_source_offsets_found_missing_and_whitespace() -> None:

@@ -6,6 +6,7 @@ from typing import Literal
 
 from src.app.contracts.observability.part_summary import PartSummary
 from src.app.contracts.solver.degradation import Degradation
+from src.app.core.log_context import get_log_context
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
 
 ResolverDecision = Literal["reused", "configured", "generated", "fallback"]
@@ -94,10 +95,31 @@ class DecisionLog:
             },
         )
 
-    def quiz_check(self, *, quiz_type: str, result: Literal["kept", "rewritten", "dropped"], reason: str) -> None:
-        self._metrics.increment_counter("quiz.generated", labels={"type": quiz_type, "outcome": result})
+    def quiz_check(
+        self,
+        *,
+        quiz_key: str,
+        quiz_type: str,
+        outcome: Literal["kept", "rewritten", "dropped"],
+        reason: str,
+        prompt_version: str,
+        document_id: str | None = None,
+        part_id: str | None = None,
+    ) -> None:
+        context = get_log_context()
+        self._metrics.increment_counter("quiz.generated", labels={"type": quiz_type, "outcome": outcome})
         self._logger.info(
-            "Quiz check.", extra={"event": "quiz.check", "type": quiz_type, "result": result, "reason": reason[:500]}
+            "Quiz check.",
+            extra={
+                "event": "quiz.check",
+                "quiz_key": quiz_key,
+                "document_id": document_id or context.get("document_id", "-"),
+                "part_id": part_id or context.get("part_id", "-"),
+                "prompt_version": prompt_version,
+                "type": quiz_type,
+                "outcome": outcome,
+                "reason": reason[:500],
+            },
         )
 
     def library_merge(

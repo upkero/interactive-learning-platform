@@ -30,7 +30,7 @@ from src.app.core.settings.solver import SolverSettings
 from src.app.services.solver.main_pass.directive_parser import Violation
 from src.app.services.solver.main_pass.directives import PageDraft
 
-PROMPT_VERSION = "main-pass-v1"
+PROMPT_VERSION = "main-pass-v2"
 
 MAIN_PASS_SYSTEM_PROMPT = """You are the main pass of Grasp, a system that compiles study material into
 interactive pages.
@@ -55,6 +55,10 @@ of its own, exactly like this:
 - image — a figure from the source document that the text needs. Use only an alias from
   the <images> block of the user message; describe in the intent what the figure must show.
 - quiz — a short check after a completed section that the reader understood the preceding idea.
+  In its directives array entry, set params_hint to exactly one of single_choice, multiple_choice,
+  ordering, or numeric. Use ordering for sequences and numeric for quantities the learner must
+  calculate. For a selection, use single_choice for one correct option and multiple_choice for
+  several correct options.
 
 Use unique refs: w1, w2 for widgets; q1, q2 for quizzes; img_1, img_2 for images. A part holds a handful
 of elements, not one per paragraph. Two widget directives must not follow each other with
