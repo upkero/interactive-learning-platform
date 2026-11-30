@@ -27,7 +27,14 @@ class Directive(BaseModel):
     intent: str = Field(min_length=10, max_length=400, description="What the learner sees or is asked.")
     primitive_hint: str | None = Field(default=None, description="Primitive id from the catalog or null.")
     mode_hint: PrimitiveMode | None = None
-    params_hint: str | None = Field(default=None, max_length=600, description="Concrete data from the source.")
+    params_hint: str | None = Field(
+        default=None,
+        max_length=600,
+        description=(
+            "For a quiz, one of single_choice, multiple_choice, ordering, or numeric. "
+            "For a widget, concrete data from the source. For an image, null."
+        ),
+    )
     image_id: str | None = Field(default=None, pattern=r"^img_[1-9][0-9]?$")
     source_span: str = Field(min_length=10, max_length=300, description="Verbatim quote from the source document.")
 

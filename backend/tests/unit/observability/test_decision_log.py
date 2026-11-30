@@ -22,7 +22,9 @@ def test_decision_log_writes_events_and_metrics(caplog: pytest.LogCaptureFixture
             duration_ms=12,
         )
         decisions.judge_verdict(widget_ref="w-1", attempt=1, accepted=True, issues=[])
-        decisions.quiz_check(quiz_type="single_choice", result="kept", reason="valid")
+        decisions.quiz_check(
+            quiz_key="quiz-1", quiz_type="single_choice", outcome="kept", reason="valid", prompt_version="quiz-test"
+        )
         decisions.widget_excluded(widget_id="w-1", reporters=3, threshold=3)
         decisions.library_merge(canonical_id="w-1", merged_ids=["w-2"], rejected_ids=[], reason="same", dry_run=False)
 
@@ -46,6 +48,9 @@ def test_decision_log_writes_events_and_metrics(caplog: pytest.LogCaptureFixture
         ("library.merges", {"outcome": "merged"}, 1),
     ]
     assert caplog.records[0].__dict__["candidates"] == [{"id": "w-1", "distance": 0.1235}]
+    assert caplog.records[2].__dict__["quiz_key"] == "quiz-1"
+    assert caplog.records[2].__dict__["outcome"] == "kept"
+    assert caplog.records[2].__dict__["prompt_version"] == "quiz-test"
 
 
 def test_decision_fields_are_bounded(caplog: pytest.LogCaptureFixture) -> None:

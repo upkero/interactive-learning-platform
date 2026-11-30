@@ -98,6 +98,8 @@ from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.pipeline.part_recovery import PartRecovery
 from src.app.services.solver.pipeline.stub_pipeline import StubPipeline
 from src.app.services.solver.pipeline.watchdog import Watchdog
+from src.app.services.solver.quizzes.quiz_generator import QuizGenerator
+from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier
 from src.app.services.solver.resolver.config_assembler import ConfigAssembler
 from src.app.services.solver.resolver.config_validator import ConfigValidator
 from src.app.services.solver.resolver.describer import Describer
@@ -348,6 +350,20 @@ class ApplicationContainer:
             widgets=WidgetRepository,
             decision_log=DecisionLog(metrics=self.metrics_collector),
             settings=self.reports_settings,
+        )
+
+    @cached_property
+    def quiz_verifier(self) -> QuizVerifier:
+        """Independent solver for story 2.6: the cheap model answers without the key."""
+        return QuizVerifier(llm=self.cheap_llm)
+
+    @cached_property
+    def quiz_generator(self) -> QuizGenerator:
+        """Quiz generator for story 2.6: the main model writes, the cheap model verifies."""
+        return QuizGenerator(
+            llm=self.main_llm,
+            verifier=self.quiz_verifier,
+            decision_log=self.decision_log,
         )
 
     # -- infrastructure -----------------------------------------------------

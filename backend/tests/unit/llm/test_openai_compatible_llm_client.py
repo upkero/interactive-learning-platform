@@ -43,6 +43,8 @@ from src.app.llm.openai_compatible_llm_client import OpenAICompatibleLLMClient
 from src.app.llm.structured import call_structured
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
 from src.app.services.solver.codegen.schemas import GeneratedWidget
+from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.schemas import NumericQuiz, Step
 from src.app.services.solver.resolver.llm_outputs import RerankVerdict, WidgetDescriptionDraft
 from tests.support.fakes.codegen import create_valid_widget
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
@@ -111,6 +113,48 @@ def _completion_response(
             "prompt_tokens_details": {"cached_tokens": 2},
         },
     }
+
+
+@pytest.mark.parametrize(
+    "invalid_fields",
+    ["", '"numeric_answer":null,', '"numeric_answer":"0",', '"numeric_answer":true,', '"numeric_answer":1e400,'],
+    ids=["missing", "null", "string", "boolean", "infinite"],
+)
+async def test_numeric_quiz_retries_invalid_provider_answer(invalid_fields: str) -> None:
+    quiz = NumericQuiz(
+        prompt="What is the net change after an increase of 2 m and a decrease of 2 m?",
+        explanation="Add the signed changes: 2 - 2 = 0.",
+        given=[],
+        steps=[Step(name="net", expr="2 - 2", comment="Add signed changes.")],
+        answer=0,
+        unit="m",
+        common_mistakes=["Adding the magnitudes gives 4 m."],
+    )
+    source = "Add signed changes to get the net change."
+    invalid = f'{{{invalid_fields}"ambiguous":false,"reasoning":"The net change is zero."}}'
+    responses = iter([invalid, '{"numeric_answer":0,"ambiguous":false,"reasoning":"2 - 2 = 0."}'])
+    captured: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        captured.append(request)
+        return httpx2.Response(200, json=_completion_response(content=next(responses)))
+
+    client, http_client = _client(handler)
+    async with http_client:
+        result = await QuizVerifier(llm=client).check(quiz, source_fragment=source, quiz_key="numeric-key")
+
+    assert result.ok is True
+    assert result.solver == SolverAnswer(value=0, ambiguous=False, reasoning="2 - 2 = 0.")
+    first, retry = [json.loads(request.content) for request in captured]
+    schema = first["response_format"]["json_schema"]["schema"]
+    assert set(schema["properties"]) == set(schema["required"]) == {"numeric_answer", "ambiguous", "reasoning"}
+    assert schema["additionalProperties"] is False
+    assert "actual computed number" in first["messages"][0]["content"]
+    source_tag, payload = first["messages"][1]["content"].split("\n", 1)
+    assert source_tag == f"<source>{source}</source>"
+    assert json.loads(payload) == {"type": "numeric", "prompt": quiz.prompt, "unit": "m"}
+    assert retry["messages"][-2] == {"role": "assistant", "content": invalid}
+    assert "numeric_answer" in retry["messages"][-1]["content"]
 
 
 def _request(**overrides: Any) -> LLMRequest:
