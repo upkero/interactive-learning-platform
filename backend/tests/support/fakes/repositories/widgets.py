@@ -221,6 +221,10 @@ class FakeWidgetUsageRepository(WidgetUsageRepositoryProtocol):
         self._usages: dict[tuple[UUID, str], WidgetUsageRecord] = {}
         self.accessible_parts: set[tuple[UUID, UUID]] = set()
 
+    def rows(self) -> list[WidgetUsageRecord]:
+        """All stored usages, ordered by their position in the part."""
+        return sorted(self._usages.values(), key=lambda record: (record.position, record.directive_ref))
+
     async def get(self, usage_id: UUID) -> WidgetUsageRecord | None:
         for record in self._usages.values():
             if record.id == usage_id:
@@ -305,6 +309,53 @@ class FakeWidgetUsageRepository(WidgetUsageRepositoryProtocol):
                 new_record = replace(record, status=status)
                 self._usages[key] = new_record
                 break
+
+    async def list_pending(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        """Pending usages of one part, ordered by their position in the page."""
+        return sorted(
+            (
+                record
+                for record in self._usages.values()
+                if record.part_id == part_id and record.status is UsageStatus.PENDING
+            ),
+            key=lambda record: (record.position, record.directive_ref),
+        )
+
+    async def upsert(
+        self,
+        part_id: UUID,
+        directive_ref: str,
+        *,
+        widget_id: UUID | None,
+        params: dict[str, Any] | None,
+        position: int,
+        status: UsageStatus,
+    ) -> WidgetUsageRecord:
+        """One row per (part_id, directive_ref), like the ON CONFLICT upsert."""
+        key = (part_id, directive_ref)
+        existing = self._usages.get(key)
+        if existing is None:
+            record = WidgetUsageRecord(
+                id=uuid4(),
+                part_id=part_id,
+                widget_id=widget_id,
+                directive_ref=directive_ref,
+                params=params,
+                position=position,
+                status=status,
+                created_at=now(),
+            )
+            self._usages[key] = record
+            return record
+        updated = replace(
+            existing,
+            widget_id=widget_id,
+            params=params,
+            position=position,
+            status=status,
+        )
+        self._usages[key] = updated
+        return updated
 
 
 class FakeReportRepository(ReportRepositoryProtocol):

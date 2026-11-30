@@ -20,6 +20,7 @@ from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
@@ -102,6 +103,7 @@ async def test_generate_publish_and_watchdog_refund(
     assert len(part_ids) == 3
     notifier = FakeProgressNotifier()
     pipeline = StubPipeline(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,

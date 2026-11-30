@@ -66,7 +66,13 @@ class DocumentRepositoryProtocol(Protocol):
 
     async def count_active(self, owner_id: UUID, *, exclude: UUID | None = None) -> int: ...
 
-    async def refresh_status(self, document_id: UUID) -> None: ...
+    async def lock(self, document_id: UUID) -> DocumentRecord | None: ...
+
+    async def refresh_status(
+        self, document_id: UUID, *, generation_start_index: int | None = None
+    ) -> DocumentRecord | None:
+        """Return the document only when the selected generation transitions to terminal."""
+        ...
 
     async def set_generation_start(self, document_id: UUID, index: int) -> None: ...
 
@@ -105,6 +111,14 @@ class DocumentPartRepositoryProtocol(Protocol):
 
     async def touch(self, part_id: UUID) -> None: ...
 
+    async def claim_stale_pending_widgets(self, *, older_than: timedelta, limit: int) -> list[UUID]:
+        """Advance the recovery timestamp for stale published parts with pending widget usages."""
+        ...
+
+    async def mark_pending_widget_activity(self, part_id: UUID) -> bool:
+        """Record that widget finishing started on a published part."""
+        ...
+
     async def list_by_document(self, document_id: UUID) -> list[PartRecord]: ...
 
     async def has_published_since(self, document_id: UUID, start_index: int) -> bool:
@@ -127,6 +141,14 @@ class DocumentPartRepositoryProtocol(Protocol):
         bump_attempts: bool = False,
         content: dict[str, JsonValue] | None = None,
     ) -> bool: ...
+
+    async def update_content(self, part_id: UUID, content: dict[str, JsonValue]) -> bool:
+        """Replace the stored content of a part without touching its status.
+
+        Story 2.7.4 rewrites one finished widget slot of an already published
+        part, so the status and the watchdog anchor must stay untouched.
+        """
+        ...
 
 
 class ImageRepositoryProtocol(Protocol):

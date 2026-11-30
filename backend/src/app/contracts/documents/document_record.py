@@ -27,3 +27,13 @@ class DocumentRecord:
     updated_at: datetime
     error_detail: str | None = None
     generation_start_index: int = 0
+    scoped_progress_from_index: int | None = None
+
+    @property
+    def progress_generation_index(self) -> int | None:
+        return self.progress_stream_index(self.generation_start_index)
+
+    def progress_stream_index(self, generation_start_index: int) -> int | None:
+        if self.scoped_progress_from_index is None or generation_start_index < self.scoped_progress_from_index:
+            return None
+        return generation_start_index

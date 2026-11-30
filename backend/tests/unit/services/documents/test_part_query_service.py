@@ -156,3 +156,54 @@ async def test_unpublished_part_has_no_content() -> None:
         storage=FakeObjectStorageClient(),
     )
     assert (await service.get(user_id=user, part_id=part.id)).content is None
+
+
+async def test_the_stored_widget_kind_decides_the_shape_of_the_slot() -> None:
+    user, doc = uuid4(), uuid4()
+    parts, images, materials, widgets = (
+        FakeDocumentPartRepository(),
+        FakeImageRepository(),
+        FakeUserMaterialRepository(),
+        FakeWidgetRepository(),
+    )
+    await materials.create(user_id=user, document_id=doc, role=MaterialRole.SHARED)
+    code = await widgets.create(kind=WidgetKind.CODE, source_tsx="export default 1", compiled_js="export default 1")
+    (part,) = await parts.add_many(
+        doc,
+        [PartDraft(index=0, title="Page", topic_ids=[], source_markdown="x", token_count=1, quota_period_start=None)],
+    )
+    # The slot claims a config widget, but the stored widget is a code one.
+    original: dict[str, Any] = {
+        "schema_version": 1,
+        "title": "Page",
+        "markdown": "text",
+        "widgets": {
+            "w1": {
+                "status": "ready",
+                "kind": "config",
+                "title": "Code",
+                "widget_id": str(code.id),
+                "primitive_id": "graph",
+                "mode": "default",
+                "params": {"x": 1},
+            }
+        },
+        "quizzes": [],
+    }
+    parts._parts[part.id] = replace(part, status=PartStatus.PUBLISHED, content=original)
+    service = _service(
+        parts=parts,
+        images=images,
+        materials=materials,
+        widgets=widgets,
+        storage=FakeObjectStorageClient(),
+    )
+
+    details = await service.get(user_id=user, part_id=part.id)
+
+    assert details.content is not None
+    public = PartContentOut.model_validate(details.content).model_dump()
+    assert public["widgets"]["w1"]["kind"] == "code"
+    assert public["widgets"]["w1"]["compiled_js"] == "export default 1"
+    assert "primitive_id" not in public["widgets"]["w1"]
+    assert public["widgets"]["w1"]["params"] == {"x": 1}

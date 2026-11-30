@@ -113,7 +113,7 @@ class MainPassService:
             draft = draft.model_copy(update={"directives": [by_ref[m.ref] for m in markers]})
             result = MainPassResult(
                 draft=draft.to_draft(),
-                spans=locate_spans(draft.directives, payload.part_markdown),
+                spans=locate_spans(draft.directives, payload.part_markdown, payload.source_ranges),
                 image_ids=self._image_ids(draft, payload.images),
             )
             logger.info(

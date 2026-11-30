@@ -4,7 +4,13 @@ from typing import Protocol
 from uuid import UUID
 
 from src.app.contracts.documents.statuses import DocumentErrorCode
-from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress import ProgressEvent, ProgressEventType
+
+
+class DurableProgressPublisher(Protocol):
+    async def publish_once(self, event: ProgressEvent, event_id: UUID) -> str | None:
+        """Append a durable event or acknowledge an earlier append of the same event."""
+        ...
 
 
 class ProgressNotifier(Protocol):
@@ -19,4 +25,6 @@ class ProgressNotifier(Protocol):
         stage: str | None = None,
         message: str = "",
         error_code: DocumentErrorCode | None = None,
+        key_terms: tuple[str, ...] | None = None,
+        generation_index: int | None = None,
     ) -> str | None: ...

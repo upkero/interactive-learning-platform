@@ -6,13 +6,13 @@ import httpx
 import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from src.app.bootstrap.pipeline_components import PipelineComponents
+from src.app.bootstrap.widget_resolver_components import WidgetResolverComponents
 from src.app.core.clock import SystemClock
 from src.app.core.settings.app import get_app_settings
-from src.app.core.settings.auth import AuthSettings, get_auth_settings
 from src.app.core.settings.celery import get_celery_settings
-from src.app.core.settings.codegen import get_codegen_settings
 from src.app.core.settings.embeddings import EmbeddingsSettings, get_embeddings_settings
-from src.app.core.settings.ingest import IngestSettings, get_ingest_settings
+from src.app.core.settings.ingest import get_ingest_settings
 from src.app.core.settings.llm import (
     CheapLLMSettings,
     LLMSettings,
@@ -21,14 +21,10 @@ from src.app.core.settings.llm import (
     get_llm_settings,
 )
 from src.app.core.settings.normalizer import get_normalizer_settings
-from src.app.core.settings.processing import ProcessingSettings, get_processing_settings
 from src.app.core.settings.progress import get_progress_settings
-from src.app.core.settings.quota import QuotaSettings, get_quota_settings
 from src.app.core.settings.redis_utils import create_embeddings_redis_pool
-from src.app.core.settings.reports import ReportsSettings, get_reports_settings
 from src.app.core.settings.sandbox import get_sandbox_settings
 from src.app.core.settings.smtp import get_smtp_settings
-from src.app.core.settings.solver import SolverSettings, get_solver_settings
 from src.app.core.settings.storage import get_storage_settings
 from src.app.core.settings.upload import get_upload_settings
 from src.app.db.parsing_lease import PostgresParsingLease
@@ -45,29 +41,24 @@ from src.app.ingest.splitting import SplitLimits
 from src.app.ingest.tokens import get_token_counter
 from src.app.interfaces.embeddings.embedding_service import EmbeddingServiceInterface
 from src.app.interfaces.llm.llm_client import LLMClient
-from src.app.interfaces.observability.metrics_collector import MetricsCollector
 from src.app.interfaces.sandbox.sandbox import Sandbox
-from src.app.interfaces.services.part_pipeline import PartPipeline
 from src.app.interfaces.storage.object_storage_client import ObjectStorageClient
 from src.app.llm.factory import create_llm_client
 from src.app.llm.instrumented_llm_client import InstrumentedLLMClient
 from src.app.observability.decision_log import DecisionLog
 from src.app.observability.notification_claims import RedisNotificationClaims
 from src.app.observability.progress_notifier import RedisProgressNotifier
-from src.app.observability.prometheus_metrics_collector import PrometheusMetricsCollector
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
 from src.app.repositories.generation_ledger_repository import GenerationLedgerRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.image_repository import ImageRepository
-from src.app.repositories.primitive_repository import PrimitiveRepository
 from src.app.repositories.quiz_attempt_repository import QuizAttemptRepository
 from src.app.repositories.report_repository import ReportRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
-from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
 from src.app.repositories.widget_library_repository import WidgetLibraryRepository
 from src.app.repositories.widget_repository import WidgetRepository
-from src.app.repositories.widget_search_repository import WidgetSearchRepository
 from src.app.repositories.widget_usage_repository import WidgetUsageRepository
 from src.app.sandbox.http_sandbox_client import HttpSandboxClient
 from src.app.sandbox.instrumented_sandbox import InstrumentedSandbox
@@ -86,31 +77,19 @@ from src.app.services.documents.topic_segmenter import TopicSegmenter
 from src.app.services.documents.upload_service import UploadService
 from src.app.services.notifications.email_sender import EmailSender
 from src.app.services.notifications.notification_service import NotificationService
+from src.app.services.progress.generation_progress import GenerationProgressRelay
 from src.app.services.progress.progress_reader import ProgressReader
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.quota.quota_service import QuotaService
 from src.app.services.reports.report_service import ReportService
 from src.app.services.sharing.sharing_service import SharingService
-from src.app.services.solver.codegen.code_generator import CodeGenerator
-from src.app.services.solver.codegen.judge import Judge
-from src.app.services.solver.codegen.schemas import load_design_catalog
 from src.app.services.solver.library.library_normalizer import LibraryNormalizer
-from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
-from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.pipeline.part_recovery import PartRecovery
-from src.app.services.solver.pipeline.stub_pipeline import StubPipeline
 from src.app.services.solver.pipeline.watchdog import Watchdog
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerator
 from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier
-from src.app.services.solver.resolver.config_assembler import ConfigAssembler
-from src.app.services.solver.resolver.config_validator import ConfigValidator
-from src.app.services.solver.resolver.describer import Describer
-from src.app.services.solver.resolver.instrumented_resolver import InstrumentedResolver
-from src.app.services.solver.resolver.reranker import Reranker
-from src.app.services.solver.resolver.synthesis import CodegenSynthesizer
 from src.app.services.solver.search.embedding_service import EmbeddingService
 from src.app.services.solver.search.instrumented_embedding_service import InstrumentedEmbeddingService
-from src.app.services.solver.search.widget_search import WidgetSearch
 from src.app.services.users.profile_service import ProfileService
 from src.app.storage.s3_object_storage_client import S3ObjectStorageClient, build_ping_client, build_s3_client
 from src.app.tasks.dispatcher import CeleryTaskDispatcher
@@ -123,30 +102,8 @@ def _build_docling_parser() -> IngestDocumentParser:
     return DoclingParser(artifacts_path=get_ingest_settings().docling_artifacts_path)
 
 
-class ApplicationContainer:
+class ApplicationContainer(WidgetResolverComponents, PipelineComponents):
     """Composition root: the only place concrete classes are constructed."""
-
-    # -- settings -----------------------------------------------------------
-
-    @cached_property
-    def auth_settings(self) -> AuthSettings:
-        return get_auth_settings()
-
-    @cached_property
-    def processing_settings(self) -> ProcessingSettings:
-        return get_processing_settings()
-
-    @cached_property
-    def ingest_settings(self) -> IngestSettings:
-        return get_ingest_settings()
-
-    @cached_property
-    def reports_settings(self) -> ReportsSettings:
-        return get_reports_settings()
-
-    @cached_property
-    def quota_settings(self) -> QuotaSettings:
-        return get_quota_settings()
 
     # -- services -----------------------------------------------------------
 
@@ -189,6 +146,7 @@ class ApplicationContainer:
     @cached_property
     def part_recovery(self) -> PartRecovery:
         return PartRecovery(
+            outbox=GenerationProgressRepository,
             session_factory=self.session_factory,
             parts=DocumentPartRepository,
             documents=DocumentRepository,
@@ -210,19 +168,6 @@ class ApplicationContainer:
             metrics=self.metrics_collector,
             parsing_lease=PostgresParsingLease(self._db_engine),
             notifier=self.progress_notifier,
-        )
-
-    @cached_property
-    def processing_pipeline(self) -> PartPipeline:
-        return StubPipeline(
-            session_factory=self.session_factory,
-            parts=DocumentPartRepository,
-            documents=DocumentRepository,
-            ledger=self.quota_ledger,
-            notifier=self.progress_notifier,
-            users=UserRepository,
-            notifications=self.notification_service,
-            metrics=self.metrics_collector,
         )
 
     @cached_property
@@ -326,7 +271,6 @@ class ApplicationContainer:
             dispatcher=self.task_dispatcher,
             settings=self.processing_settings,
             notification_claims=self.notification_claims,
-            progress_notifier=self.progress_notifier,
         )
 
     @cached_property
@@ -390,10 +334,6 @@ class ApplicationContainer:
         return get_embeddings_settings()
 
     @cached_property
-    def solver_settings(self) -> SolverSettings:
-        return get_solver_settings()
-
-    @cached_property
     def embeddings_redis(self) -> aioredis.Redis:
         """Dedicated cache DB: flushing it must not touch broker, progress, or rate limits.
 
@@ -438,116 +378,12 @@ class ApplicationContainer:
         )
 
     @cached_property
-    def widget_search(self) -> WidgetSearch:
-        """Widget search by intent."""
-        return WidgetSearch(
-            session_factory=self.session_factory,
-            embeddings=self.embedding_service,
-            settings=self.solver_settings,
-            metrics=self.metrics_collector,
-            search_repo=WidgetSearchRepository,
-            widget_repo=WidgetRepository,
-            primitive_repo=PrimitiveRepository,
-        )
-
-    @cached_property
-    def primitive_catalog_loader(self) -> PrimitiveCatalogLoader:
-        """Loader of the primitive catalog (story 2.4).
-
-        The snapshot is read from the ``primitives`` table on first use and
-        then reused by the config assembler and the config validator.
-        """
-        return PrimitiveCatalogLoader(
-            session_factory=self.session_factory,
-            primitive_repo=PrimitiveRepository,
-        )
-
-    @cached_property
-    def reranker(self) -> Reranker:
-        """Cheap model reranker for widget candidates (story 2.4.1)."""
-        return Reranker(cheap_llm=self.cheap_llm)
-
-    @cached_property
-    def config_assembler(self) -> ConfigAssembler:
-        """Builds and fixes widget configurations (story 2.4.2, 2.4.3)."""
-        return ConfigAssembler(
-            main_llm=self.main_llm,
-            catalog=self.primitive_catalog_loader,
-        )
-
-    @cached_property
-    def config_validator(self) -> ConfigValidator:
-        """Validates configurations against schema and intent (story 2.4.4)."""
-        return ConfigValidator(
-            cheap_llm=self.cheap_llm,
-            catalog=self.primitive_catalog_loader,
-        )
-
-    @cached_property
-    def widget_library(self) -> WidgetLibrary:
-        """Facade for widget library operations (story 2.4)."""
-        return WidgetLibrary(
-            session_factory=self.session_factory,
-            widget_repo=WidgetRepository,
-            widget_desc_repo=WidgetDescriptionRepository,
-            widget_usage_repo=WidgetUsageRepository,
-            primitive_repo=PrimitiveRepository,
-        )
-
-    @cached_property
-    def describer(self) -> Describer:
-        """Generates descriptions for new widgets (story 2.4.6)."""
-        return Describer(cheap_llm=self.cheap_llm, code_llm=self.code_description_llm)
-
-    @cached_property
-    def widget_resolver(self) -> InstrumentedResolver:
-        """Full resolver with degradation and instrumentation (story 2.4)."""
-        return InstrumentedResolver(
-            search=self.widget_search,
-            reranker=self.reranker,
-            assembler=self.config_assembler,
-            validator=self.config_validator,
-            library=self.widget_library,
-            describer=self.describer,
-            embeddings=self.embedding_service,
-            code_generator=self.codegen_synthesizer if self.solver_settings.synth_enabled else None,
-            decision_log=self.decision_log,
-        )
-
-    @cached_property
-    def codegen_synthesizer(self) -> CodegenSynthesizer:
-        return CodegenSynthesizer(generator=self.code_generator, library=self.widget_library)
-
-    @cached_property
-    def decision_log(self) -> DecisionLog:
-        """Decision log for resolver observability (story 1.8)."""
-        from src.app.observability.decision_log import DecisionLog
-
-        return DecisionLog(metrics=self.metrics_collector)
-
-    @cached_property
-    def metrics_collector(self) -> MetricsCollector:
-        return PrometheusMetricsCollector()
-
-    @cached_property
     def sandbox(self) -> Sandbox:
         settings = get_sandbox_settings()
         return InstrumentedSandbox(
             client=HttpSandboxClient(client=httpx.AsyncClient(base_url=settings.url, timeout=settings.timeout_seconds)),
             logger=getLogger("grasp.sandbox"),
             metrics=self.metrics_collector,
-        )
-
-    @cached_property
-    def code_generator(self) -> CodeGenerator:
-        catalog = load_design_catalog()
-        return CodeGenerator(
-            llm=self.main_llm,
-            sandbox=self.sandbox,
-            judge=Judge(llm=self.main_llm, catalog=catalog),
-            catalog=catalog,
-            settings=get_codegen_settings(),
-            decisions=self.decision_log,
         )
 
     @cached_property
@@ -609,8 +445,18 @@ class ApplicationContainer:
         return client
 
     @cached_property
+    def generation_progress(self) -> GenerationProgressRelay:
+        return GenerationProgressRelay(
+            outbox=GenerationProgressRepository,
+            session_factory=self.session_factory,
+            documents=DocumentRepository,
+            publisher=self.progress_notifier,
+            notifications=self.notification_service,
+        )
+
+    @cached_property
     def progress_reader(self) -> ProgressReader:
-        return ProgressReader(self.progress_redis)
+        return ProgressReader(self.progress_redis, self.generation_progress.has_pending)
 
     @cached_property
     def notification_claims(self) -> RedisNotificationClaims:

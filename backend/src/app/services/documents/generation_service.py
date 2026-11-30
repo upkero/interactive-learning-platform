@@ -39,7 +39,6 @@ from src.app.interfaces.repositories.documents import (
 )
 from src.app.interfaces.repositories.users import UserRepositoryProtocol
 from src.app.interfaces.services.part_planner import PartPlanner
-from src.app.interfaces.services.progress_notifier import ProgressNotifier
 from src.app.interfaces.services.task_dispatcher import TaskDispatcher
 from src.app.interfaces.storage.object_storage_client import ObjectStorageClient
 from src.app.services.documents.document_query_service import READABLE_STATUSES
@@ -65,7 +64,6 @@ class GenerationService:
         dispatcher: TaskDispatcher,
         settings: ProcessingSettings,
         notification_claims: NotificationClaims,
-        progress_notifier: ProgressNotifier,
     ) -> None:
         self._session_factory = session_factory
         self._documents = documents
@@ -78,7 +76,6 @@ class GenerationService:
         self._dispatcher = dispatcher
         self._settings = settings
         self._notification_claims = notification_claims
-        self._progress_notifier = progress_notifier
 
     async def start(self, command: GenerationCommand) -> GenerationStarted:
         user_id, document_id, topic_ids, answers = (
@@ -117,6 +114,7 @@ class GenerationService:
                     title=part.title,
                     topic_ids=list(part.topic_ids),
                     source_markdown=part.markdown,
+                    source_ranges=part.source_ranges,
                     token_count=part.tokens,
                     quota_period_start=quota.period.start,
                     profile=profile,
@@ -131,7 +129,6 @@ class GenerationService:
             await self._notification_claims.reset(document_id)
         except RedisError:
             logger.warning("notification.reset_failed", extra={"document_id": str(document_id)}, exc_info=True)
-        await self._progress_notifier.reset(document_id)
         for index, part in enumerate(created):
             await self._dispatcher.enqueue_part(part.id, high=index == 0)
         return GenerationStarted(document_id, tuple(p.id for p in created), len(created), quota.available)

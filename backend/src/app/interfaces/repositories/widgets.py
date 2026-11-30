@@ -120,6 +120,21 @@ class WidgetUsageRepositoryProtocol(Protocol):
 
     async def set_status(self, usage_id: UUID, status: UsageStatus) -> None: ...
 
+    async def upsert(
+        self,
+        part_id: UUID,
+        directive_ref: str,
+        *,
+        widget_id: UUID | None,
+        params: dict[str, Any] | None,
+        position: int,
+        status: UsageStatus,
+    ) -> WidgetUsageRecord: ...
+
+    async def list_pending(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        """Pending usages of one part, ordered by their position in the page."""
+        ...
+
 
 class ReportRepositoryProtocol(Protocol):
     """Public API of the reports table access."""

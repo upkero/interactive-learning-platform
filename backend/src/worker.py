@@ -7,7 +7,7 @@ from kombu import Exchange, Queue
 
 from src.app.core.logging import setup_logging
 from src.app.core.settings.app import get_app_settings
-from src.app.core.settings.celery import get_celery_settings
+from src.app.core.settings.celery import TASK_SOFT_TIME_LIMIT_SECONDS, get_celery_settings
 from src.app.core.settings.embeddings import get_embeddings_settings
 from src.app.core.settings.logging import get_logging_settings
 from src.app.core.settings.progress import get_progress_settings
@@ -52,7 +52,7 @@ celery_app.conf.update(
     accept_content=["json"],
     task_acks_late=True,
     worker_prefetch_multiplier=1,
-    task_soft_time_limit=300,
+    task_soft_time_limit=TASK_SOFT_TIME_LIMIT_SECONDS,
     task_time_limit=330,
     task_default_queue=PARTS_QUEUE,
     task_queues=tuple(

@@ -114,30 +114,36 @@ class PartQueryService:
             return
         widget_ids = [widget_id for _, widget_id in directives.values()]
         records = {record.id: record for record in await widgets.get_many(widget_ids)}
-        code_usages = {}
-        if any(record.kind is WidgetKind.CODE for record in records.values()):
-            code_usages = {
-                (usage.directive_ref, usage.widget_id): usage.params
-                for usage in await usages.list_ready_for_part(part_id)
-            }
+        if not records:
+            return
+        usage_params = {
+            (usage.directive_ref, usage.widget_id): usage.params for usage in await usages.list_ready_for_part(part_id)
+        }
 
         for ref, (directive, widget_id) in directives.items():
             widget = records.get(widget_id)
             if widget is None:
                 continue
+            params = usage_params.get((ref, widget_id))
+            if params is None:
+                params = directive.get("params")
+            if params is None:
+                params = widget.params
             if widget.kind is WidgetKind.CODE:
-                params = code_usages.get((ref, widget_id))
-                if params is None:
-                    params = directive.get("params")
+                directive.pop("primitive_id", None)
+                directive["kind"] = "code"
                 mode = widget.mode or directive.get("mode")
                 directive.update(
                     compiled_js=widget.compiled_js,
                     mode=mode if mode in ("watch", "steps", "predict") else "steps",
-                    params=params if params is not None else widget.params or {},
+                    params=params if params is not None else {},
                     labels=widget.labels if widget.labels is not None else directive.get("labels", {}),
                 )
             else:
-                directive.update(primitive_id=widget.primitive_id, mode=widget.mode, params=widget.params)
+                directive.pop("compiled_js", None)
+                directive.pop("labels", None)
+                directive["kind"] = "config"
+                directive.update(primitive_id=widget.primitive_id, mode=widget.mode, params=params)
 
     async def _fill_images(
         self,

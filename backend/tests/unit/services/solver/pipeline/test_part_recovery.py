@@ -51,7 +51,7 @@ async def test_exhausted_attempt_is_failed_and_refunded_once() -> None:
     assert case.documents.refreshed == [case.part.document_id]
     assert case.dispatcher.calls == []
     assert stages(case) == [
-        (ProgressEventType.PART_STATUS, PartStatus.FAILED.value),
+        (ProgressEventType.ERROR, PartStatus.FAILED.value),
         (ProgressEventType.DOCUMENT_DONE, DocumentStatus.FAILED.value),
     ]
     document = await case.documents.get(case.document.id)
@@ -64,7 +64,7 @@ async def test_pipeline_error_publishes_failed_and_document_done() -> None:
     part = await case.parts.get(case.part.id)
     assert part is not None and part.status is PartStatus.FAILED and part.error == "pipeline_error"
     assert stages(case) == [
-        (ProgressEventType.PART_STATUS, PartStatus.FAILED.value),
+        (ProgressEventType.ERROR, PartStatus.FAILED.value),
         (ProgressEventType.DOCUMENT_DONE, DocumentStatus.FAILED.value),
     ]
 
@@ -79,7 +79,7 @@ async def test_requeue_events_are_published_after_commit() -> None:
 async def test_failure_events_are_published_after_commit() -> None:
     case = await build_recovery(PartStatus.MAIN_PASS, 2)
     await case.recovery.fail(case.part.id, reason="pipeline_error")
-    assert case.session.committed == 1
+    assert case.session.committed == 2
     assert case.notifier.committed_at_emit == [1, 1]
 
 
@@ -102,17 +102,18 @@ async def test_recovery_messages_use_owner_locale() -> None:
     await case.recovery.fail(case.part.id, reason="pipeline_error")
     messages = [event[4] for event in case.notifier.events]
     assert all(message and "{" not in message for message in messages)
+    assert "Part 1 failed, generation returned" in messages
     assert "Could not prepare your material" in messages
 
 
 async def test_recovery_notifies_only_after_last_part_fails() -> None:
     case = await build_recovery(PartStatus.MAIN_PASS, 2)
     notifications = FakeDocumentNotifications()
-    case.recovery._notifications = notifications
+    case.recovery._relay._notifications = notifications
     await case.recovery.fail(case.part.id, reason="watchdog")
     await case.recovery.fail(case.part.id, reason="duplicate")
     assert notifications.completed == [case.document.id]
-    assert case.session.committed == 2
+    assert case.session.committed == 4
 
 
 async def test_failed_rerun_uses_failure_message_when_old_material_exists() -> None:
@@ -147,6 +148,13 @@ async def test_failed_rerun_uses_failure_message_when_old_material_exists() -> N
     assert document is not None and document.status is DocumentStatus.DONE
 
 
+async def test_recovery_does_not_repeat_a_completed_document_event() -> None:
+    case = await build_recovery(PartStatus.MAIN_PASS, 2)
+    await case.documents.set_status(case.document.id, DocumentStatus.DONE)
+    await case.recovery.retry_or_fail(case.part.id, reason="pipeline_error")
+    assert stages(case) == [(ProgressEventType.ERROR, PartStatus.FAILED.value)]
+
+
 async def test_recovery_sends_failure_email_with_refund_message() -> None:
     case = await build_recovery(PartStatus.MAIN_PASS, 2)
     users = FakeUserRepository()
@@ -155,7 +163,7 @@ async def test_recovery_sends_failure_email_with_refund_message() -> None:
     users.attach_document(case.document.id, case.document.owner_id)
     sender = FakeEmailSender()
     case.recovery._users = lambda _: users
-    case.recovery._notifications = NotificationService(
+    case.recovery._relay._notifications = NotificationService(
         session_factory=cast(async_sessionmaker[AsyncSession], lambda: case.session),
         users=lambda _: users,
         documents=lambda _: case.documents,
