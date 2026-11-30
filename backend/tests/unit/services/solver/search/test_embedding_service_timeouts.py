@@ -409,17 +409,13 @@ async def test_container_embedding_service_returns_vector_on_silent_server_with_
         )
 
         monkeypatch.setattr(container_module, "get_embeddings_settings", lambda: settings)
-        monkeypatch.setattr(
-            container_module,
-            "PrometheusMetricsCollector",
-            lambda: RecordingMetricsCollector(),
-        )
         get_embeddings_settings.cache_clear()
 
         embedder = FakeEmbedder()
         monkeypatch.setattr(container_module, "LazyEmbedder", lambda *args, **kwargs: embedder)
 
         container = ApplicationContainer()
+        container.__dict__["metrics_collector"] = RecordingMetricsCollector()
         try:
             service = container.embedding_service
 
