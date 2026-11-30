@@ -21,8 +21,8 @@ from src.app.contracts.pipeline.page_content import (
 from src.app.contracts.pipeline.part_context import PartContext
 from src.app.contracts.solver.main_pass import MainPassResult
 from src.app.services.solver.main_pass.directive_parser import extract_markers
+from src.app.services.solver.pipeline.markdown_headings import section_headings
 
-_HEADING = re.compile(r"^[ ]{0,3}(#{2,3})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _FENCE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
 _QUIZ_DIRECTIVE = re.compile(r"^[ ]{0,3}::quiz\{ref\s*=\s*(?:\"([^\"]+)\"|'([^']+)')[ \t]*\}[ \t]*$")
 
@@ -38,14 +38,6 @@ _ANSWER_FIELDS: dict[str, tuple[str, ...]] = {
     "ordering": ("correct_order", "explanation", "common_mistakes"),
     "numeric": ("answer", "tolerance", "given", "steps", "explanation", "common_mistakes"),
 }
-
-
-@dataclass(frozen=True, slots=True)
-class _Heading:
-    level: int
-    title: str
-    start: int
-    end: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,61 +62,6 @@ def _fence_end(line: str, fence: _Fence) -> bool:
     if marker[0] != fence.marker or len(marker) < fence.length:
         return False
     return not line[match.end() :].strip()
-
-
-def _iter_headings(markdown: str) -> list[_Heading]:
-    """Extract level-2/3 headings outside fenced code blocks."""
-    headings: list[_Heading] = []
-    fence: _Fence | None = None
-    offset = 0
-    for line in markdown.splitlines(keepends=True):
-        line_start = offset
-        stripped = line.rstrip("\r\n")
-        line_end = offset + len(stripped)  # end of heading text, not including newline
-        if fence is not None:
-            if _fence_end(stripped, fence):
-                fence = None
-        else:
-            opened = _fence_start(stripped)
-            if opened is not None:
-                fence = opened
-            else:
-                match = _HEADING.match(stripped)
-                if match is not None:
-                    headings.append(
-                        _Heading(
-                            level=len(match.group(1)),
-                            title=match.group(2).rstrip(),
-                            start=line_start,
-                            end=line_end,
-                        )
-                    )
-        offset += len(line)
-    return headings
-
-
-class _Slugger:
-    """Stateful GitHub-compatible heading slugger (matches github-slugger/rehype-slug)."""
-
-    def __init__(self) -> None:
-        self._counts: dict[str, int] = {}
-
-    def slug(self, title: str) -> str:
-        # Normalize: NFKC, lowercase
-        normalized = unicodedata.normalize("NFKC", title).lower()
-        # Keep only alphanumeric, space, hyphen, underscore
-        kept: list[str] = []
-        for char in normalized:
-            category = unicodedata.category(char)
-            if char == " " or char == "-" or char == "_" or category[0] in {"L", "N"}:
-                kept.append(char)
-        # Replace spaces with hyphens
-        base = "".join(kept).replace(" ", "-")
-        # Get current count and increment
-        count = self._counts.get(base, 0)
-        self._counts[base] = count + 1
-        # First occurrence: no suffix; subsequent: -1, -2, ...
-        return base if count == 0 else f"{base}-{count}"
 
 
 def _walk_topics(topics: tuple[TopicNode, ...]) -> list[TopicNode]:
@@ -163,7 +100,7 @@ def _build_sections(
     removed_lines: list[tuple[int, int]],
 ) -> tuple[PageSection, ...]:
     """Build sections and link renamed headings to source topics."""
-    headings = _iter_headings(markdown)
+    headings = section_headings(markdown)
     topics = _walk_topics(context.topics)
     topics_by_title: dict[str, list[TopicNode]] = {}
     for t in topics:
@@ -172,13 +109,14 @@ def _build_sections(
     markers, _ = extract_markers(result.draft.markdown)
     source_spans = {span.ref: span for span in result.spans if span.start is not None and span.end is not None}
     boundaries = [*(_original_offset(heading.start, removed_lines) for heading in headings), len(result.draft.markdown)]
-    slugger = _Slugger()
     sections: list[PageSection] = []
 
     for index, heading in enumerate(headings):
         section_start, section_end = boundaries[index : index + 2]
         topic: TopicNode | None = None
         title_matches = topics_by_title.get(_normalized_title(heading.title), [])
+        if not title_matches:
+            title_matches = topics_by_title.get(_normalized_title(heading.rendered_text), [])
         if title_matches:
             topic = title_matches[0]
 
@@ -195,7 +133,7 @@ def _build_sections(
         sections.append(
             PageSection(
                 title=heading.title,
-                anchor=slugger.slug(heading.title),
+                anchor=heading.anchor,
                 topic_id=topic.id if topic is not None else None,
                 source_span=SourceRange(start=topic.start, end=topic.end) if topic is not None else None,
                 page=topic.page if topic is not None else None,

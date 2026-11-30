@@ -207,9 +207,10 @@ def _mask_inline_code(token: Token, lines: list[str], masked: list[str]) -> None
             masked[number] = lines[number][:start] + hidden + lines[number][start + len(plain) :]
 
 
-def _markdown_parser() -> MarkdownIt:
+def create_solver_markdown_parser() -> MarkdownIt:
+    """Configure CommonMark with the solver's remark-directive boundaries."""
     parser = MarkdownIt("commonmark")
-    parser.block.ruler.before("paragraph", "solver_directive", _directive_block, {"alt": ["paragraph"]})
+    parser.block.ruler.before("lheading", "solver_directive", _directive_block, {"alt": ["paragraph"]})
     parser.inline.ruler.at("backticks", _backtick_with_offsets)
     parser.inline.add_terminator_char(":")
     parser.inline.ruler.before("text", "solver_inline_directive", _inline_directive)
@@ -223,7 +224,7 @@ def _markdown_context(
     directives: dict[int, int] = {}
     masked = lines.copy()
     inline_removals: list[tuple[_Removal, int]] = []
-    for token in _markdown_parser().parse(markdown):
+    for token in create_solver_markdown_parser().parse(markdown):
         if token.map is None:
             continue
         number = token.map[0]
@@ -517,7 +518,7 @@ def sanitize_draft(
 def _markdown_structure(markdown: str) -> list[tuple[object, ...]]:
     """Compare syntax that would change rendering, ignoring literal text nodes."""
     structure: list[tuple[object, ...]] = []
-    for block in _markdown_parser().parse(markdown):
+    for block in create_solver_markdown_parser().parse(markdown):
         content = block.content if block.type in {"code_block", "fence", "solver_directive", "html_block"} else ""
         structure.append((block.type, block.tag, content, block.info, block.hidden, block.attrs))
         for inline in block.children or []:

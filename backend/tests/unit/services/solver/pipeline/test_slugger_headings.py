@@ -2,16 +2,15 @@
 
 import pytest
 
-from src.app.services.solver.pipeline.page_assembler import _iter_headings, _Slugger
+from src.app.services.solver.pipeline.markdown_headings import _Slugger, section_headings
 
 pytestmark = pytest.mark.unit
 
 
 class TestSlugger:
-    def test_nfkc_normalization(self) -> None:
+    def test_fullwidth_characters_stay_fullwidth(self) -> None:
         slugger = _Slugger()
-        # NFKC: fullwidth chars -> normal
-        assert slugger.slug("Ｈｅｌｌｏ") == "hello"  # noqa: RUF001
+        assert slugger.slug("Ｈｅｌｌｏ") == "ｈｅｌｌｏ"  # noqa: RUF001
 
     def test_unicode_letters_digits_kept(self) -> None:
         slugger = _Slugger()
@@ -56,41 +55,37 @@ class TestSlugger:
 class TestIterHeadings:
     def test_extracts_h2_and_h3(self) -> None:
         md = "## H2\n\n### H3\n\n## Another H2"
-        headings = _iter_headings(md)
+        headings = section_headings(md)
         assert len(headings) == 3
-        assert headings[0].level == 2
         assert headings[0].title == "H2"
-        assert headings[1].level == 3
         assert headings[1].title == "H3"
-        assert headings[2].level == 2
         assert headings[2].title == "Another H2"
 
     def test_skips_h1(self) -> None:
         md = "# H1\n\n## H2"
-        headings = _iter_headings(md)
+        headings = section_headings(md)
         assert len(headings) == 1
         assert headings[0].title == "H2"
 
     def test_skips_inside_code_fence(self) -> None:
         md = "## Real\n\n```\n## Fake\n```\n\n## Also Real"
-        headings = _iter_headings(md)
+        headings = section_headings(md)
         assert len(headings) == 2
         assert headings[0].title == "Real"
         assert headings[1].title == "Also Real"
 
     def test_skips_indented_code(self) -> None:
         md = "## Real\n\n    ## Indented Code\n\n## Also Real"
-        headings = _iter_headings(md)
+        headings = section_headings(md)
         assert len(headings) == 2
 
     def test_preserves_exact_title_text(self) -> None:
         md = "##  Spaces  \n\n### Special: chars!"
-        headings = _iter_headings(md)
+        headings = section_headings(md)
         assert headings[0].title == "Spaces"
         assert headings[1].title == "Special: chars!"
 
-    def test_returns_byte_offsets(self) -> None:
-        md = "## Heading\n"
-        headings = _iter_headings(md)
-        assert headings[0].start == 0
-        assert headings[0].end == 10
+    def test_heading_offset_counts_only_commonmark_line_endings(self) -> None:
+        md = "Intro with a Unicode separator \u2028.\r\n\r> - ## Title\n"
+        (heading,) = section_headings(md)
+        assert heading.start == md.index("> -")
