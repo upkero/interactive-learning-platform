@@ -77,8 +77,8 @@ def _normalized_title(title: str) -> str:
     return " ".join(normalized.split())
 
 
-def _topic_for_source_offset(topics: list[TopicNode], offset: int) -> TopicNode | None:
-    matches = [topic for topic in topics if topic.start <= offset < topic.end]
+def _topic_for_source_offset(topics: list[TopicNode], offset: int, *, end: int | None = None) -> TopicNode | None:
+    matches = [topic for topic in topics if topic.start <= offset < topic.end and (end is None or end <= topic.end)]
     if not matches:
         return None
     return min(matches, key=lambda topic: topic.end - topic.start)
@@ -99,7 +99,7 @@ def _build_sections(
     result: MainPassResult,
     removed_lines: list[tuple[int, int]],
 ) -> tuple[PageSection, ...]:
-    """Build sections and link renamed headings to source topics."""
+    """Build sections and resolve source topics by title and directive span."""
     headings = section_headings(markdown)
     topics = _walk_topics(context.topics)
     topics_by_title: dict[str, list[TopicNode]] = {}
@@ -117,16 +117,17 @@ def _build_sections(
         title_matches = topics_by_title.get(_normalized_title(heading.title), [])
         if not title_matches:
             title_matches = topics_by_title.get(_normalized_title(heading.rendered_text), [])
-        if title_matches:
+        if len(title_matches) == 1:
             topic = title_matches[0]
-
-        if topic is None:
+        else:
+            candidates = title_matches or topics
             refs = [marker.ref for marker in markers if section_start <= marker.start < section_end]
             for ref in refs:
                 span = source_spans.get(ref)
                 if span is None or span.start is None:
                     continue
-                topic = _topic_for_source_offset(topics, span.start)
+                # A repeated title needs a matching topic that contains the whole quote.
+                topic = _topic_for_source_offset(candidates, span.start, end=span.end if title_matches else None)
                 if topic is not None:
                     break
 

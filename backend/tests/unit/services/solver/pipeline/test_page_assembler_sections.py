@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.pipeline import QuizOutcome, WidgetOutcome
 from src.app.contracts.pipeline.page_content import SourceRange
 from src.app.contracts.pipeline.part_context import PartContext
@@ -13,6 +14,7 @@ from src.app.contracts.solver.main_pass import (
     MainPassDraft,
     MainPassResult,
 )
+from src.app.services.solver.main_pass.source_spans import locate_spans
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
 
 pytestmark = pytest.mark.unit
@@ -20,6 +22,57 @@ pytestmark = pytest.mark.unit
 
 class TestPageSections:
     """Tests of the sections of the page (2.7.2)."""
+
+    def test_duplicate_pdf_titles_use_the_located_directive_span(
+        self,
+        sample_context: PartContext,
+        sample_draft: MainPassDraft,
+        sample_widgets: dict[str, WidgetOutcome],
+        sample_quizzes: dict[str, QuizOutcome],
+    ) -> None:
+        page_one = "## Introduction\n\nStart with the activation function.\n\n"
+        page_four = "## Computation\n\nA neuron computes a weighted sum.\n\n"
+        page_seven = "## Introduction\n\nCombine the layers into a network.\n"
+        source = page_one + page_four + page_seven
+        first = replace(sample_context.topics[0], id="pdf-first", title="Introduction", end=len(page_one))
+        other = replace(
+            first, id="pdf-other", title="Computation", start=first.end, end=first.end + len(page_four), page=4
+        )
+        second = replace(first, id="pdf-second", start=other.end, end=len(source), page=7)
+        topics = (first, other, second)
+        context = replace(
+            sample_context,
+            source_markdown=source,
+            outline=topics,
+            topics=topics,
+            source_ranges=(PartSourceRange(0, 0, len(source)),),
+        )
+        draft = replace(
+            sample_draft,
+            markdown=(
+                '## Introduction\n\n::quiz{ref="q2"}\n\n'
+                '## Introduction\n\n::quiz{ref="q1"}\n\n'
+                '## Introduction\n\n::widget{ref="w1"}\n\n'
+            ),
+        )
+        result = MainPassResult(
+            draft=draft,
+            spans=locate_spans(draft.directives, context.source_markdown, context.source_ranges),
+            image_ids={},
+        )
+
+        content = PageAssembler().assemble(context, result, sample_widgets, sample_quizzes)
+
+        layers_start = source.index("layers")
+        assert content.sources["q2"] == SourceRange(layers_start, layers_start + len("layers"))
+        section_links = [
+            (section.anchor, section.topic_id, section.source_span, section.page) for section in content.sections
+        ]
+        assert section_links == [
+            ("introduction", "pdf-second", SourceRange(second.start, second.end), 7),
+            ("introduction-1", "pdf-first", SourceRange(first.start, first.end), 1),
+            ("introduction-2", None, None, None),
+        ]
 
     def test_sections_for_pdf_page(
         self,
