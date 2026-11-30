@@ -1,0 +1,59 @@
+"""Progress API used by the story 2.7 solver pipeline."""
+
+from typing import Protocol
+from uuid import UUID
+
+from src.app.contracts.documents.statuses import PartStatus
+from src.app.contracts.progress import ProgressEventType
+
+
+class PipelineProgressNotifier(Protocol):
+    """Localized stage events with part-level widget throttling."""
+
+    async def stage(
+        self,
+        *,
+        document_id: UUID,
+        part_id: UUID,
+        locale: str,
+        part_name: str,
+        stage: PartStatus,
+        message_key: str,
+        event_type: ProgressEventType | None = None,
+        **params: object,
+    ) -> None: ...
+
+    async def widget_ready(
+        self,
+        *,
+        document_id: UUID,
+        part_id: UUID,
+        locale: str,
+        part_name: str,
+        widget_ref: str,
+        title: str,
+        status: str,
+    ) -> None: ...
+
+    async def part_ready(
+        self,
+        *,
+        document_id: UUID,
+        part_id: UUID,
+        locale: str,
+        part_name: str,
+        key_terms: tuple[str, ...],
+    ) -> None: ...
+
+    async def part_failed(
+        self,
+        *,
+        document_id: UUID,
+        part_id: UUID,
+        locale: str,
+        part_name: str,
+        reason: str,
+    ) -> None: ...
+
+
+__all__ = ["PipelineProgressNotifier"]

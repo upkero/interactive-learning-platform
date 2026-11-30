@@ -1,13 +1,17 @@
 """A progress event built inside a transaction and published after commit."""
 
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 from uuid import UUID
 
-from src.app.contracts.documents.statuses import DocumentErrorCode
 from src.app.contracts.progress.event_type import ProgressEventType
+
+if TYPE_CHECKING:
+    from src.app.contracts.documents.statuses import DocumentErrorCode
 
 
 class ProgressPayload(TypedDict):
@@ -17,6 +21,7 @@ class ProgressPayload(TypedDict):
     part_id: NotRequired[str]
     stage: NotRequired[str]
     error_code: NotRequired[str]
+    key_terms: NotRequired[list[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +34,7 @@ class ProgressEvent:
     stage: str | None = None
     message: str = ""
     error_code: DocumentErrorCode | None = None
+    key_terms: tuple[str, ...] | None = None
     ts: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def to_payload(self) -> ProgressPayload:
@@ -43,6 +49,8 @@ class ProgressEvent:
             payload["stage"] = self.stage
         if self.error_code is not None:
             payload["error_code"] = self.error_code.value
+        if self.key_terms is not None:
+            payload["key_terms"] = list(self.key_terms)
         return payload
 
     def to_json(self) -> str:

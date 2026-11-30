@@ -310,6 +310,13 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
         self._parts[part_id] = updated
         return True
 
+    async def update_content(self, part_id: UUID, content: dict[str, JsonValue]) -> bool:
+        row = self._parts.get(part_id)
+        if row is None:
+            return False
+        self._parts[part_id] = replace(row, content=content)
+        return True
+
 
 class FakeImageRepository(ImageRepositoryProtocol):
     """Dict-backed stub mirroring ImageRepository API."""

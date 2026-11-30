@@ -27,5 +27,16 @@ def process_part(part_id: str) -> None:
 
 @celery_app.task(name=FINISH_PENDING_WIDGETS_TASK)  # type: ignore[untyped-decorator]
 def finish_pending_widgets(part_id: str) -> None:
-    UUID(part_id)
-    raise NotImplementedError("Pending widget processing is not available until story 2.7")
+    """Finish the widget slots that missed the first deadline (story 2.7.4)."""
+    pid = UUID(part_id)
+    try:
+        result = run_async(lambda c: c.pending_widget_finisher.finish(pid), part_id=part_id)
+    except SoftTimeLimitExceeded:
+        logger.warning("part.pending_widgets_soft_limit", extra={"part_id": part_id})
+        return
+    except Exception:
+        logger.exception("part.pending_widgets_failed", extra={"part_id": part_id})
+        raise
+    if result.pending:
+        # Some slots may still make it with a fresh budget: try them again.
+        run_async(lambda c: c.task_dispatcher.enqueue_finish_pending(pid), part_id=part_id)

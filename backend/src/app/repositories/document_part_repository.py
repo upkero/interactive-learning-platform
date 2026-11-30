@@ -167,3 +167,8 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
             .returning(DocumentPart.id)
         )
         return (await self._session.execute(stmt)).scalar_one_or_none() is not None
+
+    async def update_content(self, part_id: UUID, content: dict[str, JsonValue]) -> bool:
+        """Replace the stored content of a part; the status stays as it is."""
+        stmt = update(DocumentPart).where(DocumentPart.id == part_id).values(content=content).returning(DocumentPart.id)
+        return (await self._session.execute(stmt)).scalar_one_or_none() is not None

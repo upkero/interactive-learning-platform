@@ -56,6 +56,7 @@ class RedisProgressNotifier:
         stage: str | None = None,
         message: str = "",
         error_code: DocumentErrorCode | None = None,
+        key_terms: tuple[str, ...] | None = None,
     ) -> str | None:
         return await self.publish(
             ProgressEvent(
@@ -65,5 +66,6 @@ class RedisProgressNotifier:
                 stage=stage,
                 message=message,
                 error_code=error_code,
+                key_terms=key_terms,
             )
         )

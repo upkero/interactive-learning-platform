@@ -128,6 +128,14 @@ class DocumentPartRepositoryProtocol(Protocol):
         content: dict[str, JsonValue] | None = None,
     ) -> bool: ...
 
+    async def update_content(self, part_id: UUID, content: dict[str, JsonValue]) -> bool:
+        """Replace the stored content of a part without touching its status.
+
+        Story 2.7.4 rewrites one finished widget slot of an already published
+        part, so the status and the watchdog anchor must stay untouched.
+        """
+        ...
+
 
 class ImageRepositoryProtocol(Protocol):
     """Public API of the images table access."""

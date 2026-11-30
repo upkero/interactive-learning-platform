@@ -9,11 +9,14 @@ MAX_KEY_TERMS = 15
 
 
 class SolverSettings(BaseSettings):
-    """Limits of the solver steps; the real part pipeline arrives in story 2.7."""
+    """Limits of the solver steps of the part pipeline."""
 
-    pipeline: Literal["stub"] = Field(
+    pipeline: Literal["stub", "real"] = Field(
         default="stub",
-        description="Part pipeline; real is unavailable until story 2.7.",
+        description=(
+            "Part pipeline: the stub publishes the sample page, the real one "
+            "runs the stages of the stories 2.2, 2.4 and 2.6."
+        ),
     )
     synth_enabled: bool = Field(
         default=False,

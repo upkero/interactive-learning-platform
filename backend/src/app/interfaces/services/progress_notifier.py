@@ -19,4 +19,5 @@ class ProgressNotifier(Protocol):
         stage: str | None = None,
         message: str = "",
         error_code: DocumentErrorCode | None = None,
+        key_terms: tuple[str, ...] | None = None,
     ) -> str | None: ...

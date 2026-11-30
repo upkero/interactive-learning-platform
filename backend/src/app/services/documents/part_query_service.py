@@ -126,6 +126,8 @@ class PartQueryService:
             if widget is None:
                 continue
             if widget.kind is WidgetKind.CODE:
+                directive.pop("primitive_id", None)
+                directive["kind"] = "code"
                 params = code_usages.get((ref, widget_id))
                 if params is None:
                     params = directive.get("params")
@@ -137,6 +139,9 @@ class PartQueryService:
                     labels=widget.labels if widget.labels is not None else directive.get("labels", {}),
                 )
             else:
+                directive.pop("compiled_js", None)
+                directive.pop("labels", None)
+                directive["kind"] = "config"
                 directive.update(primitive_id=widget.primitive_id, mode=widget.mode, params=widget.params)
 
     async def _fill_images(

@@ -21,10 +21,26 @@ def test_parse_task_has_contract_and_limits() -> None:
     assert celery_app.conf.task_routes[PARSE_DOCUMENT_TASK]["queue"] == "parts.high"
 
 
-def test_unavailable_real_pipeline_is_rejected_before_worker_starts() -> None:
+def test_real_pipeline_is_available_once_the_resolver_is_integrated() -> None:
+    """With the resolver of story 2.4 the real pipeline starts the worker.
+
+    Without the resolver the switch only accepts "stub", so the worker of
+    the branch of story 2.7 alone refuses to start on "real".
+    """
     result = subprocess.run(
         [sys.executable, "-c", "import src.worker"],
         env={**os.environ, "SOLVER_PIPELINE": "real"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_unknown_pipeline_is_rejected_before_worker_starts() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", "import src.worker"],
+        env={**os.environ, "SOLVER_PIPELINE": "unknown"},
         capture_output=True,
         text=True,
         check=False,
@@ -53,3 +69,56 @@ def test_pipeline_error_triggers_atomic_failure(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(RuntimeError, match="solver failed"):
         parts.process_part.run(str(part_id))
     failure.assert_awaited_once_with(part_id, reason="pipeline_error")
+
+
+def test_finish_pending_widgets_queues_another_try_when_slots_stay_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    part_id = uuid4()
+    enqueue = AsyncMock()
+    calls = 0
+
+    def runner(fn: object, **context: str) -> object:
+        nonlocal calls
+        calls += 1
+        assert context["part_id"] == str(part_id)
+        assert callable(fn)
+        container = SimpleNamespace(
+            pending_widget_finisher=SimpleNamespace(finish=AsyncMock(return_value=SimpleNamespace(pending=2))),
+            task_dispatcher=SimpleNamespace(enqueue_finish_pending=enqueue),
+        )
+        return asyncio.run(fn(container))
+
+    monkeypatch.setattr(parts, "run_async", runner)
+    parts.finish_pending_widgets.run(str(part_id))
+
+    assert calls == 2
+    enqueue.assert_awaited_once_with(part_id)
+
+
+def test_finish_pending_widgets_does_not_requeue_when_everything_is_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    part_id = uuid4()
+    enqueue = AsyncMock()
+    calls = 0
+
+    def runner(fn: object, **context: str) -> object:
+        nonlocal calls
+        calls += 1
+        assert callable(fn)
+        container = SimpleNamespace(
+            pending_widget_finisher=SimpleNamespace(finish=AsyncMock(return_value=SimpleNamespace(pending=0))),
+            task_dispatcher=SimpleNamespace(enqueue_finish_pending=enqueue),
+        )
+        return asyncio.run(fn(container))
+
+    monkeypatch.setattr(parts, "run_async", runner)
+    parts.finish_pending_widgets.run(str(part_id))
+
+    assert calls == 1
+    enqueue.assert_not_awaited()
