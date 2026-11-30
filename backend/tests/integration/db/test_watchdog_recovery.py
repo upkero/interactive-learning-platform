@@ -16,6 +16,7 @@ from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.services.quota.period import current_period
 from src.app.services.solver.pipeline.part_recovery import PartRecovery
@@ -62,6 +63,7 @@ async def test_concurrent_watchdog_ticks_refund_only_once(
         )
     notifier = FakeProgressNotifier()
     recovery = PartRecovery(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,
@@ -112,6 +114,7 @@ async def test_stub_pipeline_publishes_and_charges_once(
     metrics = RecordingMetricsCollector()
     caplog.set_level("INFO", logger="grasp.decisions")
     pipeline = StubPipeline(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,
@@ -167,6 +170,7 @@ async def test_poison_part_does_not_block_other_parts(
             .values(stage_changed_at=datetime.now(UTC) - timedelta(minutes=11))
         )
     recovery = PartRecovery(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,
@@ -204,6 +208,7 @@ async def test_lost_queue_threshold_and_failed_document(
     dispatcher = FakeTaskDispatcher()
     notifier = FakeProgressNotifier()
     recovery = PartRecovery(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,
@@ -292,6 +297,7 @@ async def test_stale_parsing_fails_only_after_lease_is_released(
     notifier = FakeProgressNotifier()
     lease = PostgresParsingLease(session_factory.kw["bind"])
     recovery = PartRecovery(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,

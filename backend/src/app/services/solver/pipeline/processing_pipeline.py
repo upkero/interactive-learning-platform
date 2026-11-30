@@ -18,13 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.outcomes import WidgetOutcome
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.progress import ProgressEventType
 from src.app.core.log_context import bind_log_context
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.exceptions.tasks import TaskDispatchError
 from src.app.interfaces.notifications.service import DocumentNotifications
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
+from src.app.interfaces.repositories.generation_progress import GenerationProgressStore
+from src.app.interfaces.services.generation_progress import GenerationProgressNotifier
 from src.app.interfaces.services.pipeline_stages import (
     MainPassPort,
     PageAssemblerPort,
@@ -33,12 +34,11 @@ from src.app.interfaces.services.pipeline_stages import (
     QuizGeneratorPort,
     WidgetResolverPort,
 )
-from src.app.interfaces.services.progress_notifier import ProgressNotifier
 from src.app.interfaces.services.task_dispatcher import TaskDispatcher
 from src.app.observability.decision_log import DecisionLog
 from src.app.observability.noop_metrics_collector import NoopMetricsCollector
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
-from src.app.services.progress.messages import render_message
+from src.app.services.progress.generation_progress import GenerationProgressRelay
 from src.app.services.progress.progress_notifier import PipelineProgressNotifier
 from src.app.services.solver.pipeline.directive_resolver import resolve_directives
 
@@ -74,7 +74,7 @@ class ProcessingPipeline:
         session_factory: async_sessionmaker[AsyncSession],
         parts: Callable[[AsyncSession], DocumentPartRepositoryProtocol],
         documents: Callable[[AsyncSession], DocumentRepositoryProtocol],
-        notifier: ProgressNotifier,
+        notifier: GenerationProgressNotifier,
         notifications: DocumentNotifications,
         dispatcher: TaskDispatcher,
         metrics: MetricsCollector | None = None,
@@ -85,12 +85,17 @@ class ProcessingPipeline:
         publisher: PartPublisherPort,
         context_loader: PartContextLoaderPort,
         settings: PipelineSettings,
+        outbox: Callable[[AsyncSession], GenerationProgressStore],
     ) -> None:
         self._session_factory = session_factory
         self._parts = parts
-        self._documents = documents
-        self._notifier = notifier
-        self._notifications = notifications
+        self._relay = GenerationProgressRelay(
+            session_factory=session_factory,
+            documents=documents,
+            publisher=notifier,
+            notifications=notifications,
+            outbox=outbox,
+        )
         self._dispatcher = dispatcher
         self._metrics = metrics
         self._decisions = DecisionLog(metrics=metrics or NoopMetricsCollector())
@@ -121,6 +126,7 @@ class ProcessingPipeline:
         try:
             accepted = await self._transition(part_id, PartStatus.QUEUED, PartStatus.MAIN_PASS, bump_attempts=True)
             if not accepted:
+                await self._flush_published(part_id)
                 return
 
             context = await self._context_loader.load(part_id)
@@ -138,6 +144,12 @@ class ProcessingPipeline:
             if accepted and not state.published:
                 self._observe_part(time.perf_counter() - started, "failed")
             raise
+
+    async def _flush_published(self, part_id: UUID) -> None:
+        async with self._session_factory() as session:
+            part = await self._parts(session).get(part_id)
+        if part is not None and part.status is PartStatus.PUBLISHED:
+            await self._relay.flush(part.document_id)
 
     def _observe_part(self, duration: float, outcome: str) -> None:
         if self._metrics is not None:
@@ -279,13 +291,7 @@ class ProcessingPipeline:
         except Exception:
             logger.exception("part.summary_failed")
 
-        # After successful publish: part_ready (not separate PART_STATUS published)
-        await self._pipeline_notifier.part_ready(
-            **event_data,
-            key_terms=main_pass_result.draft.key_terms,
-        )
-
-        await self._finish_document(context)
+        await self._relay.flush(context.document_id)
 
         # After commit: enqueue finish_pending_widgets if there are pending widgets
         has_pending = any(outcome.status == "pending" for outcome in widgets.values())
@@ -294,34 +300,6 @@ class ProcessingPipeline:
                 await self._dispatcher.enqueue_finish_pending(part_id)
             except TaskDispatchError:
                 logger.exception("part.enqueue_pending_widgets_failed", extra={"part_id": str(part_id)})
-
-    async def _finish_document(self, context: PartContext) -> None:
-        document_id = context.document_id
-        # Only the delivery that commits the terminal transition emits completion.
-        generation_start_index = context.part_index - context.part_number + 1
-        async with self._session_factory() as session, session.begin():
-            completed = await self._documents(session).refresh_status(
-                document_id, generation_start_index=generation_start_index
-            )
-            run_published = completed is not None and await self._parts(session).has_published_since(
-                document_id, generation_start_index
-            )
-
-        if completed is not None:
-            document_status = completed.status.value
-            await self._notifier.emit(
-                document_id,
-                ProgressEventType.DOCUMENT_DONE,
-                part_id=None,
-                stage=document_status,
-                message=render_message(
-                    context.locale,
-                    ProgressEventType.DOCUMENT_DONE,
-                    document_status,
-                    {"outcome": "ready" if run_published else "failed"},
-                ),
-            )
-            await self._notifications.on_document_finished(document_id)
 
 
 __all__ = ["ProcessingPipeline"]

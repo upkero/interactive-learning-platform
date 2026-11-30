@@ -31,13 +31,14 @@ from src.app.contracts.widgets import UsageStatus, WidgetKind
 from src.app.core.clock import SystemClock
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.core.settings.progress import ProgressSettings
-from src.app.interfaces.services.progress_notifier import ProgressNotifier
+from src.app.interfaces.services.generation_progress import GenerationProgressNotifier
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
 from src.app.models.widget_usage import WidgetUsage
 from src.app.observability.progress_notifier import RedisProgressNotifier
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.image_repository import ImageRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
@@ -175,13 +176,15 @@ def _pipeline(
     session_factory: async_sessionmaker[AsyncSession],
     ledger: QuotaLedger,
     *,
-    notifier: ProgressNotifier,
+    notifier: GenerationProgressNotifier,
     dispatcher: FakeTaskDispatcher,
     widget_ids: dict[str, UUID],
     quiz_outcomes: dict[str, QuizOutcome],
     quiz_errors: tuple[str, ...] = (),
 ) -> ProcessingPipeline:
     publisher = PartPublisher(
+        outbox=GenerationProgressRepository,
+        documents_factory=DocumentRepository,
         session_factory=session_factory,
         parts_factory=DocumentPartRepository,
         usages_factory=WidgetUsageRepository,
@@ -189,6 +192,7 @@ def _pipeline(
     )
     directives = _directives()
     return ProcessingPipeline(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,

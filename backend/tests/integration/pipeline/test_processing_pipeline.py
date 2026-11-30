@@ -2,32 +2,35 @@
 
 import asyncio
 import hashlib
-from collections.abc import Callable
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
 from pydantic import JsonValue
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.bootstrap.container import ApplicationContainer
-from src.app.contracts.documents.document_record import DocumentRecord
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import DocumentErrorCode, DocumentStatus, PartStatus, SourceType
 from src.app.contracts.pipeline.outcomes import QuizOutcome
-from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress import ProgressEvent, ProgressEventType
+from src.app.contracts.progress.stream import stream_key
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind
 from src.app.core.clock import SystemClock
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.core.settings.progress import get_progress_settings
 from src.app.exceptions.tasks import TaskDispatchError
-from src.app.interfaces.repositories.documents import DocumentRepositoryProtocol
+from src.app.interfaces.services.generation_progress import GenerationProgressNotifier
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
 from src.app.models.widget_usage import WidgetUsage
+from src.app.observability.progress_notifier import RedisProgressNotifier
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.image_repository import ImageRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
@@ -37,6 +40,7 @@ from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.context_loader import PartContextLoader
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
 from src.app.services.solver.pipeline.part_publisher import PartPublisher
+from src.app.services.solver.pipeline.part_recovery import PartRecovery
 from src.app.services.solver.pipeline.processing_pipeline import ProcessingPipeline
 from src.app.services.solver.pipeline.watchdog import Watchdog
 from tests.support.fakes.notifications.service import FakeDocumentNotifications
@@ -121,13 +125,12 @@ def _pipeline(
     session_factory: async_sessionmaker[AsyncSession],
     ledger: QuotaLedger,
     *,
-    notifier: FakeProgressNotifier,
+    notifier: GenerationProgressNotifier,
     dispatcher: FakeTaskDispatcher,
     widget_id: UUID | None = None,
     widget_delays: dict[str, float] | None = None,
     quiz_outcomes: dict[str, QuizOutcome] | None = None,
     deadline_seconds: int = 255,
-    documents: Callable[[AsyncSession], DocumentRepositoryProtocol] = DocumentRepository,
 ) -> ProcessingPipeline:
     context_loader = PartContextLoader(
         session_factory=session_factory,
@@ -137,15 +140,18 @@ def _pipeline(
         users_factory=UserRepository,
     )
     publisher = PartPublisher(
+        outbox=GenerationProgressRepository,
+        documents_factory=DocumentRepository,
         session_factory=session_factory,
         parts_factory=DocumentPartRepository,
         usages_factory=WidgetUsageRepository,
         ledger=ledger,
     )
     return ProcessingPipeline(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
-        documents=documents,
+        documents=DocumentRepository,
         notifier=notifier,
         notifications=FakeDocumentNotifications(),
         dispatcher=dispatcher,
@@ -217,22 +223,32 @@ async def test_full_pass_publishes_the_part_with_usages_and_one_quota_charge(
     assert ("part_ready", "published") in stages
 
 
-async def test_concurrent_completions_commit_and_emit_document_done_once(
+async def _terminal_events(
+    container: ApplicationContainer, document_id: UUID
+) -> list[tuple[str, str | None, str | None]]:
+    events = [
+        json.loads(fields[b"data"]) for _, fields in await container.progress_redis.xrange(stream_key(document_id))
+    ]
+    return [
+        (event["type"], event.get("part_id"), event.get("stage"))
+        for event in events
+        if event["type"] in {"part_ready", "document_done"}
+        or (event["type"] == "error" and event.get("stage") == "failed")
+    ]
+
+
+async def test_concurrent_completions_wait_for_the_first_part_ready(
     session_factory: async_sessionmaker[AsyncSession],
     container: ApplicationContainer,
 ) -> None:
-    user_id, document_id, part_ids = await _chain(session_factory, part_count=2)
+    user_id, document_id, (first_id, second_id) = await _chain(session_factory, part_count=2)
     widget_id = await _widget(session_factory)
     ledger = container.quota_ledger
-    both_published = asyncio.Barrier(len(part_ids))
+    first_paused = asyncio.Event()
+    release_first = asyncio.Event()
+    second_assembling = asyncio.Event()
 
-    class ConcurrentDocumentRepository(DocumentRepository):
-        async def refresh_status(self, document_id: UUID, **kwargs: int | None) -> DocumentRecord | None:
-            # Put both deliveries at the document lock after publication and part_ready.
-            await both_published.wait()
-            return await super().refresh_status(document_id, **kwargs)
-
-    class CompletionCheckingNotifier(FakeProgressNotifier):
+    class PausingNotifier(RedisProgressNotifier):
         async def emit(
             self,
             document_id: UUID,
@@ -244,11 +260,7 @@ async def test_concurrent_completions_commit_and_emit_document_done_once(
             error_code: DocumentErrorCode | None = None,
             key_terms: tuple[str, ...] | None = None,
         ) -> str | None:
-            if event_type is ProgressEventType.DOCUMENT_DONE:
-                async with session_factory() as session:
-                    document = await DocumentRepository(session).get(document_id)
-                    assert document is not None and document.status is DocumentStatus.DONE
-            return await super().emit(
+            result = await super().emit(
                 document_id,
                 event_type,
                 part_id=part_id,
@@ -257,76 +269,131 @@ async def test_concurrent_completions_commit_and_emit_document_done_once(
                 error_code=error_code,
                 key_terms=key_terms,
             )
+            if part_id == second_id and stage == PartStatus.ASSEMBLING.value:
+                second_assembling.set()
+            return result
 
-    notifier = CompletionCheckingNotifier()
+        async def publish_once(self, event: ProgressEvent, event_id: UUID) -> str | None:
+            if event.part_id == first_id:
+                first_paused.set()
+                await release_first.wait()
+            if event.event_type is ProgressEventType.DOCUMENT_DONE:
+                async with session_factory() as session:
+                    document = await DocumentRepository(session).get(document_id)
+                    assert document is not None and document.status is DocumentStatus.DONE
+            return await super().publish_once(event, event_id)
+
+    notifier = PausingNotifier(container.progress_redis, get_progress_settings())
+    pipeline = _pipeline(
+        session_factory, ledger, notifier=notifier, dispatcher=FakeTaskDispatcher(), widget_id=widget_id
+    )
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=2)
+
+    async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+        tasks.create_task(pipeline.process(first_id))
+        await first_paused.wait()
+        tasks.create_task(pipeline.process(second_id))
+        await second_assembling.wait()
+        assert await _terminal_events(container, document_id) == []
+        release_first.set()
+
+    assert await _terminal_events(container, document_id) == [
+        ("part_ready", str(first_id), "published"),
+        ("part_ready", str(second_id), "published"),
+        ("document_done", None, "done"),
+    ]
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["published", "published_and_failed"])
+async def test_watchdog_delivers_committed_progress_after_worker_interruption(
+    session_factory: async_sessionmaker[AsyncSession], container: ApplicationContainer, mixed: bool
+) -> None:
+    user_id, document_id, part_ids = await _chain(session_factory, part_count=2 if mixed else 1)
+    first_id = part_ids[0]
+    ledger = container.quota_ledger
+    dispatcher = FakeTaskDispatcher()
+    notifications = FakeDocumentNotifications()
+
+    class InterruptedNotifier(RedisProgressNotifier):
+        async def publish_once(self, event: ProgressEvent, event_id: UUID) -> str | None:
+            if not mixed:
+                # The stream write succeeded but the relay's PostgreSQL transaction rolls back.
+                await super().publish_once(event, event_id)
+            raise asyncio.CancelledError
+
     pipeline = _pipeline(
         session_factory,
         ledger,
-        notifier=notifier,
-        dispatcher=FakeTaskDispatcher(),
-        widget_id=widget_id,
-        documents=ConcurrentDocumentRepository,
+        notifier=InterruptedNotifier(container.progress_redis, get_progress_settings()),
+        dispatcher=dispatcher,
+        widget_id=await _widget(session_factory),
     )
     async with session_factory() as session, session.begin():
         await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=len(part_ids))
 
-    async with asyncio.timeout(10):
-        await asyncio.gather(*(pipeline.process(part_id) for part_id in part_ids))
+    with pytest.raises(asyncio.CancelledError):
+        await pipeline.process(first_id)
+    async with session_factory() as session:
+        parts = DocumentPartRepository(session)
+        first = await parts.get(first_id)
+        document = await DocumentRepository(session).get(document_id)
+        assert first is not None and first.status is PartStatus.PUBLISHED
+        assert document is not None and document.status is (DocumentStatus.GENERATING if mixed else DocumentStatus.DONE)
 
+    expected: list[tuple[str, str | None, str | None]] = [("part_ready", str(first_id), "published")]
+    if mixed:
+        assert await _terminal_events(container, document_id) == []
+        second_id = part_ids[1]
+        async with session_factory() as session, session.begin():
+            await session.execute(
+                update(DocumentPart)
+                .where(DocumentPart.id == second_id)
+                .values(
+                    status=PartStatus.MAIN_PASS.value,
+                    attempts=2,
+                    stage_changed_at=datetime.now(UTC) - timedelta(minutes=11),
+                )
+            )
+        expected.append(("error", str(second_id), "failed"))
+    else:
+        assert await _terminal_events(container, document_id) == expected
+    expected.append(("document_done", None, "done"))
+
+    recovery = PartRecovery(
+        outbox=GenerationProgressRepository,
+        session_factory=session_factory,
+        parts=DocumentPartRepository,
+        documents=DocumentRepository,
+        ledger=ledger,
+        dispatcher=dispatcher,
+        notifier=container.progress_notifier,
+        users=UserRepository,
+        notifications=notifications,
+    )
+    watchdog = Watchdog(
+        session_factory=session_factory,
+        parts=DocumentPartRepository,
+        documents=DocumentRepository,
+        recovery=recovery,
+        dispatcher=dispatcher,
+        metrics=RecordingMetricsCollector(),
+    )
+    report = await watchdog.tick()
+    assert report.failed == int(mixed)
+    assert (await watchdog.tick()).failed == 0
+    await pipeline.process(first_id)  # A later redelivery cannot generate, charge, or emit again.
+
+    assert await _terminal_events(container, document_id) == expected
+    assert notifications.completed == [document_id]
+    assert dispatcher.calls == []
     async with session_factory() as session:
         document = await DocumentRepository(session).get(document_id)
         assert document is not None and document.status is DocumentStatus.DONE
-
-    completion_events = [
-        (event_type, part_id, stage)
-        for _, event_type, part_id, stage, _, _ in notifier.events
-        if event_type in {ProgressEventType.PART_READY, ProgressEventType.DOCUMENT_DONE}
-    ]
-    assert len(completion_events) == 3
-    assert set(completion_events[:2]) == {
-        (ProgressEventType.PART_READY, part_id, PartStatus.PUBLISHED.value) for part_id in part_ids
-    }
-    assert completion_events[-1] == (ProgressEventType.DOCUMENT_DONE, None, DocumentStatus.DONE.value)
-
-
-async def test_repeated_publish_is_a_noop_without_a_second_charge(
-    session_factory: async_sessionmaker[AsyncSession],
-    container: ApplicationContainer,
-) -> None:
-    user_id, document_id, (part_id,) = await _chain(session_factory)
-    widget_id = await _widget(session_factory)
-    ledger = container.quota_ledger
-    notifier = FakeProgressNotifier()
-    dispatcher = FakeTaskDispatcher()
-    pipeline = _pipeline(
-        session_factory,
-        ledger,
-        notifier=notifier,
-        dispatcher=dispatcher,
-        widget_id=widget_id,
-        quiz_outcomes={},
-    )
-
-    async with session_factory() as session, session.begin():
-        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=1)
-
-    await pipeline.process(part_id)
-    events_after_first = len(notifier.events)
-
-    # The part is published now; a second delivery must change nothing.
-    await pipeline.process(part_id)
-
-    async with session_factory() as session:
-        count = await session.scalar(
-            select(func.count()).select_from(GenerationLedger).where(GenerationLedger.part_id == part_id)
+        charges = await session.scalars(
+            select(GenerationLedger.op).where(GenerationLedger.document_id == document_id).order_by(GenerationLedger.id)
         )
-        assert count == 1
-        usages = await session.scalar(
-            select(func.count()).select_from(WidgetUsage).where(WidgetUsage.part_id == part_id)
-        )
-        assert usages == 1
-
-    assert len(notifier.events) == events_after_first
+        assert list(charges) == ["reserve", "charge"] + (["refund"] if mixed else [])
 
 
 async def test_widget_usage_upsert_keeps_one_row_per_directive(

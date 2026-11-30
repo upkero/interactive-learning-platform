@@ -128,11 +128,13 @@ class GenerationService:
             await documents.set_generation_start(document_id, next_index)
             await documents.set_status(document_id, DocumentStatus.GENERATING)
             await self._users(session).save_last_answers(user_id, profile)
+            # The relay also takes the document lock. Clear the old stream before
+            # the new generation becomes visible or can produce progress.
+            await self._progress_notifier.reset(document_id)
         try:
             await self._notification_claims.reset(document_id)
         except RedisError:
             logger.warning("notification.reset_failed", extra={"document_id": str(document_id)}, exc_info=True)
-        await self._progress_notifier.reset(document_id)
         for index, part in enumerate(created):
             await self._dispatcher.enqueue_part(part.id, high=index == 0)
         return GenerationStarted(document_id, tuple(p.id for p in created), len(created), quota.available)

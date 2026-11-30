@@ -50,6 +50,7 @@ async def document_events(
             finished_status=document.status,
             locale=locale,
             run_outcome=readable.run_outcome,
+            generation_start_index=document.generation_start_index,
         ):
             if await request.is_disconnected():
                 return

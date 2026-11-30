@@ -130,18 +130,32 @@ class PipelineProgressNotifier:
         key_terms: tuple[str, ...],
     ) -> None:
         """Emit part_ready event after successful publication."""
-        message = render_stage_message(
-            locale,
-            "part_ready_msg",
-            {"part": part_name},
+        event = self.part_ready_event(
+            document_id=document_id,
+            part_id=part_id,
+            locale=locale,
+            part_name=part_name,
+            key_terms=key_terms,
+        )
+        await self._base.emit(
+            event.document_id,
+            event.event_type,
+            part_id=event.part_id,
+            stage=event.stage,
+            message=event.message,
+            key_terms=event.key_terms,
         )
 
-        await self._base.emit(
+    @staticmethod
+    def part_ready_event(
+        *, document_id: UUID, part_id: UUID, locale: str, part_name: str, key_terms: tuple[str, ...]
+    ) -> ProgressEvent:
+        return ProgressEvent(
             document_id,
             ProgressEventType.PART_READY,
             part_id=part_id,
             stage=PartStatus.PUBLISHED.value,
-            message=message,
+            message=render_stage_message(locale, "part_ready_msg", {"part": part_name}),
             key_terms=key_terms,
         )
 

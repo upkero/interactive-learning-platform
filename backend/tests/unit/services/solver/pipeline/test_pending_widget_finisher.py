@@ -78,6 +78,8 @@ async def _publish_with_pending(case: RecoveryFixture) -> FakeWidgetUsageReposit
         parts_factory=lambda _: case.parts,
         usages_factory=lambda _: usages,
         ledger=case.quota,
+        documents_factory=lambda _: case.documents,
+        outbox=lambda _: case.outbox,
     )
     case.parts.store_record(replace(case.part, status=PartStatus.ASSEMBLING))
     await publisher.publish(

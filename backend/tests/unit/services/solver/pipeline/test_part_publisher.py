@@ -25,6 +25,8 @@ def _publisher(case: RecoveryFixture, usages: FakeWidgetUsageRepository) -> Part
         parts_factory=lambda _: case.parts,
         usages_factory=lambda _: usages,
         ledger=case.quota,
+        documents_factory=lambda _: case.documents,
+        outbox=lambda _: case.outbox,
     )
 
 

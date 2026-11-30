@@ -205,7 +205,7 @@ class FakePageAssembler(PageAssemblerPort):
         self.calls.append((context, result, widgets, quizzes))
         if self.content is not None:
             return self.content
-        return PageContent(title=context.title, markdown=result.draft.markdown)
+        return PageContent(title=context.title, markdown=result.draft.markdown, key_terms=result.draft.key_terms)
 
 
 class FakeContextLoader(PartContextLoaderPort):

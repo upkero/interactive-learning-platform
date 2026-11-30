@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
 from uuid import UUID
 
+from src.app.contracts.documents.statuses import DocumentErrorCode
 from src.app.contracts.progress.event_type import ProgressEventType
-
-if TYPE_CHECKING:
-    from src.app.contracts.documents.statuses import DocumentErrorCode
 
 
 class ProgressPayload(TypedDict):
@@ -36,6 +34,19 @@ class ProgressEvent:
     error_code: DocumentErrorCode | None = None
     key_terms: tuple[str, ...] | None = None
     ts: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    @classmethod
+    def from_payload(cls, document_id: UUID, payload: ProgressPayload) -> ProgressEvent:
+        return cls(
+            document_id=document_id,
+            event_type=ProgressEventType(payload["type"]),
+            part_id=UUID(payload["part_id"]) if "part_id" in payload else None,
+            stage=payload.get("stage"),
+            message=payload["message"],
+            error_code=DocumentErrorCode(payload["error_code"]) if "error_code" in payload else None,
+            key_terms=tuple(payload["key_terms"]) if "key_terms" in payload else None,
+            ts=datetime.fromisoformat(payload["ts"]),
+        )
 
     def to_payload(self) -> ProgressPayload:
         payload: ProgressPayload = {

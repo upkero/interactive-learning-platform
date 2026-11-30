@@ -198,9 +198,12 @@ Every minute beat schedules a short-lived watchdog tick. It locks batches with
 `SKIP LOCKED`, isolates individual failures with savepoints, retries a stuck
 active part once and refunds exhausted parts in the same transaction. Queued
 parts and uploaded documents older than 30 minutes are re-enqueued; dispatch
-happens only after commit. Recovery buffers `part_status`/`document_done`
-events inside its transaction and publishes them after commit. Worker metric
-export is deferred to story 1.8.
+happens only after commit. Publishing or failing a part records its terminal
+progress and any generation completion in the same PostgreSQL transaction as
+the part, document, and quota updates. Workers and the watchdog relay these
+outbox entries in order under the document lock. A stable event ID makes an
+interrupted Redis append safe to retry. Worker metric export is deferred to
+story 1.8.
 
 ## Adding a new feature
 

@@ -28,6 +28,7 @@ from src.app.interfaces.services.pipeline_stages import (
 from src.app.observability.progress_notifier import RedisProgressNotifier
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.image_repository import ImageRepository
 from src.app.repositories.primitive_repository import PrimitiveRepository
 from src.app.repositories.user_repository import UserRepository
@@ -132,6 +133,8 @@ class PipelineComponents(SettingsComponents):
     @cached_property
     def publisher(self) -> PartPublisherPort:
         return PartPublisher(
+            outbox=GenerationProgressRepository,
+            documents_factory=DocumentRepository,
             session_factory=self.session_factory,
             parts_factory=DocumentPartRepository,
             usages_factory=WidgetUsageRepository,
@@ -177,6 +180,7 @@ class PipelineComponents(SettingsComponents):
         if self.solver_settings.pipeline == "real":
             return self.real_processing_pipeline
         return StubPipeline(
+            outbox=GenerationProgressRepository,
             session_factory=self.session_factory,
             parts=DocumentPartRepository,
             documents=DocumentRepository,
@@ -191,6 +195,7 @@ class PipelineComponents(SettingsComponents):
     def real_processing_pipeline(self) -> PartPipeline:
         """Pipeline of story 2.7 with the stages of stories 2.4 and 2.6."""
         return ProcessingPipeline(
+            outbox=GenerationProgressRepository,
             session_factory=self.session_factory,
             parts=DocumentPartRepository,
             documents=DocumentRepository,

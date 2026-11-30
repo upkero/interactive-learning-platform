@@ -172,6 +172,7 @@ class Watchdog:
                 except Exception:
                     errors += 1
                     logger.exception("watchdog.recover_parsing_failed", extra={"document_id": str(document.id)})
+        await self._recovery.flush_pending(BATCH_SIZE)
         lost = len(lost_parts) + len(lost_documents) + len(pending_widgets)
         for action, count in (("requeued", len(retry)), ("failed", failed), ("lost", lost), ("error", errors)):
             if count:

@@ -46,6 +46,9 @@ class _ExplodingRecovery:
     async def retry_or_fail_in(self, session: AsyncSession, part: PartRecord, *, reason: str) -> RecoveryOutcome:
         raise RuntimeError("poisoned part")
 
+    async def flush_pending(self, limit: int) -> None:
+        pass
+
     async def publish(self, events: Iterable[ProgressEvent]) -> None:
         self.published.extend(events)
 
@@ -58,6 +61,9 @@ class _NoopRecovery:
 
     async def retry_or_fail_in(self, session: AsyncSession, part: PartRecord, *, reason: str) -> RecoveryOutcome:
         return RecoveryOutcome()
+
+    async def flush_pending(self, limit: int) -> None:
+        pass
 
     async def publish(self, events: Iterable[ProgressEvent]) -> None:
         self.published.extend(events)

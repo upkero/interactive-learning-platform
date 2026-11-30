@@ -66,6 +66,8 @@ class DocumentRepositoryProtocol(Protocol):
 
     async def count_active(self, owner_id: UUID, *, exclude: UUID | None = None) -> int: ...
 
+    async def lock(self, document_id: UUID) -> DocumentRecord | None: ...
+
     async def refresh_status(
         self, document_id: UUID, *, generation_start_index: int | None = None
     ) -> DocumentRecord | None:

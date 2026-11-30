@@ -10,9 +10,12 @@ from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.outcomes import WidgetOutcome
 from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol
+from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
+from src.app.interfaces.repositories.generation_progress import GenerationProgressStore
 from src.app.interfaces.repositories.widgets import WidgetUsageRepositoryProtocol
 from src.app.interfaces.services.pipeline_stages import PartPublisherPort
+from src.app.services.progress.generation_progress import record_part_result
+from src.app.services.progress.progress_notifier import PipelineProgressNotifier
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.widget_usages import write_usage
 
@@ -20,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class PartPublisher(PartPublisherPort):
-    """Publisher that owns the transaction: content + widget_usages + status + quota charge."""
+    """Commit content, widget usage, status, quota charge, and progress together."""
 
     def __init__(
         self,
@@ -29,11 +32,15 @@ class PartPublisher(PartPublisherPort):
         parts_factory: Callable[[AsyncSession], DocumentPartRepositoryProtocol],
         usages_factory: Callable[[AsyncSession], WidgetUsageRepositoryProtocol],
         ledger: QuotaLedger,
+        documents_factory: Callable[[AsyncSession], DocumentRepositoryProtocol],
+        outbox: Callable[[AsyncSession], GenerationProgressStore],
     ) -> None:
         self._session_factory = session_factory
         self._parts_factory = parts_factory
         self._usages_factory = usages_factory
         self._ledger = ledger
+        self._documents = documents_factory
+        self._outbox = outbox
 
     async def publish(
         self,
@@ -49,6 +56,7 @@ class PartPublisher(PartPublisherPort):
         1. Transition part to PUBLISHED with content (sets published_at)
         2. Upsert widget_usages with directive positions
         3. Charge quota
+        4. Queue progress and finalize the generation when its parts are terminal
 
         - If already published -> full no-op (no double charge)
         - Widget usage position = directive position in Markdown
@@ -84,6 +92,22 @@ class PartPublisher(PartPublisherPort):
 
             # 3. Charge quota in the same transaction
             await self._ledger.charge(session, part_id=part_id)
+
+            event = PipelineProgressNotifier.part_ready_event(
+                document_id=context.document_id,
+                part_id=part_id,
+                locale=context.locale,
+                part_name=str(context.part_number),
+                key_terms=content.key_terms,
+            )
+            await record_part_result(
+                documents=self._documents(session),
+                parts=parts_repo,
+                outbox=self._outbox(session),
+                part_index=part.index,
+                locale=context.locale,
+                events=(event,),
+            )
 
         return True
 

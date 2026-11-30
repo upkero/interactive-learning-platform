@@ -23,7 +23,7 @@ from src.app.api.v1.middleware.rate_limit import limiter
 from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import DocumentStatus, MaterialRole, PartStatus, SourceType
-from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress import ProgressEvent, ProgressEventType
 from src.app.contracts.progress.stream import stream_key
 from src.app.core.settings.app import get_app_settings
 from src.app.core.settings.progress import ProgressSettings, get_progress_settings
@@ -142,6 +142,66 @@ async def test_real_redis_stream_maxlen_ttl_and_failure_warning(
         assert "Progress event was not published" in caplog.text
     finally:
         await broken.aclose()
+
+
+async def test_durable_progress_event_is_appended_once(progress_redis: Redis) -> None:
+    document_id, event_id = uuid4(), uuid4()
+    notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
+    event = ProgressEvent(document_id, ProgressEventType.PART_READY, stage="published", key_terms=("SYN",))
+    key = stream_key(document_id)
+
+    try:
+        first, second = await asyncio.gather(
+            notifier.publish_once(event, event_id), notifier.publish_once(event, event_id)
+        )
+        assert first is not None and first == second
+        [(entry_id, fields)] = await progress_redis.xrange(key)
+        assert entry_id.decode() == first
+        assert json.loads(fields[b"data"]) == event.to_payload()
+        assert await progress_redis.ttl(key) > 0
+        assert await progress_redis.ttl(f"{key}:event:{event_id}") > 0
+    finally:
+        await progress_redis.delete(key, f"{key}:event:{event_id}")
+
+
+@pytest.mark.parametrize("still_pending", [False, True])
+async def test_finished_reader_delivers_queued_part_event_before_document_done(
+    progress_redis: Redis, still_pending: bool
+) -> None:
+    document_id = uuid4()
+    notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
+    looked_up = asyncio.Event()
+
+    async def append_events() -> None:
+        await notifier.emit(document_id, ProgressEventType.PART_READY, stage="published")
+        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, stage="done")
+
+    async def has_pending(checked_document: UUID, generation_start_index: int) -> bool:
+        assert checked_document == document_id and generation_start_index == 7
+        looked_up.set()
+        if not still_pending:
+            await append_events()  # The relay drained after the first XREAD.
+        return still_pending
+
+    async def read_entries() -> list[tuple[str, str]]:
+        return [
+            (entry.id, entry.type)
+            async for entry in ProgressReader(progress_redis, has_pending).follow(
+                document_id, "0-0", finished_status=DocumentStatus.DONE, run_outcome="ready", generation_start_index=7
+            )
+        ]
+
+    try:
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            delivered = tasks.create_task(read_entries())
+            if still_pending:
+                await looked_up.wait()
+                await append_events()
+        entries = delivered.result()
+        assert [kind for _, kind in entries] == ["part_ready", "document_done"]
+        assert all(entry_id != "0-0" for entry_id, _ in entries)
+    finally:
+        await progress_redis.delete(stream_key(document_id))
 
 
 async def test_real_progress_reset_deletes_stream(progress_redis: Redis) -> None:

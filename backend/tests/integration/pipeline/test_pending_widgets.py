@@ -27,6 +27,7 @@ from src.app.models.generation_ledger import GenerationLedger
 from src.app.models.widget_usage import WidgetUsage
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.image_repository import ImageRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
@@ -99,6 +100,8 @@ async def _publish_with_pending(
     """Move the part to published with one pending widget slot."""
     context_loader = _context_loader(session_factory)
     publisher = PartPublisher(
+        outbox=GenerationProgressRepository,
+        documents_factory=DocumentRepository,
         session_factory=session_factory,
         parts_factory=DocumentPartRepository,
         usages_factory=WidgetUsageRepository,

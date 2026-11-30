@@ -64,6 +64,9 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
     def store_record(self, record: DocumentRecord) -> None:
         self._documents[record.id] = record
 
+    async def lock(self, document_id: UUID) -> DocumentRecord | None:
+        return self._documents.get(document_id)
+
     async def refresh_status(
         self, document_id: UUID, *, generation_start_index: int | None = None
     ) -> DocumentRecord | None:

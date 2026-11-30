@@ -4,7 +4,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from src.app.contracts.documents.statuses import DocumentErrorCode
-from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress import ProgressEvent, ProgressEventType
 
 
 class FakeProgressNotifier:
@@ -17,9 +17,26 @@ class FakeProgressNotifier:
         self.reset_calls: list[UUID] = []
         self.error_codes: list[DocumentErrorCode | None] = []
         self.key_terms_list: list[tuple[str, ...] | None] = []
+        self._durable_ids: dict[UUID, str] = {}
 
     async def reset(self, document_id: UUID) -> None:
         self.reset_calls.append(document_id)
+
+    async def publish_once(self, event: ProgressEvent, event_id: UUID) -> str | None:
+        if event_id in self._durable_ids:
+            return self._durable_ids[event_id]
+        entry_id = await self.emit(
+            event.document_id,
+            event.event_type,
+            part_id=event.part_id,
+            stage=event.stage,
+            message=event.message,
+            error_code=event.error_code,
+            key_terms=event.key_terms,
+        )
+        if entry_id is not None:
+            self._durable_ids[event_id] = entry_id
+        return entry_id
 
     async def emit(
         self,

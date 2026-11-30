@@ -79,7 +79,7 @@ async def test_requeue_events_are_published_after_commit() -> None:
 async def test_failure_events_are_published_after_commit() -> None:
     case = await build_recovery(PartStatus.MAIN_PASS, 2)
     await case.recovery.fail(case.part.id, reason="pipeline_error")
-    assert case.session.committed == 1
+    assert case.session.committed == 2
     assert case.notifier.committed_at_emit == [1, 1]
 
 
@@ -109,11 +109,11 @@ async def test_recovery_messages_use_owner_locale() -> None:
 async def test_recovery_notifies_only_after_last_part_fails() -> None:
     case = await build_recovery(PartStatus.MAIN_PASS, 2)
     notifications = FakeDocumentNotifications()
-    case.recovery._notifications = notifications
+    case.recovery._relay._notifications = notifications
     await case.recovery.fail(case.part.id, reason="watchdog")
     await case.recovery.fail(case.part.id, reason="duplicate")
     assert notifications.completed == [case.document.id]
-    assert case.session.committed == 2
+    assert case.session.committed == 4
 
 
 async def test_failed_rerun_uses_failure_message_when_old_material_exists() -> None:
@@ -163,7 +163,7 @@ async def test_recovery_sends_failure_email_with_refund_message() -> None:
     users.attach_document(case.document.id, case.document.owner_id)
     sender = FakeEmailSender()
     case.recovery._users = lambda _: users
-    case.recovery._notifications = NotificationService(
+    case.recovery._relay._notifications = NotificationService(
         session_factory=cast(async_sessionmaker[AsyncSession], lambda: case.session),
         users=lambda _: users,
         documents=lambda _: case.documents,

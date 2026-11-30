@@ -60,17 +60,24 @@ class DocumentRepository(DocumentRepositoryProtocol):
         row = (await self._session.scalars(stmt)).first()
         return self._to_record(row) if row is not None else None
 
-    async def refresh_status(
-        self, document_id: UUID, *, generation_start_index: int | None = None
-    ) -> DocumentRecord | None:
-        """Under the document lock, finish the generation and return the transition."""
+    async def _lock_row(self, document_id: UUID) -> Document | None:
         stmt = (
             select(Document)
             .where(Document.id == document_id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        document = (await self._session.scalars(stmt)).first()
+        return (await self._session.scalars(stmt)).first()
+
+    async def lock(self, document_id: UUID) -> DocumentRecord | None:
+        row = await self._lock_row(document_id)
+        return self._to_record(row) if row is not None else None
+
+    async def refresh_status(
+        self, document_id: UUID, *, generation_start_index: int | None = None
+    ) -> DocumentRecord | None:
+        """Under the document lock, finish the generation and return the transition."""
+        document = await self._lock_row(document_id)
         if document is None or document.status != DocumentStatus.GENERATING.value:
             return None
         if generation_start_index is not None and document.generation_start_index != generation_start_index:

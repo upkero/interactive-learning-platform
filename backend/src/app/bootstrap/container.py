@@ -51,6 +51,7 @@ from src.app.observability.progress_notifier import RedisProgressNotifier
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
 from src.app.repositories.generation_ledger_repository import GenerationLedgerRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.image_repository import ImageRepository
 from src.app.repositories.quiz_attempt_repository import QuizAttemptRepository
 from src.app.repositories.report_repository import ReportRepository
@@ -76,6 +77,7 @@ from src.app.services.documents.topic_segmenter import TopicSegmenter
 from src.app.services.documents.upload_service import UploadService
 from src.app.services.notifications.email_sender import EmailSender
 from src.app.services.notifications.notification_service import NotificationService
+from src.app.services.progress.generation_progress import GenerationProgressRelay
 from src.app.services.progress.progress_reader import ProgressReader
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.quota.quota_service import QuotaService
@@ -144,6 +146,7 @@ class ApplicationContainer(WidgetResolverComponents, PipelineComponents):
     @cached_property
     def part_recovery(self) -> PartRecovery:
         return PartRecovery(
+            outbox=GenerationProgressRepository,
             session_factory=self.session_factory,
             parts=DocumentPartRepository,
             documents=DocumentRepository,
@@ -443,8 +446,18 @@ class ApplicationContainer(WidgetResolverComponents, PipelineComponents):
         return client
 
     @cached_property
+    def generation_progress(self) -> GenerationProgressRelay:
+        return GenerationProgressRelay(
+            outbox=GenerationProgressRepository,
+            session_factory=self.session_factory,
+            documents=DocumentRepository,
+            publisher=self.progress_notifier,
+            notifications=self.notification_service,
+        )
+
+    @cached_property
     def progress_reader(self) -> ProgressReader:
-        return ProgressReader(self.progress_redis)
+        return ProgressReader(self.progress_redis, self.generation_progress.has_pending)
 
     @cached_property
     def notification_claims(self) -> RedisNotificationClaims:
