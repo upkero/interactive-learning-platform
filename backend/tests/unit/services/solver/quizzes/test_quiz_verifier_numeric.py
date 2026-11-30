@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier
 from src.app.services.solver.quizzes.schemas import (
     Given,
     NumericQuiz,
@@ -18,25 +18,12 @@ pytestmark = pytest.mark.unit
 # ==============================================================================
 
 
-def make_solver_answer(
-    *,
-    choice_ids: list[str] | None = None,
-    order: list[str] | None = None,
-    value: float | None = None,
-    ambiguous: bool = False,
-    reasoning: str = "Derived from source.",
-) -> SolverAnswer:
-    return SolverAnswer(
-        choice_ids=choice_ids or [],
-        order=order or [],
-        value=value,
-        ambiguous=ambiguous,
-        reasoning=reasoning,
-    )
+def make_solver_answer(value: float) -> NumericSolverAnswer:
+    return NumericSolverAnswer(numeric_answer=value, ambiguous=False, reasoning="Calculated from the source.")
 
 
 def make_fake_llm(
-    answers: list[SolverAnswer | BaseException],
+    answers: list[NumericSolverAnswer | BaseException],
 ) -> FakeLLMClient:
     """Create a FakeLLMClient with scripted structured answers."""
     from src.app.contracts.llm.token_usage import TokenUsage
@@ -130,7 +117,7 @@ class TestNumericRecompute:
     async def test_recompute_success_calls_llm(self) -> None:
         """Recompute matches -> LLM is called for verification."""
         quiz = build_numeric_quiz()  # Steps give correct answer
-        fake = make_fake_llm([make_solver_answer(value=28.27)])
+        fake = make_fake_llm([make_solver_answer(28.27)])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -229,7 +216,7 @@ class TestNumericIsClose:
             common_mistakes=["x = 90"],
         )
         # 101 is within 1% of 100
-        fake = make_fake_llm([make_solver_answer(value=101.0)])
+        fake = make_fake_llm([make_solver_answer(101.0)])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -248,14 +235,14 @@ class TestNumericIsClose:
             common_mistakes=["x = 0.1"],
         )
         # 5e-10 is within abs_tol=1e-9
-        fake = make_fake_llm([make_solver_answer(value=5e-10)])
+        fake = make_fake_llm([make_solver_answer(5e-10)])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
         assert result.ok is True
 
         # 2e-9 is outside abs_tol=1e-9
-        fake2 = make_fake_llm([make_solver_answer(value=2e-9)])
+        fake2 = make_fake_llm([make_solver_answer(2e-9)])
         verifier2 = QuizVerifier(llm=fake2)
 
         result2 = await verifier2.check(quiz, source_fragment="source", quiz_key="key1")
@@ -274,7 +261,7 @@ class TestNumericIsClose:
             common_mistakes=["x = 1e-8"],
         )
         # 1.5e-10 is close to 1e-10
-        fake = make_fake_llm([make_solver_answer(value=1.5e-10)])
+        fake = make_fake_llm([make_solver_answer(1.5e-10)])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")

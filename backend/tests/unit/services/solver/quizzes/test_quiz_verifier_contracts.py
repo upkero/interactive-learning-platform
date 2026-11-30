@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import pytest
 
 from src.app.services.solver.quizzes.prompts import VERIFY_SYSTEM_PROMPT, render_for_solver
-from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -112,7 +112,7 @@ def make_solver_answer(
 
 
 def make_fake_llm(
-    answers: Sequence[SolverAnswer | BaseException],
+    answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException],
 ) -> FakeLLMClient:
     """Create a FakeLLMClient with scripted structured answers."""
     from src.app.contracts.llm.token_usage import TokenUsage
@@ -265,7 +265,9 @@ class TestVerifierRequestContent:
     async def test_numeric_request_no_key_fields_in_payload(self) -> None:
         """Verifier request for numeric must not contain key fields."""
         quiz = build_numeric_quiz()
-        fake = make_fake_llm([make_solver_answer(value=28.27)])
+        fake = make_fake_llm(
+            [NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")]
+        )
         verifier = QuizVerifier(llm=fake)
 
         await verifier.check(quiz, source_fragment="src", quiz_key="key1")
@@ -298,7 +300,9 @@ class TestVerifierRequestContent:
             verifier = QuizVerifier(llm=fake)
 
             if isinstance(quiz, NumericQuiz):
-                fake._structured = [make_solver_answer(value=28.27)]
+                fake._structured = [
+                    NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")
+                ]
 
             await verifier.check(quiz, source_fragment="src", quiz_key="key1")
 
@@ -328,7 +332,9 @@ class TestSchemaCompliance:
             verifier = QuizVerifier(llm=fake)
 
             if isinstance(quiz, NumericQuiz):
-                fake._structured = [make_solver_answer(value=28.27)]
+                fake._structured = [
+                    NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")
+                ]
 
             await verifier.check(quiz, source_fragment="source", quiz_key="key1")
 

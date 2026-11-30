@@ -7,8 +7,9 @@ recomputed locally before any LLM call.
 
 import math
 from dataclasses import dataclass
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, model_validator
 
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
@@ -24,7 +25,7 @@ from src.app.services.solver.quizzes.schemas import (
 
 
 class SolverAnswer(BaseModel):
-    """Answer returned by the independent solver (verifier LLM)."""
+    """Independent solver answer in the format used for comparison and repair."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -36,6 +37,25 @@ class SolverAnswer(BaseModel):
         max_length=800,
         description="Explanation of how the answer was derived from the source",
     )
+
+
+class NumericSolverAnswer(BaseModel):
+    """Structured response required from the solver for numeric quizzes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    numeric_answer: StrictFloat | None = Field(
+        description="The actual computed number in the exercise unit, only null when ambiguous",
+        allow_inf_nan=False,
+    )
+    ambiguous: bool = Field(description="True if the source and exercise do not determine a unique answer")
+    reasoning: str = Field(max_length=800, description="Brief explanation of the calculation")
+
+    @model_validator(mode="after")
+    def _check_answer(self) -> Self:
+        if not self.ambiguous and self.numeric_answer is None:
+            raise ValueError("numeric_answer must contain a number when ambiguous is false")
+        return self
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,15 +106,17 @@ class QuizVerifier:
         Returns:
             QuizCheck with ok, reason, and the solver's answer (if any).
         """
-        # For numeric quizzes, recompute first
+        request = build_verifier_request(quiz, source_fragment, quiz_key)
         if isinstance(quiz, NumericQuiz):
             recompute_result = self._recompute_numeric(quiz)
             if recompute_result is not None:
                 return recompute_result
-
-        # Build verifier request and call LLM
-        request = build_verifier_request(quiz, source_fragment, quiz_key)
-        solved = await call_structured(self._llm, request, SolverAnswer)
+            numeric = await call_structured(self._llm, request, NumericSolverAnswer)
+            solved = SolverAnswer(
+                value=numeric.numeric_answer, ambiguous=numeric.ambiguous, reasoning=numeric.reasoning
+            )
+        else:
+            solved = await call_structured(self._llm, request, SolverAnswer)
 
         # Ambiguous means the source doesn't contain enough information
         if solved.ambiguous:

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from src.app.services.solver.quizzes.quiz_verifier import QuizCheck, QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizCheck, QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -109,7 +109,7 @@ def make_solver_answer(
 
 
 def make_fake_llm(
-    answers: Sequence[SolverAnswer | BaseException],
+    answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException],
 ) -> FakeLLMClient:
     """Create a FakeLLMClient with scripted structured answers."""
     from src.app.contracts.llm.token_usage import TokenUsage
@@ -140,8 +140,8 @@ class TestSolverAnswerValidation:
         assert ans.order == ["a", "b", "c", "d"]
 
     def test_valid_numeric_answer(self) -> None:
-        ans = make_solver_answer(value=28.27)
-        assert ans.value == 28.27
+        ans = NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")
+        assert ans.numeric_answer == 28.27
 
     def test_ambiguous_flag_required(self) -> None:
         ans = make_solver_answer(ambiguous=True)
@@ -255,7 +255,9 @@ class TestEdgeCases:
             tolerance=1e-6,
             common_mistakes=["x = 0.3"],
         )
-        fake = make_fake_llm([make_solver_answer(value=0.333333)])
+        fake = make_fake_llm(
+            [NumericSolverAnswer(numeric_answer=0.333333, ambiguous=False, reasoning="Calculated from the source.")]
+        )
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")

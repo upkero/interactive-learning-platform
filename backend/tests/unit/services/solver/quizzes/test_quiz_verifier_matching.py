@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -123,7 +123,7 @@ def make_solver_answer(
 
 
 def make_fake_llm(
-    answers: Sequence[SolverAnswer | BaseException],
+    answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException],
 ) -> FakeLLMClient:
     """Create a FakeLLMClient with scripted structured answers."""
     from src.app.contracts.llm.token_usage import TokenUsage
@@ -313,7 +313,9 @@ class TestNumericVerification:
     async def test_match_within_tolerance(self) -> None:
         """Solver returns value within tolerance -> matched."""
         quiz = build_numeric_quiz()
-        fake = make_fake_llm([make_solver_answer(value=28.27)])
+        fake = make_fake_llm(
+            [NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")]
+        )
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -325,7 +327,9 @@ class TestNumericVerification:
     async def test_match_near_zero_uses_abs_tol(self) -> None:
         """For answer near zero, absolute tolerance 1e-9 applies."""
         quiz = build_numeric_quiz_near_zero()
-        fake = make_fake_llm([make_solver_answer(value=5e-10)])  # Within 1e-9
+        fake = make_fake_llm(
+            [NumericSolverAnswer(numeric_answer=5e-10, ambiguous=False, reasoning="Calculated from the source.")]
+        )  # Within 1e-9
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -337,19 +341,9 @@ class TestNumericVerification:
     async def test_mismatch_outside_tolerance(self) -> None:
         """Solver returns value outside tolerance -> mismatch."""
         quiz = build_numeric_quiz()
-        fake = make_fake_llm([make_solver_answer(value=10.0)])  # Far from 28.27
-        verifier = QuizVerifier(llm=fake)
-
-        result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
-
-        assert result.ok is False
-        assert result.reason == "mismatch"
-
-    @pytest.mark.asyncio
-    async def test_none_value_rejected(self) -> None:
-        """Solver returns None for numeric -> mismatch."""
-        quiz = build_numeric_quiz()
-        fake = make_fake_llm([make_solver_answer(value=None)])
+        fake = make_fake_llm(
+            [NumericSolverAnswer(numeric_answer=10.0, ambiguous=False, reasoning="Calculated from the source.")]
+        )  # Far from 28.27
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -360,7 +354,9 @@ class TestNumericVerification:
     @pytest.mark.asyncio
     async def test_ambiguous_returns_false(self) -> None:
         quiz = build_numeric_quiz()
-        fake = make_fake_llm([make_solver_answer(value=28.27, ambiguous=True)])
+        fake = make_fake_llm(
+            [NumericSolverAnswer(numeric_answer=None, ambiguous=True, reasoning="Insufficient information.")]
+        )
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")

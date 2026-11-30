@@ -1,5 +1,6 @@
 """Tests for QuizGenerator - repair request structure, decision log, errors, and result."""
 
+import json
 import logging
 from asyncio import CancelledError
 from collections.abc import Sequence
@@ -280,25 +281,11 @@ class TestQuizGeneratorRepairRequest:
 
         repair_request = main_llm.requests[1]
         content = repair_request.messages[2].content
-        # Quiz private fields that must not leak into repair feedback.
-        # solver_answer fields (choice_ids, order, value, ambiguous, reasoning) are intentionally included.
-        # NumericQuiz has 'answer' as a field but this test uses single_choice.
-        quiz_private_fields = [
-            "correct_id",
-            "correct_ids",
-            "correct_order",
-            "explanation",
-            "why_wrong",
-            "common_mistakes",
-            "given",
-            "steps",
-            "tolerance",
-        ]
-
-        for field in quiz_private_fields:
-            # The key itself should not appear in the feedback message
-            # (solver_answer is intentionally included and has its own fields like 'value')
-            assert field not in content, f"Private field '{field}' leaked into repair feedback"
+        assert isinstance(content, str)
+        assert content.split("<feedback>", 1)[1].split("</feedback>", 1)[0].strip() == "mismatch"
+        solver_data = content.split("<solver_answer>", 1)[1].split("</solver_answer>", 1)[0]
+        assert json.loads(solver_data) == solver1.model_dump()
+        assert first_quiz.explanation not in content
 
 
 # ==============================================================================

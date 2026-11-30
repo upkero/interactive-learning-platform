@@ -1,5 +1,6 @@
 """Tests for QuizGenerator - core generation loop outcomes (kept, rewritten, dropped)."""
 
+import json
 from collections.abc import Sequence
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
 from src.app.observability.decision_log import DecisionLog
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerator
-from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -146,7 +147,7 @@ def make_fake_main_llm(answers: Sequence[Quiz | BaseException]) -> FakeLLMClient
     )
 
 
-def make_fake_cheap_llm(answers: Sequence[SolverAnswer | BaseException]) -> FakeLLMClient:
+def make_fake_cheap_llm(answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException]) -> FakeLLMClient:
     """Create a FakeLLMClient for cheap_llm (quiz_verify) with scripted solver answers."""
     return FakeLLMClient(
         structured=list(answers),
@@ -256,7 +257,9 @@ class TestQuizGeneratorKept:
     async def test_kept_numeric(self) -> None:
         """Numeric quiz with correct recompute and solver match -> kept."""
         main_llm = make_fake_main_llm([build_numeric_quiz()])
-        cheap_llm = make_fake_cheap_llm([make_solver_answer(value=28.27)])
+        cheap_llm = make_fake_cheap_llm(
+            [NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")]
+        )
         metrics = make_recording_metrics()
         decision_log = DecisionLog(metrics=metrics)
         verifier = QuizVerifier(llm=cheap_llm)
@@ -327,9 +330,13 @@ class TestQuizGeneratorRewritten:
     async def test_rewritten_numeric(self) -> None:
         """Numeric quiz: first recompute ok but solver mismatch, repair matches."""
         first_quiz = build_numeric_quiz()
-        solver1 = make_solver_answer(value=10.0)  # Wrong
+        solver1 = NumericSolverAnswer(
+            numeric_answer=10.0, ambiguous=False, reasoning="Calculated from the source."
+        )  # Wrong
         repaired_quiz = first_quiz.model_copy(update={"answer": 28.27})  # Corrected
-        solver2 = make_solver_answer(value=28.27)  # Correct
+        solver2 = NumericSolverAnswer(
+            numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source."
+        )  # Correct
 
         main_llm = make_fake_main_llm([first_quiz, repaired_quiz])
         cheap_llm = make_fake_cheap_llm([solver1, solver2])
@@ -345,6 +352,13 @@ class TestQuizGeneratorRewritten:
         assert result.quiz is repaired_quiz
         assert len(main_llm.requests) == 2
         assert len(cheap_llm.requests) == 2
+        repair = main_llm.requests[1].messages[2].content
+        assert isinstance(repair, str)
+        solver_json = repair.split("<solver_answer>", 1)[1].split("</solver_answer>", 1)[0]
+        assert (
+            json.loads(solver_json)
+            == SolverAnswer(value=10.0, ambiguous=False, reasoning=solver1.reasoning).model_dump()
+        )
         counters = metrics.counters_named("quiz.generated")
         assert counters[0].labels == {"type": "numeric", "outcome": "rewritten"}
 

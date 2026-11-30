@@ -10,7 +10,7 @@ from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
 from src.app.observability.decision_log import DecisionLog
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerator
-from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import (
     MultipleChoiceQuiz,
     NumericQuiz,
@@ -120,7 +120,7 @@ def make_fake_main_llm(answers: Sequence[Quiz | BaseException]) -> FakeLLMClient
     )
 
 
-def make_fake_cheap_llm(answers: Sequence[SolverAnswer | BaseException]) -> FakeLLMClient:
+def make_fake_cheap_llm(answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException]) -> FakeLLMClient:
     """Create a FakeLLMClient for cheap_llm (quiz_verify) with scripted solver answers."""
     return FakeLLMClient(
         structured=list(answers),
@@ -208,7 +208,9 @@ class TestQuizGeneratorTypeSelection:
     async def test_params_hint_numeric(self) -> None:
         """params_hint='numeric' -> uses NumericQuiz schema."""
         main_llm = make_fake_main_llm([build_numeric_quiz()])
-        cheap_llm = make_fake_cheap_llm([make_solver_answer(value=28.27)])
+        cheap_llm = make_fake_cheap_llm(
+            [NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")]
+        )
         metrics = make_recording_metrics()
         decision_log = DecisionLog(metrics=metrics)
         verifier = QuizVerifier(llm=cheap_llm)
