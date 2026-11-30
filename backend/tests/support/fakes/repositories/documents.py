@@ -64,20 +64,32 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
     def store_record(self, record: DocumentRecord) -> None:
         self._documents[record.id] = record
 
-    async def refresh_status(self, document_id: UUID) -> None:
+    async def lock(self, document_id: UUID) -> DocumentRecord | None:
+        return self._documents.get(document_id)
+
+    async def refresh_status(
+        self, document_id: UUID, *, generation_start_index: int | None = None
+    ) -> DocumentRecord | None:
         """Mirror the real aggregation: finish generating documents when all parts are terminal."""
         self.refreshed.append(document_id)
         document = self._documents.get(document_id)
         if document is None or document.status is not DocumentStatus.GENERATING or self._parts is None:
-            return
-        parts = await self._parts.list_by_document(document_id)
-        if parts and all(p.status in {PartStatus.PUBLISHED, PartStatus.FAILED} for p in parts):
-            published = any(p.status is PartStatus.PUBLISHED for p in parts)
-            self._documents[document_id] = replace(
-                document,
-                status=DocumentStatus.DONE if published else DocumentStatus.FAILED,
-                updated_at=now(),
-            )
+            return None
+        if generation_start_index is not None and document.generation_start_index != generation_start_index:
+            return None
+        all_parts = await self._parts.list_by_document(document_id)
+        current_parts = [p for p in all_parts if p.index >= document.generation_start_index]
+        if not current_parts or not all(p.status in {PartStatus.PUBLISHED, PartStatus.FAILED} for p in current_parts):
+            return None
+        # A publication from any generation keeps the document usable.
+        published = any(p.status is PartStatus.PUBLISHED for p in all_parts)
+        updated = replace(
+            document,
+            status=DocumentStatus.DONE if published else DocumentStatus.FAILED,
+            updated_at=now(),
+        )
+        self._documents[document_id] = updated
+        return updated
 
     async def lock_stale_uploaded(self, *, older_than: timedelta, limit: int) -> list[DocumentRecord]:
         before = now() - older_than
@@ -86,9 +98,50 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
             key=lambda d: (d.updated_at, d.id),
         )[:limit]
 
+    async def stale_parsing(self, *, older_than: timedelta, limit: int) -> list[DocumentRecord]:
+        before = now() - older_than
+        return sorted(
+            (d for d in self._documents.values() if d.status is DocumentStatus.PARSING and d.updated_at < before),
+            key=lambda d: (d.updated_at, d.id),
+        )[:limit]
+
+    async def fail_stale_parsing(self, document_id: UUID, *, older_than: timedelta) -> bool:
+        row = self._documents.get(document_id)
+        if row is None or row.status is not DocumentStatus.PARSING or row.updated_at >= now() - older_than:
+            return False
+        await self.set_status(document_id, DocumentStatus.FAILED, error_code=DocumentErrorCode.PARSE_FAILED)
+        return True
+
     async def touch(self, document_id: UUID) -> None:
         if document_id in self._documents:
             self._documents[document_id] = replace(self._documents[document_id], updated_at=now())
+
+    async def update_source(
+        self,
+        document_id: UUID,
+        *,
+        object_key: str,
+        title: str | None = None,
+        page_count: int | None = None,
+        mime_type: str | None = None,
+        size_bytes: int | None = None,
+    ) -> None:
+        row = self._documents.get(document_id)
+        if row is not None:
+            self._documents[document_id] = replace(
+                row,
+                object_key=object_key,
+                title=title or row.title,
+                page_count=page_count if page_count is not None else row.page_count,
+                mime_type=mime_type if mime_type is not None else row.mime_type,
+                size_bytes=size_bytes if size_bytes is not None else row.size_bytes,
+            )
+
+    async def begin_parsing(self, document_id: UUID) -> DocumentRecord | None:
+        row = self._documents.get(document_id)
+        if row is None or row.status not in {DocumentStatus.UPLOADED, DocumentStatus.PARSING, DocumentStatus.FAILED}:
+            return None
+        return await self.set_status(document_id, DocumentStatus.PARSING)
 
     async def get_owned(self, document_id: UUID, owner_id: UUID) -> DocumentRecord | None:
         row = self._documents.get(document_id)
@@ -147,6 +200,14 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
             return updated
         return None
 
+    async def set_generation_start(self, document_id: UUID, index: int) -> None:
+        row = self._documents.get(document_id)
+        if row is not None:
+            first = row.scoped_progress_from_index
+            self._documents[document_id] = replace(
+                row, generation_start_index=index, scoped_progress_from_index=index if first is None else first
+            )
+
     async def set_topic_tree(
         self,
         document_id: UUID,
@@ -199,10 +260,23 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
         if part_id in self._parts:
             self._parts[part_id] = replace(self._parts[part_id], stage_changed_at=now())
 
+    async def claim_stale_pending_widgets(self, *, older_than: timedelta, limit: int) -> list[UUID]:
+        return []
+
+    async def mark_pending_widget_activity(self, part_id: UUID) -> bool:
+        part = self._parts.get(part_id)
+        return part is not None and part.status is PartStatus.PUBLISHED
+
     async def list_by_document(self, document_id: UUID) -> list[PartRecord]:
         return sorted(
             (p for p in self._parts.values() if p.document_id == document_id),
             key=lambda p: p.index,
+        )
+
+    async def has_published_since(self, document_id: UUID, start_index: int) -> bool:
+        return any(
+            p.document_id == document_id and p.index >= start_index and p.status is PartStatus.PUBLISHED
+            for p in self._parts.values()
         )
 
     async def add_many(self, document_id: UUID, parts: Sequence[PartDraft]) -> list[PartRecord]:
@@ -215,6 +289,7 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
                 title=draft.title,
                 topic_ids=tuple(draft.topic_ids),
                 source_markdown=draft.source_markdown,
+                source_ranges=draft.source_ranges,
                 token_count=draft.token_count,
                 profile=dict(draft.profile or {}),
                 content=dict(draft.content) if draft.content is not None else None,
@@ -254,6 +329,13 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
         self._parts[part_id] = updated
         return True
 
+    async def update_content(self, part_id: UUID, content: dict[str, JsonValue]) -> bool:
+        row = self._parts.get(part_id)
+        if row is None:
+            return False
+        self._parts[part_id] = replace(row, content=content)
+        return True
+
 
 class FakeImageRepository(ImageRepositoryProtocol):
     """Dict-backed stub mirroring ImageRepository API."""
@@ -288,6 +370,19 @@ class FakeImageRepository(ImageRepositoryProtocol):
             self._images[record.id] = record
             created.append(record)
         return created
+
+    async def delete_by_document(self, document_id: UUID) -> list[ImageRecord]:
+        records = await self.list_by_document(document_id)
+        for record in records:
+            self._images.pop(record.id, None)
+        return records
+
+    async def update_descriptions(self, document_id: UUID, descriptions: Mapping[str, str | None]) -> None:
+        for image_id, record in list(self._images.items()):
+            if record.document_id == document_id:
+                ref = record.object_key.rsplit("/", 1)[-1].removesuffix(".png")
+                if ref in descriptions:
+                    self._images[image_id] = replace(record, description=descriptions[ref])
 
 
 class FakeUserMaterialRepository(UserMaterialRepositoryProtocol):

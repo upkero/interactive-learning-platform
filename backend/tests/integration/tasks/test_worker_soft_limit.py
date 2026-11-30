@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
@@ -30,6 +31,7 @@ async def test_soft_limit_retries_then_refunds(
     broker_url: str,
     session_factory: async_sessionmaker[AsyncSession],
     part_ids: tuple[UUID, UUID, UUID],
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("CELERY_BROKER_URL", broker_url)
     user_id, document_id, part_id = part_ids
@@ -46,6 +48,7 @@ async def test_soft_limit_retries_then_refunds(
         "CELERY_BROKER_URL": broker_url,
         "REDIS_PROGRESS_URL": progress_url,
         "SOLVER_PIPELINE": "stub",
+        "PROMETHEUS_MULTIPROC_DIR": str(tmp_path),
     }
     process = await asyncio.create_subprocess_exec(
         sys.executable,
@@ -95,13 +98,14 @@ async def test_soft_limit_retries_then_refunds(
                 await asyncio.sleep(0.1)
             stages = [(event["type"], event.get("stage")) for event in events]
             assert ("part_status", "queued") in stages
-            assert ("part_status", "failed") in stages
+            assert ("error", "failed") in stages
             assert events[-1]["type"] == "document_done"
         finally:
             await progress.delete(f"progress:{document_id}")
             await progress.aclose()
     finally:
-        process.terminate()
+        if process.returncode is None:
+            process.terminate()
         await asyncio.wait_for(process.wait(), timeout=15)
         app.close()
         await container.close()

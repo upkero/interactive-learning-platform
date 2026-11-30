@@ -51,11 +51,12 @@ EXPECTED_TABLES = {
     "reports",
     "quiz_attempts",
     "generation_ledger",
+    "generation_progress_outbox",
 }
 
 
-def test_base_metadata_declares_twelve_tables() -> None:
-    """Base.metadata must declare exactly the 12 tables of Story 1.2."""
+def test_base_metadata_declares_all_tables() -> None:
+    """Base.metadata must declare all tables managed by migrations."""
     assert set(Base.metadata.tables) == EXPECTED_TABLES
 
 

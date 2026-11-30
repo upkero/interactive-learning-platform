@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
+from src.app.contracts.solver.widget_candidate import WidgetWithDescription
 from src.app.contracts.widgets import (
     PrimitiveRecord,
     ReportReason,
@@ -52,8 +53,20 @@ class WidgetRepositoryProtocol(Protocol):
         params: dict[str, Any] | None = None,
         source_tsx: str | None = None,
         compiled_js: str | None = None,
+        labels: dict[str, str] | None = None,
+        version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord: ...
+
+    async def create_config(
+        self,
+        *,
+        primitive_id: str,
+        mode: str,
+        params: dict[str, Any],
+        version: int,
+        created_from_part_id: UUID,
+    ) -> UUID: ...
 
     async def set_status(self, widget_id: UUID, status: WidgetStatus) -> None: ...
 
@@ -62,6 +75,13 @@ class WidgetRepositoryProtocol(Protocol):
     async def exclude_if_active(self, widget_id: UUID) -> bool: ...
 
     async def search_active(self, embedding: list[float], limit: int) -> list[WidgetRecord]: ...
+
+    async def get_many_with_main_description(
+        self,
+        widget_ids: Sequence[UUID],
+    ) -> dict[UUID, WidgetWithDescription]: ...
+
+    async def list_active_configs(self, primitive_id: str, mode: str) -> list[WidgetRecord]: ...
 
 
 class WidgetDescriptionRepositoryProtocol(Protocol):
@@ -78,17 +98,42 @@ class WidgetDescriptionRepositoryProtocol(Protocol):
 
     async def list_by_widget(self, widget_id: UUID) -> list[WidgetDescriptionRecord]: ...
 
+    async def list_batch(self, *, after_id: UUID | None, limit: int) -> list[WidgetDescriptionRecord]: ...
+
+    async def lock_for_reembedding(self) -> None: ...
+
+    async def set_embedding(self, description_id: UUID, embedding: list[float]) -> None: ...
+
 
 class WidgetUsageRepositoryProtocol(Protocol):
     """Public API of the widget_usages table access."""
 
     async def get(self, usage_id: UUID) -> WidgetUsageRecord | None: ...
 
+    async def list_ready_for_part(self, part_id: UUID) -> list[WidgetUsageRecord]: ...
+
     async def find_accessible_part(self, widget_id: UUID, user_id: UUID, part_id: UUID | None) -> UUID | None: ...
 
     async def add_many(self, part_id: UUID, usages: Sequence[WidgetUsageDraft]) -> list[WidgetUsageRecord]: ...
 
+    async def upsert_many(self, part_id: UUID, usages: Sequence[WidgetUsageDraft]) -> list[WidgetUsageRecord]: ...
+
     async def set_status(self, usage_id: UUID, status: UsageStatus) -> None: ...
+
+    async def upsert(
+        self,
+        part_id: UUID,
+        directive_ref: str,
+        *,
+        widget_id: UUID | None,
+        params: dict[str, Any] | None,
+        position: int,
+        status: UsageStatus,
+    ) -> WidgetUsageRecord: ...
+
+    async def list_pending(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        """Pending usages of one part, ordered by their position in the page."""
+        ...
 
 
 class ReportRepositoryProtocol(Protocol):

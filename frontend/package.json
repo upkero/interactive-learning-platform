@@ -5,7 +5,14 @@
   "scripts": {
     "lint": "echo ok",
     "typecheck": "echo ok",
-    "test": "echo ok",
+    "test": "node --test",
     "build": "echo ok"
+  },
+  "devDependencies": {
+    "rehype-slug": "6.0.0",
+    "remark-directive": "4.0.0",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "unified": "11.0.5"
   }
 }

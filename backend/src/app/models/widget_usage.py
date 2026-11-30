@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.app.models.base import Base
@@ -18,6 +18,7 @@ class WidgetUsage(Base):
     __table_args__ = (
         UniqueConstraint("part_id", "directive_ref", name="uq_widget_usages_part_id_directive_ref"),
         CheckConstraint("status IN ('ready', 'pending', 'fallback')", name="ck_widget_usages_status"),
+        Index("ix_widget_usages_pending_part_id", "part_id", postgresql_where=text("status = 'pending'")),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

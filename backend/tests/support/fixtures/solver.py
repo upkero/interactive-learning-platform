@@ -14,7 +14,9 @@ from src.app.core.clock import SystemClock
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.part_recovery import PartRecovery
 from tests.support.fakes.db.session import FakeSession
+from tests.support.fakes.notifications.service import FakeDocumentNotifications
 from tests.support.fakes.repositories.documents import FakeDocumentPartRepository, FakeDocumentRepository
+from tests.support.fakes.repositories.generation_progress import FakeGenerationProgressRepository
 from tests.support.fakes.repositories.quota import FakeGenerationLedgerRepository
 from tests.support.fakes.repositories.users import FakeUserRepository
 from tests.support.fakes.services.progress_notifier import FakeProgressNotifier
@@ -33,6 +35,7 @@ class RecoveryFixture:
     notifier: FakeProgressNotifier
     document: DocumentRecord
     session: FakeSession
+    outbox: FakeGenerationProgressRepository
 
 
 async def build_recovery(status: PartStatus, attempts: int) -> RecoveryFixture:
@@ -53,6 +56,7 @@ async def build_recovery(status: PartStatus, attempts: int) -> RecoveryFixture:
         size_bytes=1,
         checksum="c" * 64,
     )
+    users.attach_document(document.id, user.id)
     updated = await documents.set_status(document.id, DocumentStatus.GENERATING)
     assert updated is not None
     document = updated
@@ -80,6 +84,7 @@ async def build_recovery(status: PartStatus, attempts: int) -> RecoveryFixture:
     parts.store_record(part)
     parts.owners[part.id] = PartOwner(user_id=user.id, document_id=document.id, quota_period_start=state.period.start)
     dispatcher = FakeTaskDispatcher()
+    outbox = FakeGenerationProgressRepository()
     recovery = PartRecovery(
         session_factory=cast(async_sessionmaker[AsyncSession], lambda: session),
         parts=lambda _: parts,
@@ -87,6 +92,9 @@ async def build_recovery(status: PartStatus, attempts: int) -> RecoveryFixture:
         ledger=quota,
         dispatcher=dispatcher,
         notifier=notifier,
+        users=lambda _: users,
+        notifications=FakeDocumentNotifications(),
+        outbox=lambda _: outbox,
     )
     return RecoveryFixture(
         part=part,
@@ -99,4 +107,5 @@ async def build_recovery(status: PartStatus, attempts: int) -> RecoveryFixture:
         notifier=notifier,
         document=document,
         session=session,
+        outbox=outbox,
     )

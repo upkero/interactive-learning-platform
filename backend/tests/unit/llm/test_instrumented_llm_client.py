@@ -23,6 +23,7 @@ from src.app.llm.instrumented_llm_client import (
     _TOKENS_BUCKETS,
     InstrumentedLLMClient,
 )
+from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker, get_usage_tracker
 from tests.support.fakes.llm.llm_client import FakeLLMClient
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 
@@ -103,14 +104,39 @@ async def test_structured_success_records_all_metrics(caplog: pytest.LogCaptureF
     assert record.__dict__["cache_read_input_tokens"] == 2
 
 
+async def test_both_methods_record_in_bound_tracker() -> None:
+    fake = FakeLLMClient(
+        structured=[_Draft()],
+        usage=TokenUsage(10, 5, 2, 1),
+        completions=[LLMResponse(content="hello", usage=TokenUsage(3, 4, 1, 2))],
+    )
+    client = _instrumented(fake, RecordingMetricsCollector())
+    tracker = UsageTracker(part_id="p", document_id="d")
+    with bind_usage_tracker(tracker):
+        await client.complete((LLMMessage(role="user", content="q"),))
+        await client.complete_structured(_request(), _Draft)
+        assert get_usage_tracker() is tracker
+    assert get_usage_tracker() is None
+    assert tracker.summary().usage == {
+        "unspecified": {"input": 3, "output": 4, "cache_read": 1, "cache_write": 2},
+        "main_pass": {"input": 10, "output": 5, "cache_read": 2, "cache_write": 1},
+    }
+
+
 async def test_structured_schema_error_maps_outcome(caplog: pytest.LogCaptureFixture) -> None:
-    fake = FakeLLMClient(structured=[LLMSchemaError("bad json")])
+    private_value = "private-model-output"
+    raw_output = f'{{"title": ["{private_value}"]}}'
+    error = LLMSchemaError(f"Invalid title: {private_value}", raw_output=raw_output)
+    fake = FakeLLMClient(structured=[error])
     metrics = RecordingMetricsCollector()
     instrumented = _instrumented(fake, metrics)
 
-    with pytest.raises(LLMSchemaError):
+    with pytest.raises(LLMSchemaError) as raised:
         await instrumented.complete_structured(_request("quiz_gen"), _Draft)
 
+    assert raised.value is error
+    assert raised.value.raw_output == raw_output
+    assert private_value in str(raised.value)
     durations = metrics.histograms_named("llm.complete.duration_seconds")
     assert durations
     assert _duration_labels(metrics, "schema_error", "quiz_gen")
@@ -118,6 +144,8 @@ async def test_structured_schema_error_maps_outcome(caplog: pytest.LogCaptureFix
     assert "LLM call failed." in caplog.text
     assert caplog.records[-1].__dict__["outcome"] == "schema_error"
     assert caplog.records[-1].__dict__["purpose"] == "quiz_gen"
+    assert caplog.records[-1].__dict__["error"] == LLMSchemaError.default_detail
+    assert private_value not in repr(vars(caplog.records[-1]))
     assert not metrics.histograms_named("llm.complete.usage.input_tokens")
 
 
