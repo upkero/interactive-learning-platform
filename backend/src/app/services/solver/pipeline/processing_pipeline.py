@@ -10,7 +10,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import TypedDict, Unpack
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -55,6 +55,11 @@ class _PartEventData(TypedDict):
     part_id: UUID
     locale: str
     part_name: str
+
+
+class _StageCounts(TypedDict, total=False):
+    widgets: int
+    quizzes: int
 
 
 class ProcessingPipeline:
@@ -185,7 +190,7 @@ class ProcessingPipeline:
         expected: PartStatus,
         stage: PartStatus,
         message_key: str,
-        **params: int,
+        **params: Unpack[_StageCounts],
     ) -> bool:
         if not await self._transition(event_data["part_id"], expected, stage):
             return False
