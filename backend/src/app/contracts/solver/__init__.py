@@ -16,6 +16,7 @@ from src.app.contracts.solver.main_pass import (
     ReaderLevel,
     ReaderProfile,
 )
+from src.app.contracts.solver.merge_candidate import MergeCandidate
 from src.app.contracts.solver.resolve import ResolveDecision, ResolveOutcome, ResolveRequest
 from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.solver.widget_candidate import WidgetCandidate, WidgetMatch, WidgetWithDescription
@@ -30,6 +31,7 @@ __all__ = [
     "MainPassDraft",
     "MainPassInput",
     "MainPassResult",
+    "MergeCandidate",
     "PartImage",
     "ReaderDepth",
     "ReaderGoal",

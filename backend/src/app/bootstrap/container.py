@@ -20,6 +20,7 @@ from src.app.core.settings.llm import (
     get_code_description_llm_settings,
     get_llm_settings,
 )
+from src.app.core.settings.normalizer import get_normalizer_settings
 from src.app.core.settings.processing import ProcessingSettings, get_processing_settings
 from src.app.core.settings.progress import get_progress_settings
 from src.app.core.settings.quota import QuotaSettings, get_quota_settings
@@ -64,6 +65,7 @@ from src.app.repositories.report_repository import ReportRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
+from src.app.repositories.widget_library_repository import WidgetLibraryRepository
 from src.app.repositories.widget_repository import WidgetRepository
 from src.app.repositories.widget_search_repository import WidgetSearchRepository
 from src.app.repositories.widget_usage_repository import WidgetUsageRepository
@@ -225,7 +227,14 @@ class ApplicationContainer:
 
     @cached_property
     def library_normalizer(self) -> LibraryNormalizer:
-        return LibraryNormalizer()
+        return LibraryNormalizer(
+            session_factory=self.session_factory,
+            repository_factory=WidgetLibraryRepository,
+            llm=self.cheap_llm,
+            settings=get_normalizer_settings(),
+            metrics=self.metrics_collector,
+            decisions=DecisionLog(metrics=self.metrics_collector),
+        )
 
     @cached_property
     def auth_service(self) -> AuthService:
