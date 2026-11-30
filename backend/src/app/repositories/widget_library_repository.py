@@ -4,42 +4,25 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.contracts.widgets import WidgetKind
+from src.app.contracts.solver.merge_candidate import MergeCandidate
+from src.app.contracts.widgets import WidgetKind, WidgetStatus
 from src.app.models.widget import Widget
 from src.app.models.widget_description import WidgetDescription
 from src.app.models.widget_usage import WidgetUsage
 
 
-@dataclass(frozen=True, slots=True)
-class LibraryWidget:
-    """A widget with its main description and usage count for library operations."""
-
-    id: UUID
-    kind: WidgetKind
-    primitive_id: str | None
-    mode: str | None
-    description: str
-    embedding: list[float]
-    usage_count: int
-    created_at: datetime
-    params_json: str | None
-    source_tsx: str | None
-
-
 class WidgetLibraryRepository:
-    """Library-level operations on widgets: listing active with embeddings, locking, merging, moving descriptions."""
+    """Read candidates and persist library merges."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_active_with_main_embedding(self) -> list[LibraryWidget]:
+    async def list_active_with_main_embedding(self) -> list[MergeCandidate]:
         """Return all active widgets with their main (non-paraphrase) description that has an embedding.
 
         Only widgets with status='active' are returned. For each widget, exactly one main description
@@ -102,19 +85,19 @@ class WidgetLibraryRepository:
             )
             .join(main_desc, main_desc.c.widget_id == Widget.id)
             .outerjoin(usage_count_subq, usage_count_subq.c.widget_id == Widget.id)
-            .where(Widget.status == "active")
+            .where(Widget.status == WidgetStatus.ACTIVE.value)
             .order_by(Widget.created_at, Widget.id)
         )
 
         rows = (await self._session.execute(stmt)).all()
 
-        result: list[LibraryWidget] = []
+        result: list[MergeCandidate] = []
         for row in rows:
             params_json = None
             if row.params is not None:
                 params_json = json.dumps(row.params, sort_keys=True, ensure_ascii=False)
             result.append(
-                LibraryWidget(
+                MergeCandidate(
                     id=row.id,
                     kind=WidgetKind(row.kind),
                     primitive_id=row.primitive_id,
@@ -137,36 +120,41 @@ class WidgetLibraryRepository:
         if not widget_ids:
             return set()
 
-        stmt = select(Widget.id).where(Widget.id.in_(widget_ids), Widget.status == "active").with_for_update()
+        stmt = (
+            select(Widget.id)
+            .where(Widget.id.in_(widget_ids), Widget.status == WidgetStatus.ACTIVE.value)
+            .order_by(Widget.id)
+            .with_for_update()
+        )
         rows = (await self._session.scalars(stmt)).all()
         return set(rows)
 
     async def mark_merged(self, widget_ids: Sequence[UUID], *, canonical_id: UUID) -> None:
         """Mark the given widgets as merged, setting their canonical_id.
 
-        Idempotent: widgets already 'merged' are not updated again.
-        Only widgets currently 'active' are affected.
+        Callers hold locks on the active source and target widgets. Existing
+        merged widgets that point to a source are redirected to the new target
+        in the same transaction, so each reference stays one hop.
         """
         if not widget_ids:
             return
 
+        active_sources = Widget.id.in_(widget_ids) & (Widget.status == WidgetStatus.ACTIVE.value)
+        merged_dependents = Widget.canonical_id.in_(widget_ids) & (Widget.status == WidgetStatus.MERGED.value)
         stmt = (
             update(Widget)
-            .where(
-                Widget.id.in_(widget_ids),
-                Widget.status == "active",
-            )
-            .values(status="merged", canonical_id=canonical_id)
+            .where(active_sources | merged_dependents)
+            .values(status=WidgetStatus.MERGED.value, canonical_id=canonical_id)
         )
         await self._session.execute(stmt)
         await self._session.flush()
 
-    async def move_descriptions(self, *, from_ids: Sequence[UUID], to_id: UUID) -> int:
-        """Move ALL descriptions (main and paraphrases) from source widgets to the target widget.
+    async def copy_search_descriptions(self, *, from_ids: Sequence[UUID], to_id: UUID) -> int:
+        """Copy distinct source descriptions as alternative search texts on the target.
 
-        Descriptions whose normalized text (casefold + collapsed whitespace) already exists
-        on the target widget are skipped (not duplicated). Text, embedding, is_paraphrase
-        are preserved. Returns the number of rows moved.
+        Keeping the originals makes reactivation possible with only a status
+        change. The copies are paraphrases so they cannot displace the target's
+        own main description in later normalization or resolution.
         """
         if not from_ids:
             return 0
@@ -181,19 +169,25 @@ class WidgetLibraryRepository:
         existing_normalized = {_normalize(t) for t in existing_rows}
 
         # Fetch all descriptions from source widgets
-        src_stmt = select(WidgetDescription).where(WidgetDescription.widget_id.in_(from_ids))
+        src_stmt = (
+            select(WidgetDescription)
+            .where(WidgetDescription.widget_id.in_(from_ids))
+            .order_by(WidgetDescription.is_paraphrase, WidgetDescription.created_at, WidgetDescription.id)
+        )
         src_descriptions = (await self._session.scalars(src_stmt)).all()
 
-        moved = 0
+        copied = 0
         for desc in src_descriptions:
             normalized = _normalize(desc.text)
             if normalized in existing_normalized:
                 continue
-            desc.widget_id = to_id
+            self._session.add(
+                WidgetDescription(widget_id=to_id, text=desc.text, is_paraphrase=True, embedding=desc.embedding)
+            )
             existing_normalized.add(normalized)
-            moved += 1
+            copied += 1
 
-        if moved:
+        if copied:
             await self._session.flush()
 
-        return moved
+        return copied

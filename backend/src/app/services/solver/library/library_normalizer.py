@@ -45,11 +45,9 @@ class NormalizationReport:
         planned_merged: Number of widgets the model confirmed for merging
             (all group members except canonical), regardless of dry-run or
             whether widgets were excluded before the transaction.
-        rejected: Number of widgets explicitly rejected by the model or due to
-            incomplete partition. Does NOT include widgets from chunks where
-            the LLM call failed.
+        rejected: Number of widgets explicitly rejected by the model.
         skipped_groups: Number of groups skipped because they exceeded max_group_size.
-        errors: Number of LLM errors encountered (per-chunk isolation).
+        errors: Number of clustering or model response errors.
         duration_ms: Wall-clock duration of the run() call in milliseconds.
     """
 
@@ -72,9 +70,9 @@ class LibraryNormalizer:
     4. Within each group, cluster by cosine similarity (complete linkage, threshold).
     5. Each cluster (size >= 2) is sorted by usage_count desc and chunked into max 8.
     6. For each chunk, call LLM (purpose="merge_confirm") to partition into merge groups + rejected.
-    7. Verify completeness of model's partition; missing ids go to rejected (warning).
+    7. Verify the model's partition matches the input IDs before processing decisions.
     8. For each merge group: pick canonical (max usage_count, then kind=CONFIG, then earliest created_at).
-    9. Record decision via DecisionLog.library_merge; if not dry_run, persist in separate transaction.
+    9. Persist each subgroup in a separate transaction and log committed merges or dry-run plans.
     """
 
     _CHUNK_SIZE = 8
@@ -107,24 +105,7 @@ class LibraryNormalizer:
         # Step 1: Fetch candidates
         async with self._session_factory() as session:
             repo = self._repository_factory(session)
-            library_widgets = await repo.list_active_with_main_embedding()
-
-        # Convert LibraryWidget -> MergeCandidate
-        candidates: list[MergeCandidate] = [
-            MergeCandidate(
-                id=w.id,
-                kind=w.kind,
-                primitive_id=w.primitive_id,
-                mode=w.mode,
-                description=w.description,
-                embedding=w.embedding,
-                usage_count=w.usage_count,
-                created_at=w.created_at,
-                params_json=w.params_json,
-                source_tsx=w.source_tsx,
-            )
-            for w in library_widgets
-        ]
+            candidates = await repo.list_active_with_main_embedding()
 
         # Step 2: Group by (kind, primitive_id, mode)
         groups = group_by_key(candidates)
@@ -249,17 +230,14 @@ class LibraryNormalizer:
             # next normalization run.
             return 0, 0, 0, 1
 
-        # Step 6: Check completeness
-        missing = decision.missing_ids(expected_ids)
-        if missing:
+        partition_ids = decision.partition_ids()
+        if partition_ids != expected_ids:
             logger.warning(
-                "Model omitted ids from partition: %s (chunk: %s)",
-                missing,
-                expected_ids,
+                "Model returned an invalid merge partition: missing=%s, unexpected=%s",
+                sorted(expected_ids - partition_ids),
+                sorted(partition_ids - expected_ids),
             )
-            # Treat missing as rejected
-            for wid in missing:
-                decision.rejected_ids.append(wid)
+            return 0, 0, 0, 1
 
         # Step 7: Log rejected (only actual model rejections, not LLM errors)
         if decision.rejected_ids:
@@ -274,12 +252,11 @@ class LibraryNormalizer:
         # Step 8: Process merge groups
         merged_count = 0
         planned_count = 0
+        widgets_by_id = {str(w.id): w for w in chunk}
         for group in decision.groups:
-            group_widgets = [w for w in chunk if str(w.id) in group.widget_ids]
-            if len(group_widgets) >= 2:
-                planned_count += len(group_widgets) - 1  # all except canonical
-                actually_merged = await self._merge(group_widgets, group.reason)
-                merged_count += actually_merged
+            group_widgets = [widgets_by_id[widget_id] for widget_id in group.widget_ids]
+            planned_count += len(group_widgets) - 1
+            merged_count += await self._merge(group_widgets, group.reason)
 
         rejected_count = len(decision.rejected_ids)
         return merged_count, planned_count, rejected_count, 0
@@ -291,6 +268,7 @@ class LibraryNormalizer:
         1. Higher usage_count wins
         2. Tie: kind=CONFIG wins over CODE
         3. Tie: earlier created_at wins
+        4. Tie: smaller id wins
         """
         return min(
             widgets,
@@ -298,6 +276,7 @@ class LibraryNormalizer:
                 -w.usage_count,
                 w.kind != WidgetKind.CONFIG,  # False (0) for CONFIG comes first
                 w.created_at,
+                w.id,
             ),
         )
 
@@ -309,46 +288,31 @@ class LibraryNormalizer:
             reason: Human-readable reason from the model.
 
         Returns:
-            Number of widgets actually merged (0 in dry-run, 0 if canonical
-            no longer active, len(to_merge) otherwise).
+            Number of widgets actually merged, or zero in dry-run mode.
         """
         canonical = self._select_canonical(widgets)
         merged_ids = [w.id for w in widgets if w.id != canonical.id]
 
-        # ALWAYS record decision first
+        if not self._settings.dry_run:
+            async with self._session_factory() as session, session.begin():
+                repo = self._repository_factory(session)
+                active_ids = await repo.lock_active([canonical.id, *merged_ids])
+                if canonical.id not in active_ids:
+                    logger.info("Canonical widget %s no longer active, aborting merge", canonical.id)
+                    return 0
+
+                merged_ids = [widget_id for widget_id in merged_ids if widget_id in active_ids]
+                if not merged_ids:
+                    return 0
+
+                await repo.mark_merged(merged_ids, canonical_id=canonical.id)
+                await repo.copy_search_descriptions(from_ids=merged_ids, to_id=canonical.id)
+
         self._decisions.library_merge(
             canonical_id=str(canonical.id),
-            merged_ids=[str(mid) for mid in merged_ids],
+            merged_ids=[str(widget_id) for widget_id in merged_ids],
             rejected_ids=[],
             reason=reason,
             dry_run=self._settings.dry_run,
         )
-
-        if self._settings.dry_run:
-            return 0
-
-        # Separate transaction per subgroup
-        async with self._session_factory() as session, session.begin():
-            repo = self._repository_factory(session)
-
-            # Lock canonical + merged candidates (SELECT ... FOR UPDATE)
-            all_ids = [canonical.id, *merged_ids]
-            active_ids = await repo.lock_active(all_ids)
-
-            # If canonical is not active, abort this merge
-            if canonical.id not in active_ids:
-                logger.info(
-                    "Canonical widget %s no longer active, aborting merge",
-                    canonical.id,
-                )
-                return 0
-
-            # Only merge those that are still active
-            to_merge = [mid for mid in merged_ids if mid in active_ids]
-            if not to_merge:
-                return 0
-
-            await repo.mark_merged(to_merge, canonical_id=canonical.id)
-            await repo.move_descriptions(from_ids=to_merge, to_id=canonical.id)
-
-        return len(to_merge)
+        return 0 if self._settings.dry_run else len(merged_ids)

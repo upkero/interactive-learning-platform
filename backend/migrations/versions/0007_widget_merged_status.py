@@ -1,15 +1,15 @@
 """Add 'merged' status to widgets table.
 
-Revision ID: 0006_widget_merged_status
-Revises: 0005_generation_start_index
+Revision ID: 0007_widget_merged_status
+Revises: 0006_widget_labels
 Create Date: 2026-11-29 00:00:00.000000
 
 """
 
 from alembic import op
 
-revision = "0006_widget_merged_status"
-down_revision = "0005_generation_start_index"
+revision = "0007_widget_merged_status"
+down_revision = "0006_widget_labels"
 branch_labels = None
 depends_on = None
 
@@ -25,9 +25,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # First, update any 'merged' widgets back to 'active' (or 'excluded')
-    # since the old constraint doesn't allow 'merged'
-    op.execute("UPDATE widgets SET status = 'active' WHERE status = 'merged'")
+    # Merged widgets retain their original searchable descriptions.
+    op.execute("UPDATE widgets SET status = 'active', canonical_id = NULL WHERE status = 'merged'")
     op.drop_constraint("ck_widgets_status", "widgets", type_="check")
     op.create_check_constraint(
         "ck_widgets_status",

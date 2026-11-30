@@ -111,6 +111,20 @@ def test_cluster_by_similarity_two_below_threshold() -> None:
     assert clusters == []
 
 
+@pytest.mark.parametrize(
+    ("threshold", "vectors"),
+    [
+        (1.0, [[1.0, 0.0], [1.0, 0.0]]),
+        (1.0, [[1.0, 1.0, 7.0], [1.0, 1.0, 7.0]]),
+        (0.9, [[1.0, 0.0], [0.9, math.sqrt(1.0 - 0.9**2)]]),
+        (0.0, [[1.0, 0.0], [0.0, 1.0]]),
+    ],
+)
+def test_cluster_includes_pairs_on_the_cosine_threshold(threshold: float, vectors: list[list[float]]) -> None:
+    ids = [uuid4(), uuid4()]
+    assert cluster_by_similarity(ids, vectors, threshold=threshold) == [ids]
+
+
 def test_group_key_code_ignores_primitive_id() -> None:
     """For kind=WidgetKind.CODE, primitive_id is ignored in grouping."""
     key1 = GroupKey(WidgetKind.CODE, "prim1", "mode1")

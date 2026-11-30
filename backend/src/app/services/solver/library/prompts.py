@@ -5,10 +5,9 @@ list of candidate widgets with similar descriptions and returns groups
 of interchangeable widgets plus a list of rejected ids.
 """
 
-from collections.abc import Iterable
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from src.app.contracts.solver import MergeCandidate
 from src.app.contracts.widgets.statuses import WidgetKind
@@ -28,35 +27,19 @@ class MergeDecision(BaseModel):
     and rejected_ids (no duplicates within a group, between groups,
     or between groups and rejected). Completeness of the partition
     (every input id appears exactly once) is checked by the caller
-    via ``missing_ids``.
+    by comparing ``partition_ids()`` with the input ids.
     """
 
     groups: list[MergeGroup]
     rejected_ids: Annotated[list[str], Field(description="Widgets that do not merge with anyone in the list")]
 
-    @field_validator("groups", mode="before")
-    @classmethod
-    def _no_duplicate_ids_in_groups(cls, value: list[MergeGroup]) -> list[MergeGroup]:
-        seen: set[str] = set()
-        for group in value:
-            # First check duplicates within the same group
-            if len(group.widget_ids) != len(set(group.widget_ids)):
-                dup = next(wid for wid in group.widget_ids if group.widget_ids.count(wid) > 1)
-                raise ValueError(f"Widget id {dup!r} appears multiple times in the same group")
-            # Then check across groups
-            for wid in group.widget_ids:
-                if wid in seen:
-                    raise ValueError(f"Widget id {wid!r} appears in more than one group")
-                seen.add(wid)
-        return value
-
     @model_validator(mode="after")
-    def _check_exactly_once(self) -> "MergeDecision":
+    def _check_unique_ids(self) -> Self:
         all_ids: set[str] = set()
         for group in self.groups:
             for wid in group.widget_ids:
                 if wid in all_ids:
-                    raise ValueError(f"Widget id {wid!r} appears more than once across groups")
+                    raise ValueError(f"Widget id {wid!r} appears more than once in merge groups")
                 all_ids.add(wid)
         rejected_seen: set[str] = set()
         for wid in self.rejected_ids:
@@ -74,10 +57,6 @@ class MergeDecision(BaseModel):
             ids.update(group.widget_ids)
         ids.update(self.rejected_ids)
         return ids
-
-    def missing_ids(self, expected_ids: Iterable[str]) -> set[str]:
-        """Return the set of expected ids that are not present in the partition."""
-        return set(expected_ids) - self.partition_ids()
 
 
 MERGE_SYSTEM_PROMPT = """You check a library of study widgets for duplicates. You are given a

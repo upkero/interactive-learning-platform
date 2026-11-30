@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from math import ulp
 from uuid import UUID
 
 import numpy as np
@@ -15,9 +16,9 @@ from src.app.contracts.widgets.statuses import WidgetKind
 def cluster_by_similarity(ids: list[UUID], vectors: list[list[float]], *, threshold: float) -> list[list[UUID]]:
     """Clusters of 2+ widgets where similarity of EACH pair >= threshold.
 
-    Uses AgglomerativeClustering with complete linkage and cosine metric.
-    Complete linkage guarantees that the maximum distance within a cluster
-    is < 1 - threshold, meaning ALL pairs have similarity >= threshold.
+    Complete linkage limits the maximum cosine distance between any pair.
+    Scikit-learn uses a strict distance threshold. Allow a few float64 units
+    of rounding when evaluating cosine distance at the inclusive boundary.
     """
     if len(ids) < 2:
         return []
@@ -25,11 +26,11 @@ def cluster_by_similarity(ids: list[UUID], vectors: list[list[float]], *, thresh
     model = AgglomerativeClustering(
         n_clusters=None,
         metric="cosine",
-        linkage="complete",  # maximum distance within cluster < 1 - threshold
-        distance_threshold=1.0 - threshold,
+        linkage="complete",
+        distance_threshold=1.0 - threshold + 4 * ulp(1.0),
     )
 
-    labels = model.fit_predict(np.asarray(vectors, dtype=np.float32))
+    labels = model.fit_predict(np.asarray(vectors, dtype=np.float64))
 
     groups: dict[int, list[UUID]] = defaultdict(list)
     for widget_id, label in zip(ids, labels, strict=True):

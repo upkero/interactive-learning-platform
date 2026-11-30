@@ -1,30 +1,37 @@
 """Integration tests for LibraryNormalizer against real Postgres (story 2.8)."""
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Sequence
+from datetime import timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel
+from alembic import command
+from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.contracts.llm.llm_request import LLMRequest
-from src.app.contracts.llm.structured_response import StructuredResponse
-from src.app.contracts.llm.token_usage import TokenUsage
-from src.app.contracts.widgets import WidgetKind
+from src.app.contracts.widgets import WidgetKind, WidgetStatus
 from src.app.core.settings.normalizer import NormalizerSettings
 from src.app.models.widget import Widget
 from src.app.models.widget_description import WidgetDescription
 from src.app.models.widget_usage import WidgetUsage
 from src.app.observability.decision_log import DecisionLog
 from src.app.repositories.widget_library_repository import WidgetLibraryRepository
-from src.app.services.solver.library.library_normalizer import LibraryNormalizer
+from src.app.repositories.widget_repository import WidgetRepository
+from src.app.services.solver.library.library_normalizer import LibraryNormalizer, NormalizationReport
 from src.app.services.solver.library.prompts import MergeDecision, MergeGroup
-from tests.support.fakes.llm.llm_client import FakeLLMClient
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
+from tests.support.library.normalization_helpers import (
+    DynamicFakeLLMClient,
+    _snapshot_descriptions,
+    _snapshot_widgets,
+)
 from tests.support.types import SessionFactory
 
 pytestmark = pytest.mark.integration
+_BACKEND = Path(__file__).resolve().parents[3]
 
 
 async def _create_widget(
@@ -112,76 +119,12 @@ async def _create_part(session: AsyncSession, document_id: UUID) -> UUID:
     return part.id
 
 
-async def _snapshot_widgets(session: AsyncSession) -> dict[UUID, dict[str, Any]]:
-    """Snapshot widget states for comparison."""
-    from sqlalchemy import select
-
-    result = {}
-    widgets = (await session.scalars(select(Widget))).all()
-    for w in widgets:
-        result[w.id] = {
-            "status": w.status,
-            "canonical_id": w.canonical_id,
-            "kind": w.kind,
-            "primitive_id": w.primitive_id,
-            "mode": w.mode,
-        }
-    return result
-
-
-async def _snapshot_descriptions(session: AsyncSession) -> dict[UUID, list[dict[str, Any]]]:
-    """Snapshot widget descriptions for comparison."""
-    from sqlalchemy import select
-
-    result: dict[UUID, list[dict[str, Any]]] = {}
-    descs = (await session.scalars(select(WidgetDescription))).all()
-    for d in descs:
-        if d.widget_id not in result:
-            result[d.widget_id] = []
-        result[d.widget_id].append(
-            {
-                "text": d.text,
-                "is_paraphrase": d.is_paraphrase,
-                "embedding": d.embedding,
-            }
-        )
-    return result
-
-
-class DynamicFakeLLMClient(FakeLLMClient):
-    """Fake LLM client that can respond dynamically based on a factory function."""
-
-    def __init__(self) -> None:
-        super().__init__(structured=[])
-        self._response_factory: Callable[[LLMRequest], BaseModel] | None = None
-
-    def set_response_factory(self, factory: Callable[[LLMRequest], BaseModel]) -> None:
-        self._response_factory = factory
-
-    async def complete_structured[T: BaseModel](
-        self,
-        request: LLMRequest,
-        schema: type[T],
-    ) -> StructuredResponse[T]:
-        self.requests.append(request)
-        if self._response_factory:
-            response = self._response_factory(request)
-            if isinstance(response, BaseException):
-                raise response
-            if not isinstance(response, schema):
-                raise AssertionError(f"Response type {type(response)} != {schema}")
-            usage = TokenUsage(input_tokens=0, output_tokens=0)
-            return StructuredResponse(value=response, usage=usage)
-        raise AssertionError("No response factory set")
-
-
 class TestLibraryNormalizerIntegration:
     """Integration tests with real database."""
 
     async def test_merge_confirmed_writes_to_db(self, session_factory: SessionFactory) -> None:
         """LLM confirms merge -> DB updated: merged gets status='merged' + canonical_id,
-        canonical stays active with canonical_id=NULL. Descriptions from merged widget
-        that are NOT duplicates of canonical's descriptions are moved to canonical.
+        canonical stays active with canonical_id=NULL and its search descriptions stay unique.
         """
         async with session_factory() as session, session.begin():
             # Create primitive for config widgets
@@ -284,14 +227,14 @@ class TestLibraryNormalizerIntegration:
             w2_descs = await desc_repo.list_by_widget(w2.id)
 
             assert len(w1_descs) == 1  # canonical keeps its description
-            assert len(w2_descs) == 1  # duplicate stays on merged (deduplication skipped move)
+            assert len(w2_descs) == 1  # duplicate stays on merged (deduplication skipped the copy)
             texts = {d.text for d in w1_descs}
             assert texts == {"Array visualization"}
 
-    async def test_merge_moves_unique_descriptions_to_canonical(self, session_factory: SessionFactory) -> None:
-        """When merged widget has unique descriptions (main + paraphrase) not present on canonical,
-        they are moved to canonical. Duplicates (by normalized text) are skipped.
-        """
+    async def test_merge_preserves_canonical_main_and_copies_distinct_descriptions(
+        self, session_factory: SessionFactory
+    ) -> None:
+        """Source descriptions remain available and only distinct texts are copied as paraphrases."""
         async with session_factory() as session, session.begin():
             from src.app.repositories.primitive_repository import PrimitiveRepository
 
@@ -308,11 +251,14 @@ class TestLibraryNormalizerIntegration:
                 session, kind=WidgetKind.CONFIG, primitive_id="prim-1", mode="single", params={"arr": [3, 4]}
             )
 
-            # Canonical has main description
-            await _create_description(session, widget_id=w1.id, text="Array visualization", is_paraphrase=False)
-            # Merged widget has: main (different), paraphrase (different),
-            # and a duplicate of canonical's main
-            await _create_description(session, widget_id=w2.id, text="Different array viz", is_paraphrase=False)
+            # The source description is older, but must never replace the canonical main.
+            source_main = await _create_description(
+                session, widget_id=w2.id, text="Different array viz", is_paraphrase=False
+            )
+            canonical_main = await _create_description(
+                session, widget_id=w1.id, text="Array visualization", is_paraphrase=False
+            )
+            source_main.created_at = canonical_main.created_at - timedelta(days=1)
             await _create_description(session, widget_id=w2.id, text="Another paraphrase", is_paraphrase=True)
             await _create_description(
                 session, widget_id=w2.id, text="Array visualization", is_paraphrase=False
@@ -374,7 +320,7 @@ class TestLibraryNormalizerIntegration:
         assert report.planned_merged == 1
         assert report.rejected == 0
 
-        # Verify descriptions moved correctly
+        # Verify both widgets retain their main description, and only the canonical remains a candidate.
         async with session_factory() as session, session.begin():
             from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
 
@@ -385,11 +331,13 @@ class TestLibraryNormalizerIntegration:
             # Canonical should now have: its original main + merged's unique main + merged's paraphrase
             # = 3 total (deduplication skipped the duplicate "Array visualization")
             assert len(w1_descs) == 3
-            # Merged widget keeps the duplicate description (deduplication skipped move)
-            assert len(w2_descs) == 1
+            assert len(w2_descs) == 3
+            assert {d.text for d in w1_descs if d.is_paraphrase} == {"Different array viz", "Another paraphrase"}
 
-            texts = {d.text for d in w1_descs}
-            assert texts == {"Array visualization", "Different array viz", "Another paraphrase"}
+            candidates = await WidgetLibraryRepository(session).list_active_with_main_embedding()
+            assert [(candidate.id, candidate.description) for candidate in candidates] == [
+                (canonical.id, "Array visualization")
+            ]
 
     async def test_excluded_widget_not_merged(self, session_factory: SessionFactory) -> None:
         """If a widget becomes excluded before merge, lock_active skips it."""
@@ -535,3 +483,101 @@ class TestLibraryNormalizerIntegration:
         merge_counters = metrics.counters_named("library.merges")
         assert len(merge_counters) == 1
         assert merge_counters[0].labels.get("outcome") == "merged"
+
+
+async def _merge_code_pair(
+    session_factory: SessionFactory,
+    *widget_ids: UUID,
+    repository_factory: type[WidgetLibraryRepository] = WidgetLibraryRepository,
+    metrics: RecordingMetricsCollector | None = None,
+) -> NormalizationReport:
+    llm = DynamicFakeLLMClient()
+    decision = MergeDecision(
+        groups=[MergeGroup(widget_ids=[str(widget_id) for widget_id in widget_ids], reason="Same interaction")],
+        rejected_ids=[],
+    )
+    llm.set_response_factory(lambda _: decision)
+    metrics = metrics if metrics is not None else RecordingMetricsCollector()
+    return await LibraryNormalizer(
+        session_factory=session_factory,
+        repository_factory=repository_factory,
+        llm=llm,
+        settings=NormalizerSettings(dry_run=False),
+        metrics=metrics,
+        decisions=DecisionLog(metrics=metrics),
+    ).run()
+
+
+class _FailingDescriptionCopy(WidgetLibraryRepository):
+    async def copy_search_descriptions(self, *, from_ids: Sequence[UUID], to_id: UUID) -> int:
+        await super().copy_search_descriptions(from_ids=from_ids, to_id=to_id)
+        raise RuntimeError("failure after writes")
+
+
+async def test_merge_rolls_back_status_and_descriptions_after_failed_write(session_factory: SessionFactory) -> None:
+    async with session_factory() as session, session.begin():
+        first = await _create_widget(session, mode="steps", source_tsx="source", compiled_js="code-a")
+        second = await _create_widget(session, mode="steps", source_tsx="source", compiled_js="code-b")
+        await _create_description(session, widget_id=first.id, text="A")
+        await _create_description(session, widget_id=second.id, text="B")
+        widgets_before = await _snapshot_widgets(session)
+        descriptions_before = await _snapshot_descriptions(session)
+
+    metrics = RecordingMetricsCollector()
+    with pytest.raises(RuntimeError, match="failure after writes"):
+        await _merge_code_pair(
+            session_factory, first.id, second.id, repository_factory=_FailingDescriptionCopy, metrics=metrics
+        )
+
+    assert not metrics.counters_named("library.merges")
+    async with session_factory() as session:
+        assert await _snapshot_widgets(session) == widgets_before
+        assert await _snapshot_descriptions(session) == descriptions_before
+
+
+async def test_second_merge_flattens_canonical_links_and_downgrade_restores_searchable_rows(
+    session_factory: SessionFactory,
+) -> None:
+    async with session_factory() as session, session.begin():
+        first = await _create_widget(session, mode="steps", source_tsx="source", compiled_js="code-a")
+        second = await _create_widget(session, mode="steps", source_tsx="source", compiled_js="code-b")
+        second.created_at = first.created_at - timedelta(days=1)
+        await _create_description(session, widget_id=first.id, text="A")
+        await _create_description(session, widget_id=second.id, text="B")
+
+    assert (await _merge_code_pair(session_factory, first.id, second.id)).merged == 1
+
+    async with session_factory() as session, session.begin():
+        first_after_merge = await WidgetRepository(session).get(first.id)
+        assert first_after_merge is not None and first_after_merge.canonical_id == second.id
+        third = await _create_widget(session, mode="steps", source_tsx="source", compiled_js="code-c")
+        third.created_at = second.created_at - timedelta(days=1)
+        await _create_description(session, widget_id=third.id, text="C")
+
+    assert (await _merge_code_pair(session_factory, second.id, third.id)).merged == 1
+
+    async with session_factory() as session:
+        widgets = {
+            widget.id: widget for widget in await WidgetRepository(session).get_many([first.id, second.id, third.id])
+        }
+        assert widgets[first.id].status is widgets[second.id].status is WidgetStatus.MERGED
+        assert widgets[first.id].canonical_id == widgets[second.id].canonical_id == third.id
+        assert widgets[third.id].status is WidgetStatus.ACTIVE and widgets[third.id].canonical_id is None
+        descriptions = await _snapshot_descriptions(session)
+        assert {description["text"] for description in descriptions[third.id]} == {"A", "B", "C"}
+
+    config = Config(str(_BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(_BACKEND / "migrations"))
+    try:
+        await asyncio.to_thread(command.downgrade, config, "0006_widget_labels")
+        async with session_factory() as session:
+            widgets_after = await WidgetRepository(session).get_many([first.id, second.id, third.id])
+            assert len(widgets_after) == 3
+            assert all(widget.status is WidgetStatus.ACTIVE and widget.canonical_id is None for widget in widgets_after)
+            candidate_descriptions = {
+                candidate.id: candidate.description
+                for candidate in await WidgetLibraryRepository(session).list_active_with_main_embedding()
+            }
+            assert candidate_descriptions == {first.id: "A", second.id: "B", third.id: "C"}
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")

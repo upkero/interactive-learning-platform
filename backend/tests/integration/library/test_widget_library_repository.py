@@ -352,8 +352,8 @@ async def test_mark_merged_only_affects_active_widgets(session_factory: SessionF
     assert w_merged_check.canonical_id is None
 
 
-async def test_move_descriptions_moves_all_descriptions(session_factory: SessionFactory) -> None:
-    """move_descriptions moves all descriptions (main and paraphrases) from source to target."""
+async def test_copy_search_descriptions_keeps_originals_and_adds_paraphrases(session_factory: SessionFactory) -> None:
+    """The target is searchable by every source description without losing the originals."""
     async with session_factory() as session, session.begin():
         w1 = await _create_widget(session, kind=WidgetKind.CODE, source_tsx="t1", compiled_js="j1")
         w2 = await _create_widget(session, kind=WidgetKind.CODE, source_tsx="t2", compiled_js="j2")
@@ -364,7 +364,7 @@ async def test_move_descriptions_moves_all_descriptions(session_factory: Session
         await _create_description(session, widget_id=w2.id, text="Main from w2", is_paraphrase=False)
 
         repo = WidgetLibraryRepository(session)
-        moved = await repo.move_descriptions(from_ids=[w1.id, w2.id], to_id=target.id)
+        moved = await repo.copy_search_descriptions(from_ids=[w1.id, w2.id], to_id=target.id)
 
         # Verify by querying descriptions
         from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
@@ -376,14 +376,15 @@ async def test_move_descriptions_moves_all_descriptions(session_factory: Session
 
     assert moved == 3
     assert len(target_descs) == 3
-    assert len(w1_descs) == 0
-    assert len(w2_descs) == 0
+    assert len(w1_descs) == 2
+    assert len(w2_descs) == 1
+    assert all(d.is_paraphrase for d in target_descs)
     texts = {d.text for d in target_descs}
     assert texts == {"Main from w1", "Paraphrase from w1", "Main from w2"}
 
 
-async def test_move_descriptions_skips_duplicate_normalized_text(session_factory: SessionFactory) -> None:
-    """move_descriptions skips descriptions whose normalized text already exists on target."""
+async def test_copy_search_descriptions_skips_duplicate_normalized_text(session_factory: SessionFactory) -> None:
+    """copy_search_descriptions skips descriptions whose normalized text already exists on target."""
     async with session_factory() as session, session.begin():
         w1 = await _create_widget(session, kind=WidgetKind.CODE, source_tsx="t1", compiled_js="j1")
         target = await _create_widget(session, kind=WidgetKind.CODE, source_tsx="tt", compiled_js="jt")
@@ -396,7 +397,7 @@ async def test_move_descriptions_skips_duplicate_normalized_text(session_factory
         await _create_description(session, widget_id=w1.id, text="Different text", is_paraphrase=True)
 
         repo = WidgetLibraryRepository(session)
-        moved = await repo.move_descriptions(from_ids=[w1.id], to_id=target.id)
+        moved = await repo.copy_search_descriptions(from_ids=[w1.id], to_id=target.id)
 
         from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
 
@@ -406,14 +407,14 @@ async def test_move_descriptions_skips_duplicate_normalized_text(session_factory
 
     assert moved == 1
     assert len(target_descs) == 2
-    assert len(w1_descs) == 1
+    assert len(w1_descs) == 2
     target_texts = {d.text for d in target_descs}
     assert target_texts == {"Hello World", "Different text"}
-    assert w1_descs[0].text == "hello  world"
+    assert {d.text for d in w1_descs} == {"hello  world", "Different text"}
 
 
-async def test_move_descriptions_preserves_text_embedding_is_paraphrase(session_factory: SessionFactory) -> None:
-    """move_descriptions preserves text, embedding, and is_paraphrase of moved descriptions."""
+async def test_copy_search_descriptions_preserves_text_and_embedding(session_factory: SessionFactory) -> None:
+    """Copied paraphrases preserve their original search text and embedding."""
     async with session_factory() as session, session.begin():
         w1 = await _create_widget(session, kind=WidgetKind.CODE, source_tsx="t1", compiled_js="j1")
         target = await _create_widget(session, kind=WidgetKind.CODE, source_tsx="tt", compiled_js="jt")
@@ -424,7 +425,7 @@ async def test_move_descriptions_preserves_text_embedding_is_paraphrase(session_
         )
 
         repo = WidgetLibraryRepository(session)
-        await repo.move_descriptions(from_ids=[w1.id], to_id=target.id)
+        await repo.copy_search_descriptions(from_ids=[w1.id], to_id=target.id)
 
         from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
 
@@ -438,10 +439,10 @@ async def test_move_descriptions_preserves_text_embedding_is_paraphrase(session_
     assert moved.embedding == embedding
 
 
-async def test_move_descriptions_empty_from_ids_returns_zero(session_factory: SessionFactory) -> None:
-    """move_descriptions with empty from_ids returns 0."""
+async def test_copy_search_descriptions_empty_from_ids_returns_zero(session_factory: SessionFactory) -> None:
+    """copy_search_descriptions with empty from_ids returns 0."""
     async with session_factory() as session, session.begin():
         target = await _create_widget(session, kind=WidgetKind.CODE, source_tsx="tt", compiled_js="jt")
         repo = WidgetLibraryRepository(session)
-        moved = await repo.move_descriptions(from_ids=[], to_id=target.id)
+        moved = await repo.copy_search_descriptions(from_ids=[], to_id=target.id)
     assert moved == 0

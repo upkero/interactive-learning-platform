@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from src.app.contracts.solver import MergeCandidate
 from src.app.contracts.widgets.statuses import WidgetKind
@@ -48,7 +49,7 @@ class TestMergeDecisionSchema:
 
     def test_rejects_duplicate_id_within_group(self) -> None:
         """Duplicate widget id within the same group must be rejected."""
-        with pytest.raises(ValueError, match="multiple times in the same group"):
+        with pytest.raises(ValueError, match="appears more than once in merge groups"):
             MergeDecision(
                 groups=[
                     MergeGroup(
@@ -64,7 +65,7 @@ class TestMergeDecisionSchema:
 
     def test_rejects_duplicate_id_across_groups(self) -> None:
         """Same widget id appearing in two different groups must be rejected."""
-        with pytest.raises(ValueError, match="appears in more than one group"):
+        with pytest.raises(ValueError, match="appears more than once in merge groups"):
             MergeDecision(
                 groups=[
                     MergeGroup(
@@ -117,21 +118,13 @@ class TestMergeDecisionSchema:
         )
         assert decision.partition_ids() == {"1", "2", "3", "4", "5", "6"}
 
-    def test_missing_ids_empty_when_complete(self) -> None:
-        """missing_ids returns empty set when all expected ids are present."""
-        decision = MergeDecision(
-            groups=[MergeGroup(widget_ids=["1", "2"], reason="r")],
-            rejected_ids=["3"],
-        )
-        assert decision.missing_ids(["1", "2", "3"]) == set()
+    def test_model_json_is_parsed_before_partition_validation(self) -> None:
+        response = '{"groups":[{"widget_ids":["a","b"],"reason":"Same"}],"rejected_ids":["c"]}'
+        assert MergeDecision.model_validate_json(response).partition_ids() == {"a", "b", "c"}
 
-    def test_missing_ids_detects_absent_id(self) -> None:
-        """missing_ids returns the expected id that is not in the partition."""
-        decision = MergeDecision(
-            groups=[MergeGroup(widget_ids=["1", "2"], reason="r")],
-            rejected_ids=["3"],
-        )
-        assert decision.missing_ids(["1", "2", "3", "4"]) == {"4"}
+        duplicate = response.replace('"a","b"', '"a","a"')
+        with pytest.raises(ValidationError, match="appears more than once in merge groups"):
+            MergeDecision.model_validate_json(duplicate)
 
 
 @pytest.mark.unit

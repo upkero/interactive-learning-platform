@@ -9,11 +9,12 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.app.contracts.solver.merge_candidate import MergeCandidate
 from src.app.contracts.widgets.statuses import WidgetKind
 from src.app.core.settings.normalizer import NormalizerSettings
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.observability.decision_log import DecisionLog
-from src.app.repositories.widget_library_repository import LibraryWidget, WidgetLibraryRepository
+from src.app.repositories.widget_library_repository import WidgetLibraryRepository
 from src.app.services.solver.library.library_normalizer import LibraryNormalizer
 from src.app.services.solver.library.prompts import MergeDecision, MergeGroup
 from tests.support.fakes.db.session import FakeSession
@@ -26,13 +27,13 @@ pytestmark = pytest.mark.unit
 class _FakeWidgetLibraryRepository:
     """In-memory fake for WidgetLibraryRepository used in unit tests."""
 
-    def __init__(self, widgets: list[LibraryWidget]) -> None:
+    def __init__(self, widgets: list[MergeCandidate]) -> None:
         self._widgets = {w.id: w for w in widgets}
         self.marked_merged: list[tuple[list[UUID], UUID]] = []
-        self.moved_descriptions: list[tuple[list[UUID], UUID]] = []
+        self.copied_descriptions: list[tuple[list[UUID], UUID]] = []
         self.locked_ids: set[UUID] = set()
 
-    async def list_active_with_main_embedding(self) -> list[LibraryWidget]:
+    async def list_active_with_main_embedding(self) -> list[MergeCandidate]:
         return list(self._widgets.values())
 
     async def lock_active(self, widget_ids: list[UUID]) -> set[UUID]:
@@ -43,8 +44,8 @@ class _FakeWidgetLibraryRepository:
     async def mark_merged(self, widget_ids: list[UUID], *, canonical_id: UUID) -> None:
         self.marked_merged.append((widget_ids, canonical_id))
 
-    async def move_descriptions(self, *, from_ids: list[UUID], to_id: UUID) -> int:
-        self.moved_descriptions.append((from_ids, to_id))
+    async def copy_search_descriptions(self, *, from_ids: list[UUID], to_id: UUID) -> int:
+        self.copied_descriptions.append((from_ids, to_id))
         return len(from_ids)
 
 
@@ -59,9 +60,9 @@ def _make_library_widget(
     created_at: datetime | None = None,
     params_json: str | None = '{"key": "value"}',
     source_tsx: str | None = None,
-) -> LibraryWidget:
-    """Create a LibraryWidget with sensible defaults."""
-    return LibraryWidget(
+) -> MergeCandidate:
+    """Create a MergeCandidate with sensible defaults."""
+    return MergeCandidate(
         id=wid or uuid4(),
         kind=kind,
         primitive_id=primitive_id,
@@ -77,7 +78,7 @@ def _make_library_widget(
 
 def _build_normalizer(
     *,
-    widgets: list[LibraryWidget],
+    widgets: list[MergeCandidate],
     llm: LLMClient | None = None,
     settings: NormalizerSettings | None = None,
     metrics: RecordingMetricsCollector | None = None,
@@ -215,7 +216,7 @@ class TestLibraryNormalizer:
         assert any("exceeds max_group_size" in r.message for r in warning_logs)
 
     async def test_dry_run_true_no_db_writes_but_decision_logged(self, caplog: pytest.LogCaptureFixture) -> None:
-        """dry_run=True -> merged=0, planned_merged=1, no mark_merged/move_descriptions, but decision logged."""
+        """dry_run=True -> merged=0, planned_merged=1, no mark_merged/copy_search_descriptions, but decision logged."""
         w1 = _make_library_widget(wid=uuid4(), usage_count=10)
         w2 = _make_library_widget(wid=uuid4(), usage_count=5)
 
@@ -232,7 +233,7 @@ class TestLibraryNormalizer:
 
         # No DB writes
         assert repo.marked_merged == []
-        assert repo.moved_descriptions == []
+        assert repo.copied_descriptions == []
 
         # Decision logged - check via metrics
         merge_counters = metrics.counters_named("library.merges")
@@ -243,39 +244,31 @@ class TestLibraryNormalizer:
         # caplog doesn't capture grasp.decisions logger due to propagation setup;
         # metrics already verified the decision log entry above
 
-    async def test_incomplete_partition_missing_ids_rejected(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Model omits an id -> that id goes to rejected with warning."""
-        w1 = _make_library_widget(wid=uuid4(), usage_count=10)
-        w2 = _make_library_widget(wid=uuid4(), usage_count=5)
-        w3 = _make_library_widget(wid=uuid4(), usage_count=3)
-
-        # Model only returns w1, w2 - omits w3
+    @pytest.mark.parametrize("include_all_inputs", [False, True])
+    async def test_invalid_partition_discards_all_decisions(
+        self, caplog: pytest.LogCaptureFixture, include_all_inputs: bool
+    ) -> None:
+        w1 = _make_library_widget(usage_count=10)
+        w2 = _make_library_widget(usage_count=5)
+        w3 = _make_library_widget(usage_count=3)
+        rejected_ids = [str(w3.id), str(uuid4())] if include_all_inputs else []
         decision = MergeDecision(
             groups=[MergeGroup(widget_ids=[str(w1.id), str(w2.id)], reason="Same")],
-            rejected_ids=[],
+            rejected_ids=rejected_ids,
         )
         llm = FakeLLMClient(structured=[decision])
-        normalizer, _repo, _, metrics = _build_normalizer(
+        normalizer, repo, _, metrics = _build_normalizer(
             widgets=[w1, w2, w3], llm=llm, settings=NormalizerSettings(dry_run=False)
         )
 
         report = await normalizer.run()
 
-        assert report.merged == 1
-        assert report.planned_merged == 1
-        assert report.rejected == 1  # w3 goes to rejected
-
-        # Check warning log
-        warning_logs = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert any("omitted ids from partition" in r.message for r in warning_logs)
-
-        # Check rejected decision log via metrics
-        merge_counters = metrics.counters_named("library.merges")
-        rejected_counter = next(c for c in merge_counters if c.labels.get("outcome") == "rejected")
-        assert rejected_counter.by == 1  # w3 goes to rejected
-
-        # caplog doesn't capture grasp.decisions logger due to propagation setup;
-        # metrics already verified the decision log entries above
+        assert report.errors == 1
+        assert report.merged == report.planned_merged == report.rejected == 0
+        assert not repo.marked_merged
+        assert not repo.copied_descriptions
+        assert not metrics.counters_named("library.merges")
+        assert "Model returned an invalid merge partition" in caplog.text
 
     async def test_duration_histogram_recorded(self) -> None:
         """Histogram of duration is observed with correct name and buckets."""
@@ -456,13 +449,14 @@ class TestLibraryNormalizer:
         def repo_factory(s: FakeSession) -> _FakeWidgetLibraryRepository:
             return repo
 
+        metrics = RecordingMetricsCollector()
         normalizer = LibraryNormalizer(
             session_factory=cast(async_sessionmaker[AsyncSession], session_factory),
             repository_factory=cast(Callable[[AsyncSession], WidgetLibraryRepository], repo_factory),
             llm=llm,
             settings=NormalizerSettings(dry_run=False),
-            metrics=RecordingMetricsCollector(),
-            decisions=DecisionLog(metrics=RecordingMetricsCollector()),
+            metrics=metrics,
+            decisions=DecisionLog(metrics=metrics),
         )
 
         report = await normalizer.run()
@@ -472,7 +466,8 @@ class TestLibraryNormalizer:
         assert report.planned_merged == 1  # model confirmed, but couldn't execute
         assert report.rejected == 0
         assert report.errors == 0
-        assert repo.marked_merged == []  # no DB write
+        assert repo.marked_merged == []
+        assert not metrics.counters_named("library.merges")
 
     async def test_clustering_error_does_not_crash_run(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

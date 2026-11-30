@@ -1,8 +1,6 @@
 """Common helpers for library normalization acceptance tests."""
 
-import asyncio
 import os
-import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -20,15 +18,12 @@ from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.contracts.solver.merge_candidate import MergeCandidate
 from src.app.contracts.widgets import WidgetKind
 from src.app.core.settings.normalizer import NormalizerSettings
-from src.app.models.document import Document
-from src.app.models.document_part import DocumentPart
 from src.app.models.widget import Widget
 from src.app.models.widget_description import WidgetDescription
 from src.app.observability.decision_log import DecisionLog
-from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_description_repository import WidgetDescriptionRepository
-from src.app.repositories.widget_library_repository import LibraryWidget, WidgetLibraryRepository
-from src.app.seed.dev_seed import BOB_EMAIL, seed_dev
+from src.app.repositories.widget_library_repository import WidgetLibraryRepository
+from src.app.seed.dev_seed import seed_dev
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.library.clustering import cluster_by_similarity, group_by_key
 from src.app.services.solver.library.library_normalizer import LibraryNormalizer
@@ -77,7 +72,7 @@ class DynamicFakeLLMClient(FakeLLMClient):
             if not isinstance(response, schema):
                 raise AssertionError(f"Response type {type(response)} != {schema}")
             usage = TokenUsage(input_tokens=0, output_tokens=0)
-            return StructuredResponse(value=response, usage=usage)
+            return StructuredResponse(value=schema.model_validate_json(response.model_dump_json()), usage=usage)
         raise AssertionError("No response factory set")
 
 
@@ -181,23 +176,8 @@ async def _analyze_seed_clusters(
     """Analyze the seed library for clusters that would be found at similarity=0.9."""
     async with session_factory() as session:
         repo = WidgetLibraryRepository(session)
-        library_widgets = await repo.list_active_with_main_embedding()
+        candidates = await repo.list_active_with_main_embedding()
 
-    candidates: list[MergeCandidate] = [
-        MergeCandidate(
-            id=w.id,
-            kind=w.kind,
-            primitive_id=w.primitive_id,
-            mode=w.mode,
-            description=w.description,
-            embedding=w.embedding,
-            usage_count=w.usage_count,
-            created_at=w.created_at,
-            params_json=w.params_json,
-            source_tsx=w.source_tsx,
-        )
-        for w in library_widgets
-    ]
     groups = group_by_key(candidates)
 
     clusters_info: list[ClusterInfo] = []
@@ -221,6 +201,7 @@ async def _analyze_seed_clusters(
                     -w.usage_count,
                     w.kind != WidgetKind.CONFIG,
                     w.created_at,
+                    w.id,
                 ),
             )
 
@@ -261,28 +242,6 @@ async def _analyze_seed_clusters(
     return clusters_info
 
 
-async def _wait_for(
-    predicate: Callable[[], Any],
-    max_wait: float = 5.0,
-    interval: float = 0.01,
-) -> Any:
-    """Poll predicate until it returns truthy or timeout expires.
-
-    Returns the predicate's return value when truthy.
-    Raises AssertionError on timeout.
-    """
-    deadline = time.monotonic() + max_wait
-    while True:
-        result = predicate()
-        if asyncio.iscoroutine(result):
-            result = await result
-        if result:
-            return result
-        if time.monotonic() >= deadline:
-            raise AssertionError(f"Timeout waiting for predicate after {max_wait}s")
-        await asyncio.sleep(interval)
-
-
 def _get_redis_url() -> str:
     """Get Redis URL from environment variables.
 
@@ -291,86 +250,28 @@ def _get_redis_url() -> str:
     """
     url = os.environ.get("TEST_CELERY_BROKER_URL") or os.environ.get("CELERY_BROKER_URL")
     if not url:
+        if os.environ.get("CI"):
+            pytest.fail("Redis must be configured in CI via TEST_CELERY_BROKER_URL or CELERY_BROKER_URL")
         pytest.skip("Redis URL not configured: set TEST_CELERY_BROKER_URL or CELERY_BROKER_URL")
     return url
 
 
-def _library_widgets_to_merge_candidates(library_widgets: Sequence[LibraryWidget]) -> list[MergeCandidate]:
-    """Convert LibraryWidget objects to MergeCandidate for typing."""
-    return [
-        MergeCandidate(
-            id=w.id,
-            kind=w.kind,
-            primitive_id=w.primitive_id,
-            mode=w.mode,
-            description=w.description,
-            embedding=w.embedding,
-            usage_count=w.usage_count,
-            created_at=w.created_at,
-            params_json=w.params_json,
-            source_tsx=w.source_tsx,
-        )
-        for w in library_widgets
-    ]
-
-
 async def _get_seed_candidates(session_factory: SessionFactory) -> list[MergeCandidate]:
-    """Get seed library candidates as MergeCandidate list."""
     async with session_factory() as session:
-        repo = WidgetLibraryRepository(session)
-        library_widgets = await repo.list_active_with_main_embedding()
-    return _library_widgets_to_merge_candidates(library_widgets)
+        return await WidgetLibraryRepository(session).list_active_with_main_embedding()
 
 
-async def _find_key_terms_pair(
+def _find_key_terms_pair(
     candidates: list[MergeCandidate],
 ) -> tuple[MergeCandidate, MergeCandidate]:
     """Find the key-terms duplicate pair from candidates.
 
-    Returns (canonical, to_merge) where canonical is the one with smaller UUID
-    (since created_at and usage_count are equal for the seeded pair).
+    Returns the pair in the same order as the canonical selection rule.
     """
     key_terms_widgets = [
         c for c in candidates if c.kind == WidgetKind.CONFIG and c.primitive_id == "key-terms" and c.mode == "single"
     ]
     assert len(key_terms_widgets) == 2, f"Expected 2 key-terms widgets, found {len(key_terms_widgets)}"
 
-    key_terms_widgets.sort(key=lambda w: w.id)
+    key_terms_widgets.sort(key=lambda w: (-w.usage_count, w.created_at, w.id))
     return key_terms_widgets[0], key_terms_widgets[1]
-
-
-async def _setup_part_with_widget_slot(
-    session_factory: SessionFactory,
-    bob_id: UUID,
-    widget_id: UUID,
-    directive_ref: str,
-) -> UUID:
-    """Set up a published part with a widget slot referencing the given widget.
-
-    Returns the part_id.
-    """
-    async with session_factory() as session, session.begin():
-        bob = await UserRepository(session).get_by_email(BOB_EMAIL)
-        assert bob is not None
-
-        doc = (
-            await session.scalars(select(Document).where(Document.owner_id == bob.id, Document.status == "done"))
-        ).one()
-        part = (
-            await session.scalars(
-                select(DocumentPart).where(DocumentPart.document_id == doc.id, DocumentPart.status == "published")
-            )
-        ).one()
-
-        content: dict[str, Any] = dict(part.content) if part.content else {}
-        content["widgets"] = {
-            "test-slot": {
-                "status": "ready",
-                "widget_id": str(widget_id),
-                "directive_ref": directive_ref,
-                "position": 0,
-            }
-        }
-        part.content = content
-
-        return part.id
