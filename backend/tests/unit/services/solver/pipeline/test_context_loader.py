@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.contracts.documents.image_draft import ImageDraft
 from src.app.contracts.documents.part_draft import PartDraft
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.statuses import SourceType
 from src.app.contracts.solver.main_pass import ReaderProfile
@@ -78,6 +79,7 @@ async def _loader(
                 title="Часть",
                 topic_ids=topic_ids if topic_ids is not None else ["t2"],
                 source_markdown="## Текст",
+                source_ranges=(PartSourceRange(0, 10, 18),),
                 token_count=10,
                 quota_period_start=None,
                 profile=profile
@@ -146,6 +148,7 @@ async def test_loader_reads_the_profile_the_locale_and_the_part_number() -> None
     assert context.part_number == 4
     assert context.title == "Часть"
     assert context.source_markdown == "## Текст"
+    assert context.to_main_pass_input().source_ranges == part.source_ranges == (PartSourceRange(0, 10, 18),)
     assert context.document_title == "Сети"
 
 

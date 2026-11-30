@@ -31,6 +31,7 @@ class DocumentPart(Base):
     title: Mapped[str] = mapped_column(String(300))
     topic_ids: Mapped[list[str]] = mapped_column(JSONB(none_as_null=True))
     source_markdown: Mapped[str] = mapped_column(Text)
+    source_ranges: Mapped[list[tuple[int, int, int]] | None] = mapped_column(JSONB(none_as_null=True))
     token_count: Mapped[int]
     profile: Mapped[dict[str, Any]] = mapped_column(server_default="{}")
     status: Mapped[str] = mapped_column(String(16), server_default="queued")

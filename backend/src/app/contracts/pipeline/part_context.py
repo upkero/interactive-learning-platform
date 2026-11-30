@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.topic_node import TopicNode
 from src.app.contracts.solver.main_pass import MainPassInput, PartImage, ReaderProfile
 
@@ -23,6 +24,7 @@ class PartContext:
     outline: tuple[TopicNode, ...]
     topics: tuple[TopicNode, ...]
     images: tuple[PartImage, ...]
+    source_ranges: tuple[PartSourceRange, ...] = ()
 
     @property
     def topic_titles(self) -> tuple[str, ...]:
@@ -40,6 +42,7 @@ class PartContext:
             part_topics=self.topic_titles,
             profile=self.reader_profile,
             images=self.images,
+            source_ranges=self.source_ranges,
         )
 
 

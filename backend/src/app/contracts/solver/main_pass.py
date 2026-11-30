@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Literal, cast, get_args
 from uuid import UUID
 
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.topic_node import TopicNode
 
 DirectiveKind = Literal["widget", "image", "quiz"]
@@ -110,6 +111,8 @@ class MainPassInput:
     part_topics: tuple[str, ...]
     profile: ReaderProfile
     images: tuple[PartImage, ...] = ()
+    # An empty tuple means no verified ranges, e.g. a legacy part row.
+    source_ranges: tuple[PartSourceRange, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +126,7 @@ class MainPassDraft:
 
 @dataclass(frozen=True, slots=True)
 class DirectiveSpan:
-    """Offsets of a quotation in the source, or None when it was not found."""
+    """Offsets in parsed.md, or None when a quotation could not be located there."""
 
     ref: str
     kind: DirectiveKind

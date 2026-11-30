@@ -282,6 +282,7 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
                 title=draft.title,
                 topic_ids=tuple(draft.topic_ids),
                 source_markdown=draft.source_markdown,
+                source_ranges=draft.source_ranges,
                 token_count=draft.token_count,
                 profile=dict(draft.profile or {}),
                 content=dict(draft.content) if draft.content is not None else None,

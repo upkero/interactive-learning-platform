@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from src.app.contracts.documents import TopicNode
-from src.app.contracts.documents.part_plan import PartPlan
+from src.app.contracts.documents.part_plan import PartPlan, PartSourceRange
 from src.app.ingest.markdown_syntax import parse_markdown, protected_markdown_blocks
 from src.app.ingest.tokens import TokenCounting
 
@@ -120,18 +120,32 @@ def _should_close(current: list[Unit], size: int, unit: Unit, limits: SplitLimit
     return size >= limits.min_fill
 
 
-def _part_markdown(units: list[Unit], markdown: str) -> str:
-    sections: list[str] = []
+def _part_markdown(units: list[Unit], markdown: str) -> tuple[str, tuple[PartSourceRange, ...]]:
+    ranges: list[tuple[int, int]] = []
     first, end = units[0].start, units[0].end
     for unit in units[1:]:
         if unit.start != end:
-            sections.append(markdown[first:end])
+            ranges.append((first, end))
             first = unit.start
         end = unit.end
-    sections.append(markdown[first:end])
-    if len(sections) == 1:
-        return sections[0]
-    return "\n\n".join(section.strip("\r\n") for section in sections)
+    ranges.append((first, end))
+    if len(ranges) == 1:
+        return markdown[first:end], (PartSourceRange(0, first, end),)
+
+    separator = "\n\n"
+    sections: list[str] = []
+    source_ranges: list[PartSourceRange] = []
+    part_start = 0
+    for start, end in ranges:
+        section = markdown[start:end]
+        left_trimmed = section.lstrip("\r\n")
+        start += len(section) - len(left_trimmed)
+        section = left_trimmed.rstrip("\r\n")
+        sections.append(section)
+        if section:
+            source_ranges.append(PartSourceRange(part_start, start, start + len(section)))
+        part_start += len(section) + len(separator)
+    return separator.join(sections), tuple(source_ranges)
 
 
 def to_plans(parts: list[list[Unit]], markdown: str, measure: Callable[[list[Unit]], int]) -> list[PartPlan]:
@@ -142,7 +156,7 @@ def to_plans(parts: list[list[Unit]], markdown: str, measure: Callable[[list[Uni
         )
         first = units[0].leading_topics[0][1] if units[0].leading_topics else units[0].title
         last = units[-1].title
-        text = _part_markdown(units, markdown)
+        text, source_ranges = _part_markdown(units, markdown)
         result.append(
             PartPlan(
                 index=index,
@@ -151,6 +165,7 @@ def to_plans(parts: list[list[Unit]], markdown: str, measure: Callable[[list[Uni
                 spans=tuple((unit.start, unit.end) for unit in units),
                 tokens=measure(units),
                 markdown=text,
+                source_ranges=source_ranges,
             )
         )
     return result
@@ -391,7 +406,8 @@ def split_document(
             return part[0].tokens
         spans = tuple((unit.start, unit.end) for unit in part)
         if spans not in measured:
-            measured[spans] = counter.count(_part_markdown(part, markdown))
+            text, _ = _part_markdown(part, markdown)
+            measured[spans] = counter.count(text)
         return measured[spans]
 
     parts = pack_units(units, limits, measure=measure)

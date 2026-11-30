@@ -5,8 +5,10 @@ from dataclasses import replace
 import pytest
 
 from src.app.contracts.pipeline import QuizOutcome, WidgetOutcome
+from src.app.contracts.pipeline.page_content import SourceRange
 from src.app.contracts.pipeline.part_context import PartContext
 from src.app.contracts.solver.main_pass import (
+    DirectiveSpan,
     MainPassDirective,
     MainPassDraft,
     MainPassResult,
@@ -57,8 +59,6 @@ class TestPageSections:
         sample_quizzes: dict[str, QuizOutcome],
     ) -> None:
         """Test that section title fallback works via directive span when title doesn't match topic."""
-        from src.app.contracts.solver.main_pass import DirectiveSpan
-
         # Create a draft where heading title doesn't match topic title
         draft_mismatch = replace(
             sample_draft,
@@ -88,6 +88,42 @@ class TestPageSections:
         assert section.topic_id == "topic-neurons"
         assert section.source_span is not None
         assert section.page == 1
+
+    def test_renamed_pdf_sections_keep_links_from_dropped_and_retained_directives(
+        self,
+        sample_context: PartContext,
+        sample_result: MainPassResult,
+        sample_widgets: dict[str, WidgetOutcome],
+        sample_quizzes: dict[str, QuizOutcome],
+    ) -> None:
+        first = replace(sample_context.topics[0], id="pdf-first", start=300, end=500, page=12)
+        second = replace(first, id="pdf-second", title="Original second title", start=560, end=800, page=16)
+        context = replace(sample_context, outline=(first, second), topics=(first, second))
+        result = replace(
+            sample_result,
+            draft=replace(
+                sample_result.draft,
+                markdown='## New first title\r\n\r\n::quiz{ref="q1"}\r\n## New second title\r\n\r\n::quiz{ref="q2"}',
+            ),
+            spans=(
+                DirectiveSpan(ref="q1", kind="quiz", start=320, end=360),
+                DirectiveSpan(ref="q2", kind="quiz", start=620, end=650),
+            ),
+        )
+        quizzes = {**sample_quizzes, "q1": QuizOutcome.dropped(directive_ref="q1")}
+
+        content = PageAssembler().assemble(context, result, sample_widgets, quizzes)
+
+        assert '::quiz{ref="q1"}' not in content.markdown
+        assert '::quiz{ref="q2"}' in content.markdown
+        assert [quiz["ref"] for quiz in content.quizzes] == ["q2"]
+        section_links = [
+            (section.title, section.topic_id, section.source_span, section.page) for section in content.sections
+        ]
+        assert section_links == [
+            ("New first title", "pdf-first", SourceRange(300, 500), 12),
+            ("New second title", "pdf-second", SourceRange(560, 800), 16),
+        ]
 
     def test_dropped_quiz_standalone_directive_with_leading_spaces_removed(
         self,

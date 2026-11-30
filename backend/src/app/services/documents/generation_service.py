@@ -117,6 +117,7 @@ class GenerationService:
                     title=part.title,
                     topic_ids=list(part.topic_ids),
                     source_markdown=part.markdown,
+                    source_ranges=part.source_ranges,
                     token_count=part.tokens,
                     quota_period_start=quota.period.start,
                     profile=profile,

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.part_owner import PartOwner
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.widgets import UsageStatus
@@ -39,6 +40,7 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
             title=row.title,
             topic_ids=tuple(row.topic_ids),
             source_markdown=row.source_markdown,
+            source_ranges=tuple(PartSourceRange(*span) for span in row.source_ranges or ()),
             token_count=row.token_count,
             profile=dict(row.profile),
             status=PartStatus(row.status),
@@ -151,6 +153,7 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
                 title=draft.title,
                 topic_ids=list(draft.topic_ids),
                 source_markdown=draft.source_markdown,
+                source_ranges=list(draft.source_ranges) or None,
                 token_count=draft.token_count,
                 profile=draft.profile or {},
                 content=draft.content,

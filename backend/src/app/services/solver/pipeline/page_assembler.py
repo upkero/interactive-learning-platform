@@ -20,14 +20,11 @@ from src.app.contracts.pipeline.page_content import (
 )
 from src.app.contracts.pipeline.part_context import PartContext
 from src.app.contracts.solver.main_pass import MainPassResult
+from src.app.services.solver.main_pass.directive_parser import extract_markers
 
 _HEADING = re.compile(r"^[ ]{0,3}(#{2,3})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _FENCE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
 _QUIZ_DIRECTIVE = re.compile(r"^[ ]{0,3}::quiz\{ref\s*=\s*(?:\"([^\"]+)\"|'([^']+)')[ \t]*\}[ \t]*$")
-_DIRECTIVE = re.compile(
-    r"^::(?:widget|quiz)\{ref\s*=\s*(?:\"([^\"]+)\"|'([^']+)')[ \t]*\}$"
-    r"|^::image\{id\s*=\s*(?:\"([^\"]+)\"|'([^']+)')[ \t]*\}$"
-)
 
 _PUBLIC_FIELDS: dict[str, tuple[str, ...]] = {
     "single_choice": ("type", "prompt", "options"),
@@ -143,35 +140,6 @@ def _normalized_title(title: str) -> str:
     return " ".join(normalized.split())
 
 
-def _directive_ref(line: str) -> str | None:
-    match = _DIRECTIVE.match(line.strip())
-    if match is None:
-        return None
-    return next((value for value in match.groups() if value is not None), None)
-
-
-def _directive_positions(markdown: str) -> dict[str, int]:
-    """Map directive refs to their positions in the rewritten Markdown."""
-    positions: dict[str, int] = {}
-    fence: _Fence | None = None
-    offset = 0
-    for line in markdown.splitlines(keepends=True):
-        stripped = line.rstrip("\r\n")
-        if fence is not None:
-            if _fence_end(stripped, fence):
-                fence = None
-        else:
-            opened = _fence_start(stripped)
-            if opened is not None:
-                fence = opened
-            else:
-                ref = _directive_ref(stripped)
-                if ref is not None:
-                    positions.setdefault(ref, offset)
-        offset += len(line)
-    return positions
-
-
 def _topic_for_source_offset(topics: list[TopicNode], offset: int) -> TopicNode | None:
     matches = [topic for topic in topics if topic.start <= offset < topic.end]
     if not matches:
@@ -179,10 +147,20 @@ def _topic_for_source_offset(topics: list[TopicNode], offset: int) -> TopicNode 
     return min(matches, key=lambda topic: topic.end - topic.start)
 
 
+def _original_offset(offset: int, removed_lines: list[tuple[int, int]]) -> int:
+    """Map a heading position in the published Markdown into the original draft."""
+    for start, length in removed_lines:
+        if start > offset:
+            break
+        offset += length
+    return offset
+
+
 def _build_sections(
     context: PartContext,
     markdown: str,
     result: MainPassResult,
+    removed_lines: list[tuple[int, int]],
 ) -> tuple[PageSection, ...]:
     """Build sections and link renamed headings to source topics."""
     headings = _iter_headings(markdown)
@@ -191,21 +169,21 @@ def _build_sections(
     for t in topics:
         topics_by_title.setdefault(_normalized_title(t.title), []).append(t)
 
-    directive_positions = _directive_positions(markdown)
+    markers, _ = extract_markers(result.draft.markdown)
     source_spans = {span.ref: span for span in result.spans if span.start is not None and span.end is not None}
+    boundaries = [*(_original_offset(heading.start, removed_lines) for heading in headings), len(result.draft.markdown)]
     slugger = _Slugger()
     sections: list[PageSection] = []
 
     for index, heading in enumerate(headings):
-        section_end = headings[index + 1].start if index + 1 < len(headings) else len(markdown)
+        section_start, section_end = boundaries[index : index + 2]
         topic: TopicNode | None = None
         title_matches = topics_by_title.get(_normalized_title(heading.title), [])
         if title_matches:
             topic = title_matches[0]
 
         if topic is None:
-            # Only fall back to directive spans if there are directives IN this section
-            refs = [ref for ref, position in directive_positions.items() if heading.start <= position < section_end]
+            refs = [marker.ref for marker in markers if section_start <= marker.start < section_end]
             for ref in refs:
                 span = source_spans.get(ref)
                 if span is None or span.start is None:
@@ -213,7 +191,6 @@ def _build_sections(
                 topic = _topic_for_source_offset(topics, span.start)
                 if topic is not None:
                     break
-            # If still no topic, leave as None (no fallback to first topic)
 
         sections.append(
             PageSection(
@@ -227,13 +204,18 @@ def _build_sections(
     return tuple(sections)
 
 
-def _remove_quiz_directives(markdown: str, dropped_refs: set[str]) -> str:
+def _remove_quiz_directives(
+    markdown: str, dropped_refs: set[str], *, removed_lines: list[tuple[int, int]] | None = None
+) -> str:
     """Remove standalone dropped quiz directives without changing other text."""
     if not dropped_refs:
         return markdown
     result: list[str] = []
     fence: _Fence | None = None
+    offset = 0
     for line in markdown.splitlines(keepends=True):
+        line_start = offset
+        offset += len(line)
         stripped = line.rstrip("\r\n")
         if fence is not None:
             if _fence_end(stripped, fence):
@@ -251,6 +233,8 @@ def _remove_quiz_directives(markdown: str, dropped_refs: set[str]) -> str:
         ref = next((value for value in match.groups() if value is not None), None) if match else None
         if ref is None or ref not in dropped_refs:
             result.append(line)
+        elif removed_lines is not None:
+            removed_lines.append((line_start, len(line)))
     return "".join(result)
 
 
@@ -311,7 +295,8 @@ class PageAssembler:
             public_quizzes.append({"key": key, "ref": ref, **_public_quiz(outcome)})
             answer_keys[key] = _answer_quiz(outcome)
 
-        final_markdown = _remove_quiz_directives(result.draft.markdown, dropped_refs)
+        removed_lines: list[tuple[int, int]] = []
+        final_markdown = _remove_quiz_directives(result.draft.markdown, dropped_refs, removed_lines=removed_lines)
         widget_slots = {ref: outcome.to_content() for ref, outcome in widgets.items()}
         images: dict[str, JsonValue] = {}
         captions = {image.id: image.caption for image in context.images}
@@ -340,7 +325,7 @@ class PageAssembler:
             quizzes=tuple(public_quizzes),
             answer_keys=answer_keys,
             sources=sources,
-            sections=_build_sections(context, final_markdown, result),
+            sections=_build_sections(context, final_markdown, result, removed_lines),
         )
 
 

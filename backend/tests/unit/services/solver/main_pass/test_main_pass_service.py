@@ -1,6 +1,7 @@
 """The main pass builds the cached layers, repairs violations and maps images."""
 
 import json
+from dataclasses import replace
 from typing import cast
 from uuid import UUID
 
@@ -8,6 +9,7 @@ import pytest
 from markdown_it import MarkdownIt
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.core.settings.solver import SolverSettings
 from src.app.services.solver.main_pass.directive_parser import extract_markers
@@ -126,10 +128,12 @@ async def test_returns_spans_and_the_alias_to_image_id_mapping() -> None:
     primitives = await _primitive_repo()
     service = _service(llm=FakeLLMClient(structured=[_draft()]), primitives=primitives)
 
-    result = await service.run(build_input())
+    payload = build_input()
+    prefix = "Введение из предыдущей части.\n\n"
+    source = prefix + payload.part_markdown
+    result = await service.run(replace(payload, source_ranges=(PartSourceRange(0, len(prefix), len(source)),)))
 
     assert [span.ref for span in result.spans] == ["w1", "img_1", "q1"]
-    source = build_input().part_markdown
     assert [source[span.start : span.end] for span in result.spans] == [
         "A neuron computes a weighted sum of its inputs",
     ] * 3
