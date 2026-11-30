@@ -293,7 +293,7 @@ jobs:
   # 4. Docker image builds
   # ---------------------------------------------------------------------------
   images:
-    needs: [backend, web]
+    needs: [backend, web, sandbox-integration]
     runs-on: ubuntu-latest
     # Permission to publish images to GHCR
     permissions:
