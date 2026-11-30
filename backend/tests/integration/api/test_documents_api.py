@@ -42,6 +42,7 @@ from src.app.models.report import Report
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
 from src.app.repositories.generation_ledger_repository import GenerationLedgerRepository
+from src.app.repositories.primitive_repository import PrimitiveRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
@@ -361,6 +362,61 @@ async def test_published_part_accepts_section_without_topic(
     assert response.status_code == 200, response.text
     section = response.json()["content"]["sections"][0]
     assert section["topic_id"] is None and section["source_span"] is None
+
+
+async def test_published_part_returns_params_for_each_config_widget_slot(
+    client: TestClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    document_id = await _new_parsed_document(client, session_factory)
+    library_params = {"values": [1, 2]}
+    slot_params = {"values": [3, 4]}
+    usage_params = {"values": [5, 6]}
+    async with session_factory() as session, session.begin():
+        part = (await DocumentPartRepository(session).list_by_document(document_id))[0]
+        await PrimitiveRepository(session).upsert(
+            primitive_id="chart", version="1.0.0", description="Chart", modes=["watch"], params_schema={}
+        )
+        widget = await WidgetRepository(session).create(
+            kind=WidgetKind.CONFIG, primitive_id="chart", mode="watch", params=library_params
+        )
+        slot = {"status": "ready", "kind": "config", "title": "Chart", "widget_id": str(widget.id)}
+        await session.execute(
+            update(DocumentPart)
+            .where(DocumentPart.id == part.id)
+            .values(
+                status=PartStatus.PUBLISHED.value,
+                content={
+                    "title": "Page",
+                    "markdown": "# Charts",
+                    "widgets": {
+                        "adapted_usage": {**slot, "params": slot_params},
+                        "empty_usage": {**slot, "params": slot_params},
+                        "adapted_slot": {**slot, "params": slot_params},
+                        "empty_slot": {**slot, "params": {}},
+                        "library_fallback": slot,
+                    },
+                },
+            )
+        )
+        await WidgetUsageRepository(session).add_many(
+            part.id,
+            [
+                WidgetUsageDraft(
+                    widget_id=widget.id, directive_ref=ref, position=position, params=params, status=UsageStatus.READY
+                )
+                for position, (ref, params) in enumerate((("adapted_usage", usage_params), ("empty_usage", {})))
+            ],
+        )
+    response = client.get(f"/api/v1/parts/{part.id}")
+    assert response.status_code == 200, response.text
+    widgets = response.json()["content"]["widgets"]
+    assert {ref: shown["params"] for ref, shown in widgets.items()} == {
+        "adapted_usage": usage_params,
+        "empty_usage": {},
+        "adapted_slot": slot_params,
+        "empty_slot": {},
+        "library_fallback": library_params,
+    }
 
 
 async def test_corrupt_answer_key_is_internal_error_with_context(
