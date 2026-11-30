@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -18,17 +19,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from redis.asyncio import Redis
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.api.v1.middleware.rate_limit import limiter
 from src.app.bootstrap.container import ApplicationContainer
-from src.app.contracts.documents import MaterialRole, PartDraft, PartStatus, SourceType
+from src.app.contracts.documents import DocumentStatus, MaterialRole, PartDraft, PartStatus, SourceType
 from src.app.contracts.pipeline.outcomes import QuizOutcome
 from src.app.contracts.progress.stream import stream_key
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind
 from src.app.core.clock import SystemClock
+from src.app.core.fixtures import PUBLISHED_PART_FIXTURE
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.core.settings.progress import ProgressSettings
 from src.app.interfaces.services.progress_notifier import ProgressNotifier
@@ -58,6 +60,7 @@ from tests.support.fixtures.pipeline import (
     FakeMainPass,
     FakeQuizGenerator,
     FakeWidgetResolver,
+    build_context,
     build_main_pass_result,
     quiz_directive,
     ready_widget,
@@ -119,6 +122,9 @@ async def _chain(
     *,
     email: str,
     user_id: UUID | None = None,
+    locale: str = "ru",
+    fixed_part_id: UUID | None = None,
+    part_title: str = "Part",
 ) -> tuple[UUID, UUID, UUID]:
     """Create a document with one queued part that the given user owns."""
     async with session_factory() as session, session.begin():
@@ -128,6 +134,7 @@ async def _chain(
                 email=email,
                 password_hash="hash",
                 monthly_limit=20,
+                locale=locale,
             )
             owner_id = owner.id
         document = await DocumentRepository(session).create(
@@ -139,6 +146,7 @@ async def _chain(
             size_bytes=10,
             checksum="f" * 64,
         )
+        await DocumentRepository(session).set_status(document.id, DocumentStatus.GENERATING)
         await UserMaterialRepository(session).create(
             user_id=owner_id,
             document_id=document.id,
@@ -149,7 +157,7 @@ async def _chain(
             [
                 PartDraft(
                     index=0,
-                    title="Part",
+                    title=part_title,
                     topic_ids=[],
                     source_markdown="# part",
                     token_count=1,
@@ -158,7 +166,9 @@ async def _chain(
                 )
             ],
         )
-    return owner_id, document.id, part.id
+        if fixed_part_id is not None:
+            await session.execute(update(DocumentPart).where(DocumentPart.id == part.id).values(id=fixed_part_id))
+    return owner_id, document.id, fixed_part_id or part.id
 
 
 def _context_loader(session_factory: async_sessionmaker[AsyncSession]) -> PartContextLoader:
@@ -233,14 +243,44 @@ def _slot(content: dict[str, JsonValue], ref: str) -> dict[str, JsonValue]:
     return slot
 
 
+@pytest.mark.parametrize(
+    ("locale", "messages"),
+    [
+        (
+            "ru",
+            (
+                "Часть 1: упрощаю текст",
+                "Часть 1: нашёл 1 виджетов, 1 заданий",
+                "Виджет «Тройное рукопожатие» готов",
+                "Часть 1: собираю страницу",
+                "Часть 1 готова",
+                "Материал готов",
+            ),
+        ),
+        (
+            "en",
+            (
+                "Part 1: Simplifying text",
+                "Part 1: Found 1 widgets, 1 quizzes",
+                "Widget «Тройное рукопожатие» is ready",
+                "Part 1: Assembling page",
+                "Part 1 is ready",
+                "Your material is ready",
+            ),
+        ),
+    ],
+)
 async def test_orchestration_streams_the_stages_and_publishes_the_part(
     session_factory: async_sessionmaker[AsyncSession],
     container: ApplicationContainer,
     progress_redis: Redis,
+    locale: str,
+    messages: tuple[str, ...],
 ) -> None:
     user_id, document_id, part_id = await _chain(
         session_factory,
         email="orchestration@grasp.test",
+        locale=locale,
     )
     widget_id = await _widget(session_factory)
     ledger = container.quota_ledger
@@ -258,10 +298,14 @@ async def test_orchestration_streams_the_stages_and_publishes_the_part(
 
     async with session_factory() as session, session.begin():
         await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=1)
+        document = await DocumentRepository(session).get(document_id)
+        assert document is not None and document.status is DocumentStatus.GENERATING
 
     await pipeline.process(part_id)
 
     async with session_factory() as session:
+        document = await DocumentRepository(session).get(document_id)
+        assert document is not None and document.status is DocumentStatus.DONE
         part = await session.get(DocumentPart, part_id)
         assert part is not None
         assert part.status == PartStatus.PUBLISHED.value
@@ -284,16 +328,96 @@ async def test_orchestration_streams_the_stages_and_publishes_the_part(
         assert [entry.op for entry in entries] == [LedgerOp.CHARGE.value]
 
     payloads = await _events(progress_redis, document_id)
-    stages = [(payload["type"], payload.get("stage")) for payload in payloads]
-    assert ("part_status", "main_pass") in stages
-    assert ("stage", "resolving") in stages
-    assert ("part_status", "assembling") in stages
-    assert ("part_ready", "published") in stages
-    assert stages.index(("part_status", "main_pass")) < stages.index(("stage", "resolving"))
-    assert stages.index(("stage", "resolving")) < stages.index(("part_status", "assembling"))
-    assert stages.index(("part_status", "assembling")) < stages.index(("part_ready", "published"))
+    assert [(payload["type"], payload.get("stage")) for payload in payloads] == [
+        ("part_status", "main_pass"),
+        ("stage", "resolving"),
+        ("stage", "resolving"),  # The ready widget also emits a resolving event.
+        ("part_status", "assembling"),
+        ("part_ready", "published"),
+        ("document_done", "done"),
+    ]
+    assert tuple(payload["message"] for payload in payloads) == messages
+    assert payloads[4]["key_terms"] == ["SYN", "ACK"]
 
     await progress_redis.delete(stream_key(document_id))
+
+
+async def test_published_part_matches_the_seed_and_http_contract(
+    session_factory: async_sessionmaker[AsyncSession],
+    container: ApplicationContainer,
+    client: TestClient,
+) -> None:
+    fixture = json.loads(PUBLISHED_PART_FIXTURE.read_text(encoding="utf-8"))
+    fixed_part_id = UUID("00000000-0000-4000-8000-000000000027")
+    email = "published-contract@example.com"
+    registered = client.post("/api/v1/auth/register", json={"email": email, "password": "long-enough-password"})
+    assert registered.status_code == 201, registered.text
+    async with session_factory() as session:
+        user = await UserRepository(session).get_by_email(email)
+    assert user is not None
+    _, document_id, part_id = await _chain(
+        session_factory, email=email, user_id=user.id, fixed_part_id=fixed_part_id, part_title=fixture["title"]
+    )
+
+    source_markdown = fixture["source_markdown"]
+    context = replace(
+        build_context(part_id=part_id, document_id=document_id, locale="en"),
+        title=fixture["title"],
+        source_markdown=source_markdown,
+    )
+    result = replace(
+        build_main_pass_result(
+            (quiz_directive(intent="Which operation does a neuron apply after the weighted sum?"),),
+            markdown=source_markdown + '\n::quiz{ref="q1"}\n',
+            key_terms=("neuron", "activation"),
+        ),
+        spans=(),
+    )
+    quiz = QuizOutcome.ready(
+        directive_ref="q1",
+        public={
+            "type": "single_choice",
+            "prompt": "Which operation does a neuron apply after the weighted sum?",
+            "options": [
+                {"id": "a", "text": "Activation"},
+                {"id": "b", "text": "Pooling"},
+                {"id": "c", "text": "Normalization"},
+            ],
+        },
+        answer={
+            "correct_id": "a",
+            "explanation": "A neuron applies an activation.",
+            "why_wrong": {"b": "Pooling is a different operation.", "c": "Normalization is a different operation."},
+        },
+    )
+    content = PageAssembler().assemble(context, result, {}, {"q1": quiz})
+    expected_content = fixture["content"]
+    assert content.to_payload() == expected_content
+
+    ledger = container.quota_ledger
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user.id, document_id=document_id, parts=1)
+        assert await DocumentPartRepository(session).transition(
+            part_id, frozenset({PartStatus.QUEUED}), PartStatus.ASSEMBLING
+        )
+    publisher = PartPublisher(
+        session_factory=session_factory,
+        parts_factory=DocumentPartRepository,
+        usages_factory=WidgetUsageRepository,
+        ledger=ledger,
+    )
+    assert await publisher.publish(context, content, {}, {"q1": 0})
+
+    response = client.get(f"/api/v1/parts/{part_id}")
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "id": str(part_id),
+        "document_id": str(document_id),
+        "title": fixture["title"],
+        "index": fixture["index"],
+        "status": "published",
+        "content": {key: value for key, value in expected_content.items() if key != "answer_keys"},
+    }
 
 
 async def test_http_part_content_never_exposes_the_answers(
