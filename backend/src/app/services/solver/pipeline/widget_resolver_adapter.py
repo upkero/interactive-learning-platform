@@ -25,10 +25,11 @@ from pydantic import JsonValue, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.contracts.pipeline.outcomes import WidgetFallback, WidgetOutcome
-from src.app.contracts.pipeline.ports import WidgetResolveRequest, WidgetResolverPort
+from src.app.contracts.pipeline.requests import WidgetResolveRequest
 from src.app.contracts.solver.resolve import ResolveOutcome, ResolveRequest
 from src.app.contracts.widgets import UsageStatus, WidgetKind, WidgetUsageRecord
 from src.app.interfaces.repositories.widgets import WidgetRepositoryProtocol
+from src.app.interfaces.services.pipeline_stages import WidgetResolverPort
 from src.app.services.progress.messages import render_stage_message
 from src.app.services.solver.library.widget_library import WidgetLibrary
 from src.app.services.solver.resolver.resolver import Resolver

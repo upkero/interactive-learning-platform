@@ -10,15 +10,7 @@ from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.outcomes import QuizOutcome, WidgetFallback, WidgetOutcome
 from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.pipeline.ports import (
-    MainPassPort,
-    PageAssemblerPort,
-    PartContextLoaderPort,
-    QuizGenerationRequest,
-    QuizGeneratorPort,
-    WidgetResolveRequest,
-    WidgetResolverPort,
-)
+from src.app.contracts.pipeline.requests import QuizGenerationRequest, WidgetResolveRequest
 from src.app.contracts.solver.main_pass import (
     DirectiveSpan,
     MainPassDirective,
@@ -26,6 +18,13 @@ from src.app.contracts.solver.main_pass import (
     MainPassInput,
     MainPassResult,
     ReaderProfile,
+)
+from src.app.interfaces.services.pipeline_stages import (
+    MainPassPort,
+    PageAssemblerPort,
+    PartContextLoaderPort,
+    QuizGeneratorPort,
+    WidgetResolverPort,
 )
 from tests.support.fakes.repositories.documents import FakeDocumentPartRepository
 

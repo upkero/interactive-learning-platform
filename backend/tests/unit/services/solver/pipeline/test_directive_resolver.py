@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from src.app.contracts.pipeline.outcomes import QuizOutcome, WidgetOutcome
-from src.app.contracts.pipeline.ports import WidgetResolveRequest
+from src.app.contracts.pipeline.requests import WidgetResolveRequest
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.services.solver.pipeline.directive_resolver import resolve_directives
 from tests.support.fixtures.pipeline import (
@@ -190,6 +190,32 @@ async def test_directives_run_concurrently_but_the_semaphore_caps_them() -> None
     )
 
     assert resolver.max_active == 1
+
+
+async def test_directives_queued_at_the_deadline_do_not_call_the_resolver_or_generator() -> None:
+    slow = widget_directive("slow")
+    queued = widget_directive("queued")
+    quiz = quiz_directive("quiz")
+    resolver = FakeWidgetResolver(
+        {directive.ref: ready_widget(directive) for directive in (slow, queued)},
+        delays={slow.ref: 5.0},
+    )
+    generator = FakeQuizGenerator({quiz.ref: QuizOutcome.ready(directive_ref=quiz.ref, public={}, answer={})})
+
+    resolution = await resolve_directives(
+        context=build_context(),
+        main_pass_result=build_main_pass_result([slow, queued, quiz]),
+        widget_resolver=resolver,
+        quiz_generator=generator,
+        settings=_settings(max_concurrency=1),
+        deadline=_deadline(0.05),
+    )
+
+    assert [request.directive.ref for request in resolver.requests] == [slow.ref]
+    assert not generator.requests
+    assert resolution.widgets[slow.ref].status == "pending"
+    assert resolution.widgets[queued.ref].status == "pending"
+    assert resolution.quizzes[quiz.ref].status == "dropped"
 
 
 async def test_cancellation_is_not_turned_into_a_placeholder_outcome() -> None:

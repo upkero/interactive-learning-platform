@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from src.app.contracts.pipeline.ports import QuizGenerationRequest
+from src.app.contracts.pipeline.requests import QuizGenerationRequest
 from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerationResult

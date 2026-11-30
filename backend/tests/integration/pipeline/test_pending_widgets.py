@@ -15,12 +15,12 @@ from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import PartStatus, SourceType
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.pipeline.ports import PartContextLoaderPort
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind
 from src.app.core.clock import SystemClock
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.exceptions.tasks import TaskDispatchError
+from src.app.interfaces.services.pipeline_stages import PartContextLoaderPort
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
 from src.app.models.widget_usage import WidgetUsage

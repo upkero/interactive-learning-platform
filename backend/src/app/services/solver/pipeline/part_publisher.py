@@ -10,9 +10,9 @@ from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.outcomes import WidgetOutcome
 from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.pipeline.ports import PartPublisherPort
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol
 from src.app.interfaces.repositories.widgets import WidgetUsageRepositoryProtocol
+from src.app.interfaces.services.pipeline_stages import PartPublisherPort
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.widget_usages import write_usage
 

@@ -5,9 +5,10 @@ from typing import Protocol
 from pydantic import JsonValue, TypeAdapter
 
 from src.app.contracts.pipeline.outcomes import QuizOutcome
-from src.app.contracts.pipeline.ports import QuizGenerationRequest, QuizGeneratorPort
+from src.app.contracts.pipeline.requests import QuizGenerationRequest
 from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective
+from src.app.interfaces.services.pipeline_stages import QuizGeneratorPort
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerationResult, QuizGenerator
 from src.app.services.solver.quizzes.views import answer_view, public_view
 

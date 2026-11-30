@@ -16,30 +16,16 @@ from src.app.contracts.pipeline.page_content import (
     SourceRange,
 )
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.pipeline.ports import (
-    MainPassPort,
-    PageAssemblerPort,
-    PartContextLoaderPort,
-    PartPublisherPort,
-    QuizGenerationRequest,
-    QuizGeneratorPort,
-    WidgetResolveRequest,
-    WidgetResolverPort,
-)
 from src.app.contracts.pipeline.quiz_key import quiz_key
+from src.app.contracts.pipeline.requests import QuizGenerationRequest, WidgetResolveRequest
 
 __all__ = [
     "CONTENT_SCHEMA_VERSION",
     "FallbackKind",
-    "MainPassPort",
-    "PageAssemblerPort",
     "PageContent",
     "PageSection",
     "PartContext",
-    "PartContextLoaderPort",
-    "PartPublisherPort",
     "QuizGenerationRequest",
-    "QuizGeneratorPort",
     "QuizOutcome",
     "QuizStatus",
     "SourceRange",
@@ -47,7 +33,6 @@ __all__ = [
     "WidgetKind",
     "WidgetOutcome",
     "WidgetResolveRequest",
-    "WidgetResolverPort",
     "WidgetStatus",
     "quiz_key",
 ]

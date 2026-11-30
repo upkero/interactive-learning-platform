@@ -23,7 +23,7 @@ from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import PartStatus, SourceType
 from src.app.contracts.pipeline.outcomes import QuizOutcome
-from src.app.contracts.pipeline.ports import WidgetResolveRequest
+from src.app.contracts.pipeline.requests import WidgetResolveRequest
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.solver.widget_candidate import WidgetCandidate
@@ -414,9 +414,7 @@ async def test_part_is_published_with_the_resolver_of_story_2_4(
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,
-        ledger=ledger,
         notifier=FakeProgressNotifier(),
-        users=UserRepository,
         notifications=FakeDocumentNotifications(),
         dispatcher=FakeTaskDispatcher(),
         main_pass=FakeMainPass(

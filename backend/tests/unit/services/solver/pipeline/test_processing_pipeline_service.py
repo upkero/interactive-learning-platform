@@ -1,24 +1,28 @@
 """Unit tests of the part-processing pipeline (story 2.7.1)."""
 
-from collections.abc import Callable, Mapping
+import asyncio
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import cast
+from uuid import UUID
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.app.contracts.documents.statuses import PartStatus
+from src.app.contracts.documents.statuses import DocumentErrorCode, PartStatus
 from src.app.contracts.pipeline.outcomes import QuizOutcome, WidgetOutcome
 from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.pipeline.ports import PageAssemblerPort, PartPublisherPort
+from src.app.contracts.pipeline.requests import WidgetResolveRequest
+from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.interfaces.services.pipeline_stages import PageAssemblerPort, PartPublisherPort
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
 from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from src.app.services.solver.pipeline.processing_pipeline import ProcessingPipeline
 from tests.support.fakes.notifications.service import FakeDocumentNotifications
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
-from tests.support.fakes.repositories.users import FakeUserRepository
 from tests.support.fakes.repositories.widgets import FakeWidgetUsageRepository
 from tests.support.fakes.services.progress_notifier import FakeProgressNotifier
 from tests.support.fakes.services.task_dispatcher import FakeTaskDispatcher
@@ -84,6 +88,9 @@ async def _harness(
     widget_errors: tuple[str, ...] = (),
     quiz_errors: tuple[str, ...] = (),
     widget_delays: dict[str, float] | None = None,
+    directives: Sequence[MainPassDirective] | None = None,
+    widget_resolver: FakeWidgetResolver | None = None,
+    notifier: FakeProgressNotifier | None = None,
     main_pass_error: BaseException | None = None,
     assembler: PageAssemblerPort | None = None,
     publisher_factory: Callable[[RecordingPartRepository], PartPublisherPort] | None = None,
@@ -96,28 +103,27 @@ async def _harness(
     case.documents.attach_parts(parts)
 
     context = build_context(part_id=case.part.id, document_id=case.document.id)
-    notifier = FakeProgressNotifier()
+    notifier = notifier or FakeProgressNotifier()
     dispatcher = FakeTaskDispatcher()
     notifications = FakeDocumentNotifications()
     usages = FakeWidgetUsageRepository()
     widgets = widget_outcomes or {}
     collector = metrics if metrics is not None else RecordingMetricsCollector()
     main_pass = FakeMainPass(
-        build_main_pass_result([widget_directive("w1"), quiz_directive("q1")]),
+        build_main_pass_result(directives or [widget_directive("w1"), quiz_directive("q1")]),
         error=main_pass_error,
     )
     pipeline = ProcessingPipeline(
         session_factory=cast(async_sessionmaker[AsyncSession], lambda: case.session),
         parts=lambda _: parts,
         documents=lambda _: case.documents,
-        ledger=case.quota,
         notifier=notifier,
-        users=lambda _: FakeUserRepository(),
         notifications=notifications,
         dispatcher=dispatcher,
         metrics=collector,
         main_pass=main_pass,
-        widget_resolver=FakeWidgetResolver(
+        widget_resolver=widget_resolver
+        or FakeWidgetResolver(
             widgets,  # type: ignore[arg-type]
             errors=widget_errors,
             delays=widget_delays,
@@ -201,6 +207,103 @@ async def test_ready_widget_is_reported_and_pending_widget_is_queued_for_finish(
     rows = harness.usages.rows()
     assert rows and rows[0].status.value == "pending"
     assert harness.dispatcher.calls == [("enqueue_finish_pending", (case.part.id,))]
+
+
+class _WidgetProgressNotifier(FakeProgressNotifier):
+    def __init__(self, *, fail_widget: bool = False) -> None:
+        super().__init__()
+        self.fail_widget = fail_widget
+        self.widget_reported = asyncio.Event()
+        self.widget_attempts = 0
+
+    async def emit(
+        self,
+        document_id: UUID,
+        event_type: ProgressEventType,
+        *,
+        part_id: UUID | None = None,
+        stage: str | None = None,
+        message: str = "",
+        error_code: DocumentErrorCode | None = None,
+        key_terms: tuple[str, ...] | None = None,
+    ) -> str | None:
+        if event_type is ProgressEventType.STAGE and message.startswith("Виджет"):
+            self.widget_attempts += 1
+            self.widget_reported.set()
+            if self.fail_widget:
+                raise RuntimeError("progress connection failed")
+        return await super().emit(
+            document_id,
+            event_type,
+            part_id=part_id,
+            stage=stage,
+            message=message,
+            error_code=error_code,
+            key_terms=key_terms,
+        )
+
+
+async def test_widget_progress_is_sent_while_another_widget_is_still_resolving() -> None:
+    case = await build_recovery(PartStatus.QUEUED, 0)
+    slow = widget_directive("slow", intent="Slow widget")
+    fast = widget_directive("fast", intent="Fast widget")
+    release_slow = asyncio.Event()
+    slow_started = asyncio.Event()
+
+    class Resolver(FakeWidgetResolver):
+        async def resolve(self, request: WidgetResolveRequest) -> WidgetOutcome:
+            if request.directive.ref == slow.ref:
+                slow_started.set()
+                await release_slow.wait()
+            return await super().resolve(request)
+
+    notifier = _WidgetProgressNotifier()
+    harness = await _harness(
+        case,
+        directives=[slow, fast],
+        widget_resolver=Resolver({directive.ref: ready_widget(directive) for directive in (slow, fast)}),
+        notifier=notifier,
+    )
+
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(harness.pipeline.process(case.part.id))
+        await asyncio.wait_for(slow_started.wait(), timeout=1)
+        await asyncio.wait_for(notifier.widget_reported.wait(), timeout=1)
+        assert harness.events == [
+            ("part_status", "main_pass"),
+            ("stage", "resolving"),
+            ("stage", "resolving"),
+        ]
+        assert fast.intent in notifier.events[-1][4]
+        release_slow.set()
+
+    assert notifier.widget_attempts == 1
+    assert {usage.status.value for usage in harness.usages.rows()} == {"ready"}
+    assert harness.part_outcomes == ["published"]
+
+
+async def test_widget_notification_failure_keeps_ready_widgets_and_publication(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    case = await build_recovery(PartStatus.QUEUED, 0)
+    first = widget_directive("first")
+    second = widget_directive("second")
+    notifier = _WidgetProgressNotifier(fail_widget=True)
+    harness = await _harness(
+        case,
+        directives=[first, second],
+        widget_outcomes={directive.ref: ready_widget(directive) for directive in (first, second)},
+        notifier=notifier,
+    )
+
+    await harness.pipeline.process(case.part.id)
+
+    usages = harness.usages.rows()
+    assert len(usages) == 2
+    assert all(usage.status.value == "ready" for usage in usages)
+    assert notifier.widget_attempts == 1
+    assert harness.part_outcomes == ["published"]
+    assert "widget.ready_notification_failed" in caplog.messages
 
 
 async def test_repeated_delivery_does_not_publish_twice() -> None:

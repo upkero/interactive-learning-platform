@@ -14,7 +14,10 @@ from functools import cached_property
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.bootstrap.settings_components import SettingsComponents
-from src.app.contracts.pipeline.ports import (
+from src.app.interfaces.llm.llm_client import LLMClient
+from src.app.interfaces.observability.metrics_collector import MetricsCollector
+from src.app.interfaces.services.part_pipeline import PartPipeline
+from src.app.interfaces.services.pipeline_stages import (
     MainPassPort,
     PageAssemblerPort,
     PartContextLoaderPort,
@@ -22,9 +25,6 @@ from src.app.contracts.pipeline.ports import (
     QuizGeneratorPort,
     WidgetResolverPort,
 )
-from src.app.interfaces.llm.llm_client import LLMClient
-from src.app.interfaces.observability.metrics_collector import MetricsCollector
-from src.app.interfaces.services.part_pipeline import PartPipeline
 from src.app.observability.progress_notifier import RedisProgressNotifier
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
@@ -194,9 +194,7 @@ class PipelineComponents(SettingsComponents):
             session_factory=self.session_factory,
             parts=DocumentPartRepository,
             documents=DocumentRepository,
-            ledger=self.quota_ledger,
             notifier=self.progress_notifier,
-            users=UserRepository,
             notifications=self.notification_service,
             dispatcher=self.task_dispatcher,
             metrics=self.metrics_collector,

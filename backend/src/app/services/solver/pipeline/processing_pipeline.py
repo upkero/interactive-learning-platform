@@ -10,20 +10,14 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.contracts.documents.statuses import PartStatus
+from src.app.contracts.pipeline.outcomes import WidgetOutcome
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.pipeline.ports import (
-    MainPassPort,
-    PageAssemblerPort,
-    PartContextLoaderPort,
-    PartPublisherPort,
-    QuizGeneratorPort,
-    WidgetResolverPort,
-)
 from src.app.contracts.progress import ProgressEventType
 from src.app.core.log_context import bind_log_context
 from src.app.core.settings.pipeline import PipelineSettings
@@ -31,7 +25,14 @@ from src.app.exceptions.tasks import TaskDispatchError
 from src.app.interfaces.notifications.service import DocumentNotifications
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
-from src.app.interfaces.repositories.users import UserRepositoryProtocol
+from src.app.interfaces.services.pipeline_stages import (
+    MainPassPort,
+    PageAssemblerPort,
+    PartContextLoaderPort,
+    PartPublisherPort,
+    QuizGeneratorPort,
+    WidgetResolverPort,
+)
 from src.app.interfaces.services.progress_notifier import ProgressNotifier
 from src.app.interfaces.services.task_dispatcher import TaskDispatcher
 from src.app.observability.decision_log import DecisionLog
@@ -39,8 +40,7 @@ from src.app.observability.noop_metrics_collector import NoopMetricsCollector
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
 from src.app.services.progress.messages import render_message
 from src.app.services.progress.progress_notifier import PipelineProgressNotifier
-from src.app.services.quota.quota_ledger import QuotaLedger
-from src.app.services.solver.pipeline.directive_resolver import DirectiveResolutionResult, resolve_directives
+from src.app.services.solver.pipeline.directive_resolver import resolve_directives
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,13 @@ logger = logging.getLogger(__name__)
 @dataclass(slots=True)
 class _ProcessingState:
     published: bool = False
+
+
+class _PartEventData(TypedDict):
+    document_id: UUID
+    part_id: UUID
+    locale: str
+    part_name: str
 
 
 class ProcessingPipeline:
@@ -62,9 +69,7 @@ class ProcessingPipeline:
         session_factory: async_sessionmaker[AsyncSession],
         parts: Callable[[AsyncSession], DocumentPartRepositoryProtocol],
         documents: Callable[[AsyncSession], DocumentRepositoryProtocol],
-        ledger: QuotaLedger,
         notifier: ProgressNotifier,
-        users: Callable[[AsyncSession], UserRepositoryProtocol],
         notifications: DocumentNotifications,
         dispatcher: TaskDispatcher,
         metrics: MetricsCollector | None = None,
@@ -79,9 +84,7 @@ class ProcessingPipeline:
         self._session_factory = session_factory
         self._parts = parts
         self._documents = documents
-        self._ledger = ledger
         self._notifier = notifier
-        self._users = users
         self._notifications = notifications
         self._dispatcher = dispatcher
         self._metrics = metrics
@@ -99,9 +102,8 @@ class ProcessingPipeline:
         """Process one part from ``queued`` to ``published``.
 
         The part is picked up by a conditional transition ``queued -> main_pass``;
-        a lost race (the part is already taken) is a silent exit. The stages
-        main pass, resolving, assembling and publishing run inside one deadline
-        budget, the widgets and the quizzes are resolved concurrently, and the
+        a lost race (the part is already taken) is a silent exit. The
+        widget and quiz deadline runs from the start of processing, and the
         publication owns its transaction. The duration of the processing is
         observed as ``part.processing_duration_seconds`` with the outcome
         ``published`` or ``failed``.
@@ -112,35 +114,21 @@ class ProcessingPipeline:
         accepted = False
         state = _ProcessingState()
         try:
-            # FIRST DB ACTION: conditional transition queued -> main_pass
-            async with self._session_factory() as session, session.begin():
-                parts_repo = self._parts(session)
-                if not await parts_repo.transition(
-                    part_id,
-                    frozenset({PartStatus.QUEUED}),
-                    PartStatus.MAIN_PASS,
-                    bump_attempts=True,
-                ):
-                    logger.info("part.skip", extra={"part_id": str(part_id)})
-                    return
-                accepted = True
-                part = await parts_repo.get(part_id)
-                if part is None:
-                    raise RuntimeError("Part disappeared after transition")
-                document_id = part.document_id
+            accepted = await self._transition(part_id, PartStatus.QUEUED, PartStatus.MAIN_PASS, bump_attempts=True)
+            if not accepted:
+                return
 
-            # Load context outside the transaction
             context = await self._context_loader.load(part_id)
-
+            document_id = str(context.document_id)
             tracker = UsageTracker(
                 part_id=str(part_id),
-                document_id=str(document_id),
+                document_id=document_id,
                 metrics=self._metrics,
                 started=started,
             )
 
-            with bind_log_context(document_id=str(document_id), part_id=str(part_id)), bind_usage_tracker(tracker):
-                await self._run_stages(context, document_id, tracker, state, started, deadline)
+            with bind_log_context(document_id=document_id, part_id=str(part_id)), bind_usage_tracker(tracker):
+                await self._run_stages(context, tracker, state, started, deadline)
         except BaseException:
             if accepted and not state.published:
                 self._observe_part(time.perf_counter() - started, "failed")
@@ -172,109 +160,95 @@ class ProcessingPipeline:
             return "published"
         return "failed"
 
+    async def _transition(
+        self,
+        part_id: UUID,
+        expected: PartStatus,
+        stage: PartStatus,
+        *,
+        bump_attempts: bool = False,
+    ) -> bool:
+        async with self._session_factory() as session, session.begin():
+            transitioned = await self._parts(session).transition(
+                part_id,
+                frozenset({expected}),
+                stage,
+                bump_attempts=bump_attempts,
+            )
+        if not transitioned:
+            logger.info("part.skip", extra={"part_id": str(part_id), "expected": expected.value})
+        return transitioned
+
+    async def _set_stage(
+        self,
+        event_data: _PartEventData,
+        expected: PartStatus,
+        stage: PartStatus,
+        message_key: str,
+        **params: int,
+    ) -> bool:
+        if not await self._transition(event_data["part_id"], expected, stage):
+            return False
+        await self._pipeline_notifier.stage(**event_data, stage=stage, message_key=message_key, **params)
+        return True
+
     async def _run_stages(
         self,
         context: PartContext,
-        document_id: UUID,
         tracker: UsageTracker,
         state: _ProcessingState,
         started: float,
         deadline: float,
     ) -> None:
         part_id = context.part_id
-        part_number = str(context.part_number)
+        event_data: _PartEventData = {
+            "document_id": context.document_id,
+            "part_id": part_id,
+            "locale": context.locale,
+            "part_name": str(context.part_number),
+        }
 
-        # Stage 1: main_pass
-        await self._pipeline_notifier.stage(
-            document_id=document_id,
-            part_id=part_id,
-            stage=PartStatus.MAIN_PASS,
-            locale=context.locale,
-            part_name=part_number,
-            message_key="main_pass",
-        )
-        current = PartStatus.MAIN_PASS
+        await self._pipeline_notifier.stage(**event_data, stage=PartStatus.MAIN_PASS, message_key="main_pass")
         with tracker.stage("main_pass"):
             main_pass_result = await self._main_pass.run(context.to_main_pass_input())
 
-        # Emit found_directives event AFTER transition to resolving
-        # Transition to resolving
-        async with self._session_factory() as session, session.begin():
-            transitioned = await self._parts(session).transition(
-                part_id,
-                frozenset({current}),
-                PartStatus.RESOLVING,
+        directives = main_pass_result.draft.directives
+        if not await self._set_stage(
+            event_data,
+            PartStatus.MAIN_PASS,
+            PartStatus.RESOLVING,
+            "found_directives",
+            widgets=sum(directive.kind == "widget" for directive in directives),
+            quizzes=sum(directive.kind == "quiz" for directive in directives),
+        ):
+            return
+
+        async def report_widget_ready(ref: str, outcome: WidgetOutcome) -> None:
+            await self._pipeline_notifier.widget_ready(
+                **event_data,
+                widget_ref=ref,
+                title=outcome.title,
+                status=outcome.status,
             )
-            if not transitioned:
-                logger.info("part.skip", extra={"part_id": str(part_id)})
-                return
-        current = PartStatus.RESOLVING
 
-        # Now emit found_directives via PipelineProgressNotifier
-        widget_count = sum(1 for d in main_pass_result.draft.directives if d.kind == "widget")
-        quiz_count = sum(1 for d in main_pass_result.draft.directives if d.kind == "quiz")
-        await self._pipeline_notifier.stage(
-            document_id=document_id,
-            part_id=part_id,
-            stage=PartStatus.RESOLVING,
-            locale=context.locale,
-            part_name=part_number,
-            message_key="found_directives",
-            widgets=widget_count,
-            quizzes=quiz_count,
-        )
-
-        # Stage 2: resolving (widgets + quizzes concurrently) with deadline
         with tracker.stage("resolving"):
-            resolution: DirectiveResolutionResult = await resolve_directives(
+            resolution = await resolve_directives(
                 context=context,
                 main_pass_result=main_pass_result,
                 widget_resolver=self._widget_resolver,
                 quiz_generator=self._quiz_generator,
                 settings=self._settings,
                 deadline=deadline,
+                on_widget_ready=report_widget_ready,
             )
-            widgets = resolution.widgets
-            quizzes = resolution.quizzes
+        widgets = resolution.widgets
+        quizzes = resolution.quizzes
 
-        # Emit widget_ready events for READY widgets only via PipelineProgressNotifier
-        for ref, outcome in widgets.items():
-            if outcome.status == "ready":
-                await self._pipeline_notifier.widget_ready(
-                    document_id=document_id,
-                    part_id=part_id,
-                    locale=context.locale,
-                    part_name=part_number,
-                    widget_ref=ref,
-                    title=outcome.title,
-                    status="ready",
-                )
-
-        # Transition to assembling
-        async with self._session_factory() as session, session.begin():
-            transitioned = await self._parts(session).transition(
-                part_id,
-                frozenset({current}),
-                PartStatus.ASSEMBLING,
-            )
-            if not transitioned:
-                logger.info("part.skip", extra={"part_id": str(part_id)})
-                return
-        current = PartStatus.ASSEMBLING
-
-        await self._pipeline_notifier.stage(
-            document_id=document_id,
-            part_id=part_id,
-            stage=PartStatus.ASSEMBLING,
-            locale=context.locale,
-            part_name=part_number,
-            message_key="assembling",
-        )
+        if not await self._set_stage(event_data, PartStatus.RESOLVING, PartStatus.ASSEMBLING, "assembling"):
+            return
 
         # Build directive positions from main_pass_result (position in Markdown order)
-        directive_positions = {
-            directive.ref: index for index, directive in enumerate(main_pass_result.draft.directives)
-        }
+        directive_positions = {directive.ref: index for index, directive in enumerate(directives)}
 
         # Stage 3: assembling
         with tracker.stage("assembling"):
@@ -302,13 +276,22 @@ class ProcessingPipeline:
 
         # After successful publish: part_ready (not separate PART_STATUS published)
         await self._pipeline_notifier.part_ready(
-            document_id=document_id,
-            part_id=part_id,
-            locale=context.locale,
-            part_name=part_number,
+            **event_data,
             key_terms=main_pass_result.draft.key_terms,
         )
 
+        await self._finish_document(context)
+
+        # After commit: enqueue finish_pending_widgets if there are pending widgets
+        has_pending = any(outcome.status == "pending" for outcome in widgets.values())
+        if has_pending:
+            try:
+                await self._dispatcher.enqueue_finish_pending(part_id)
+            except TaskDispatchError:
+                logger.exception("part.enqueue_pending_widgets_failed", extra={"part_id": str(part_id)})
+
+    async def _finish_document(self, context: PartContext) -> None:
+        document_id = context.document_id
         # Only the delivery that commits the terminal transition emits completion.
         generation_start_index = context.part_index - context.part_number + 1
         async with self._session_factory() as session, session.begin():
@@ -334,14 +317,6 @@ class ProcessingPipeline:
                 ),
             )
             await self._notifications.on_document_finished(document_id)
-
-        # After commit: enqueue finish_pending_widgets if there are pending widgets
-        has_pending = any(outcome.status == "pending" for outcome in widgets.values())
-        if has_pending:
-            try:
-                await self._dispatcher.enqueue_finish_pending(part_id)
-            except TaskDispatchError:
-                logger.exception("part.enqueue_pending_widgets_failed", extra={"part_id": str(part_id)})
 
 
 __all__ = ["ProcessingPipeline"]

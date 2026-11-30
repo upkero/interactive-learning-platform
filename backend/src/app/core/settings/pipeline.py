@@ -5,14 +5,19 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.app.core.settings.celery import TASK_SOFT_TIME_LIMIT_SECONDS
+
+_PUBLICATION_RESERVE_SECONDS = 45
+_MAX_WIDGET_DEADLINE_SECONDS = TASK_SOFT_TIME_LIMIT_SECONDS - _PUBLICATION_RESERVE_SECONDS
+
 
 class PipelineSettings(BaseSettings):
     """Settings for the part processing pipeline."""
 
     widget_deadline_seconds: int = Field(
-        default=255,
+        default=_MAX_WIDGET_DEADLINE_SECONDS,
         ge=1,
-        le=600,
+        le=_MAX_WIDGET_DEADLINE_SECONDS,
         description="Overall deadline for widget/quiz resolution per part (seconds).",
     )
     max_concurrency: int = Field(

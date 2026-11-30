@@ -20,12 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.outcomes import WidgetFallback, WidgetOutcome
 from src.app.contracts.pipeline.part_context import PartContext
-from src.app.contracts.pipeline.ports import PartContextLoaderPort, WidgetResolveRequest, WidgetResolverPort
+from src.app.contracts.pipeline.requests import WidgetResolveRequest
 from src.app.contracts.solver.main_pass import DirectiveKind, MainPassDirective
 from src.app.contracts.widgets import WidgetUsageRecord
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol
 from src.app.interfaces.repositories.widgets import WidgetUsageRepositoryProtocol
+from src.app.interfaces.services.pipeline_stages import PartContextLoaderPort, WidgetResolverPort
 from src.app.interfaces.services.progress_notifier import ProgressNotifier
 from src.app.services.progress.messages import render_stage_message
 from src.app.services.progress.progress_notifier import PipelineProgressNotifier
