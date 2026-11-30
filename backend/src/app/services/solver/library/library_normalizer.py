@@ -218,10 +218,9 @@ class LibraryNormalizer:
             decision: MergeDecision = await call_structured(self._llm, request, MergeDecision)
         except Exception as exc:
             logger.warning(
-                "LLM error for chunk %s: %s",
-                [str(w.id) for w in chunk],
-                exc,
-                exc_info=True,
+                "Merge confirmation failed: error_type=%s, chunk_size=%d",
+                type(exc).__name__,
+                len(chunk),
             )
             # LLM error: isolate per chunk, do NOT write to decision log.
             # A failed LLM call is not a model rejection; we only count it in errors
@@ -233,9 +232,9 @@ class LibraryNormalizer:
         partition_ids = decision.partition_ids()
         if partition_ids != expected_ids:
             logger.warning(
-                "Model returned an invalid merge partition: missing=%s, unexpected=%s",
-                sorted(expected_ids - partition_ids),
-                sorted(partition_ids - expected_ids),
+                "Model returned an invalid merge partition: missing=%d, unexpected=%d",
+                len(expected_ids - partition_ids),
+                len(partition_ids - expected_ids),
             )
             return 0, 0, 0, 1
 

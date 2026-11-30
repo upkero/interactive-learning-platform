@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.app.contracts.solver.merge_candidate import MergeCandidate
 from src.app.contracts.widgets.statuses import WidgetKind
 from src.app.core.settings.normalizer import NormalizerSettings
+from src.app.exceptions.llm import LLMSchemaError
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.observability.decision_log import DecisionLog
 from src.app.repositories.widget_library_repository import WidgetLibraryRepository
@@ -251,7 +252,8 @@ class TestLibraryNormalizer:
         w1 = _make_library_widget(usage_count=10)
         w2 = _make_library_widget(usage_count=5)
         w3 = _make_library_widget(usage_count=3)
-        rejected_ids = [str(w3.id), str(uuid4())] if include_all_inputs else []
+        marker = "SYNTHETIC_MODEL_RESPONSE_TEXT"
+        rejected_ids = [str(w3.id), marker] if include_all_inputs else []
         decision = MergeDecision(
             groups=[MergeGroup(widget_ids=[str(w1.id), str(w2.id)], reason="Same")],
             rejected_ids=rejected_ids,
@@ -269,6 +271,33 @@ class TestLibraryNormalizer:
         assert not repo.copied_descriptions
         assert not metrics.counters_named("library.merges")
         assert "Model returned an invalid merge partition" in caplog.text
+        expected_counts = "missing=0, unexpected=1" if include_all_inputs else "missing=1, unexpected=0"
+        assert expected_counts in caplog.text
+        assert marker not in caplog.text
+
+    async def test_schema_failure_logs_neither_model_output_nor_traceback(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marker = "SYNTHETIC_MODEL_RESPONSE_TEXT"
+        error = LLMSchemaError(marker, raw_output=marker)
+        error.__cause__ = ValueError(marker)
+        llm = FakeLLMClient(structured=[error, error])
+        normalizer, repo, _, metrics = _build_normalizer(
+            widgets=[_make_library_widget(), _make_library_widget()],
+            llm=llm,
+            settings=NormalizerSettings(dry_run=False),
+        )
+
+        report = await normalizer.run()
+
+        assert report.errors == 1 and report.merged == 0
+        assert len(llm.requests) == 2
+        assert not repo.marked_merged
+        assert not metrics.counters_named("library.merges")
+        (warning,) = [record for record in caplog.records if record.levelno == logging.WARNING]
+        assert warning.getMessage() == "Merge confirmation failed: error_type=LLMSchemaError, chunk_size=2"
+        assert warning.exc_info is None
+        assert marker not in caplog.text
 
     async def test_duration_histogram_recorded(self) -> None:
         """Histogram of duration is observed with correct name and buckets."""
