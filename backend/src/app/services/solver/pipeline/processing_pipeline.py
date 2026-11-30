@@ -14,7 +14,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.app.contracts.documents.statuses import TERMINAL_DOCUMENT_STATUSES, PartStatus
+from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.part_context import PartContext
 from src.app.contracts.pipeline.ports import (
     MainPassPort,
@@ -308,28 +308,18 @@ class ProcessingPipeline:
             key_terms=main_pass_result.draft.key_terms,
         )
 
-        # Check if document is done - NEW session after commit
-        document_status: str | None = None
-        generation_start_index = 0
-        async with self._session_factory() as session:
-            documents_repo = self._documents(session)
-            await documents_repo.refresh_status(document_id)
-            document = await documents_repo.get(document_id)
-            if document is not None and document.status in TERMINAL_DOCUMENT_STATUSES:
-                document_status = document.status.value
-                generation_start_index = document.generation_start_index
+        # Only the delivery that commits the terminal transition emits completion.
+        generation_start_index = context.part_index - context.part_number + 1
+        async with self._session_factory() as session, session.begin():
+            completed = await self._documents(session).refresh_status(
+                document_id, generation_start_index=generation_start_index
+            )
+            run_published = completed is not None and await self._parts(session).has_published_since(
+                document_id, generation_start_index
+            )
 
-        if document_status is not None:
-            async with self._session_factory() as session:
-                parts_repo = self._parts(session)
-                current_parts = [
-                    item
-                    for item in await parts_repo.list_by_document(document_id)
-                    if item.index >= generation_start_index
-                ]
-                doc_outcome = (
-                    "failed" if not any(item.status is PartStatus.PUBLISHED for item in current_parts) else "ready"
-                )
+        if completed is not None:
+            document_status = completed.status.value
             await self._notifier.emit(
                 document_id,
                 ProgressEventType.DOCUMENT_DONE,
@@ -339,7 +329,7 @@ class ProcessingPipeline:
                     context.locale,
                     ProgressEventType.DOCUMENT_DONE,
                     document_status,
-                    {"outcome": doc_outcome},
+                    {"outcome": "ready" if run_published else "failed"},
                 ),
             )
             await self._notifications.on_document_finished(document_id)

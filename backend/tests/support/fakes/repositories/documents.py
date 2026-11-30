@@ -64,25 +64,29 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
     def store_record(self, record: DocumentRecord) -> None:
         self._documents[record.id] = record
 
-    async def refresh_status(self, document_id: UUID) -> None:
+    async def refresh_status(
+        self, document_id: UUID, *, generation_start_index: int | None = None
+    ) -> DocumentRecord | None:
         """Mirror the real aggregation: finish generating documents when all parts are terminal."""
         self.refreshed.append(document_id)
         document = self._documents.get(document_id)
         if document is None or document.status is not DocumentStatus.GENERATING or self._parts is None:
-            return
+            return None
+        if generation_start_index is not None and document.generation_start_index != generation_start_index:
+            return None
         all_parts = await self._parts.list_by_document(document_id)
         current_parts = [p for p in all_parts if p.index >= document.generation_start_index]
-        if current_parts and all(p.status in {PartStatus.PUBLISHED, PartStatus.FAILED} for p in current_parts):
-            # A previous successful run keeps the document usable even when
-            # every part of the current run failed. This matches the SQL
-            # repository, which checks terminality for the current run but
-            # publication across all runs.
-            published = any(p.status is PartStatus.PUBLISHED for p in all_parts)
-            self._documents[document_id] = replace(
-                document,
-                status=DocumentStatus.DONE if published else DocumentStatus.FAILED,
-                updated_at=now(),
-            )
+        if not current_parts or not all(p.status in {PartStatus.PUBLISHED, PartStatus.FAILED} for p in current_parts):
+            return None
+        # A publication from any generation keeps the document usable.
+        published = any(p.status is PartStatus.PUBLISHED for p in all_parts)
+        updated = replace(
+            document,
+            status=DocumentStatus.DONE if published else DocumentStatus.FAILED,
+            updated_at=now(),
+        )
+        self._documents[document_id] = updated
+        return updated
 
     async def lock_stale_uploaded(self, *, older_than: timedelta, limit: int) -> list[DocumentRecord]:
         before = now() - older_than

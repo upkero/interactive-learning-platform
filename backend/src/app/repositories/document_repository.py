@@ -60,25 +60,36 @@ class DocumentRepository(DocumentRepositoryProtocol):
         row = (await self._session.scalars(stmt)).first()
         return self._to_record(row) if row is not None else None
 
-    async def refresh_status(self, document_id: UUID) -> None:
-        """Finish a generation when all parts are terminal; any publication makes it done."""
-        stmt = select(Document).where(Document.id == document_id).with_for_update()
+    async def refresh_status(
+        self, document_id: UUID, *, generation_start_index: int | None = None
+    ) -> DocumentRecord | None:
+        """Under the document lock, finish the generation and return the transition."""
+        stmt = (
+            select(Document)
+            .where(Document.id == document_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         document = (await self._session.scalars(stmt)).first()
         if document is None or document.status != DocumentStatus.GENERATING.value:
-            return
-        aggregate = select(
-            func.bool_and(DocumentPart.status.in_([PartStatus.PUBLISHED.value, PartStatus.FAILED.value])),
-            func.bool_or(DocumentPart.status == PartStatus.PUBLISHED.value),
-        ).where(DocumentPart.document_id == document_id, DocumentPart.index >= document.generation_start_index)
-        all_terminal, _any_published_current = (await self._session.execute(aggregate)).one()
+            return None
+        if generation_start_index is not None and document.generation_start_index != generation_start_index:
+            return None
+        all_terminal = await self._session.scalar(
+            select(func.bool_and(DocumentPart.status.in_([PartStatus.PUBLISHED.value, PartStatus.FAILED.value]))).where(
+                DocumentPart.document_id == document_id, DocumentPart.index >= document.generation_start_index
+            )
+        )
+        if not all_terminal:
+            return None
         any_published = await self._session.scalar(
             select(func.bool_or(DocumentPart.status == PartStatus.PUBLISHED.value)).where(
                 DocumentPart.document_id == document_id
             )
         )
-        if all_terminal:
-            document.status = DocumentStatus.DONE.value if any_published else DocumentStatus.FAILED.value
-            await self._session.flush()
+        document.status = DocumentStatus.DONE.value if any_published else DocumentStatus.FAILED.value
+        await self._session.flush()
+        return self._to_record(document)
 
     async def lock_stale_uploaded(self, *, older_than: timedelta, limit: int) -> list[DocumentRecord]:
         stmt = (

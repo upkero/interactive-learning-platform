@@ -1,6 +1,8 @@
 """Integration test of the story 2.7.1 pipeline against PostgreSQL."""
 
+import asyncio
 import hashlib
+from collections.abc import Callable
 from uuid import UUID
 
 import pytest
@@ -9,13 +11,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.bootstrap.container import ApplicationContainer
+from src.app.contracts.documents.document_record import DocumentRecord
 from src.app.contracts.documents.part_draft import PartDraft
-from src.app.contracts.documents.statuses import PartStatus, SourceType
+from src.app.contracts.documents.statuses import DocumentErrorCode, DocumentStatus, PartStatus, SourceType
 from src.app.contracts.pipeline.outcomes import QuizOutcome
+from src.app.contracts.progress import ProgressEventType
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind
 from src.app.core.clock import SystemClock
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.interfaces.repositories.documents import DocumentRepositoryProtocol
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
 from src.app.models.widget_usage import WidgetUsage
@@ -73,11 +78,14 @@ async def _widget(session_factory: async_sessionmaker[AsyncSession]) -> UUID:
 
 async def _chain(
     session_factory: async_sessionmaker[AsyncSession],
-) -> tuple[UUID, UUID, UUID]:
-    """Create a user, a document and one queued part with a reader profile."""
+    *,
+    part_count: int = 1,
+) -> tuple[UUID, UUID, list[UUID]]:
+    """Create a user, a generating document and queued parts with a reader profile."""
     async with session_factory() as session, session.begin():
         user = await UserRepository(session).create(email="pipeline@grasp.test", password_hash="hash", monthly_limit=20)
-        document = await DocumentRepository(session).create(
+        documents = DocumentRepository(session)
+        document = await documents.create(
             owner_id=user.id,
             title="Pipeline document",
             source_type=SourceType.UPLOAD,
@@ -86,11 +94,12 @@ async def _chain(
             size_bytes=10,
             checksum="d" * 64,
         )
-        (part,) = await DocumentPartRepository(session).add_many(
+        await documents.set_status(document.id, DocumentStatus.GENERATING)
+        parts = await DocumentPartRepository(session).add_many(
             document.id,
             [
                 PartDraft(
-                    index=0,
+                    index=index,
                     title="Part",
                     topic_ids=[],
                     source_markdown="# part",
@@ -98,9 +107,10 @@ async def _chain(
                     quota_period_start=current_period(SystemClock().today(), None).start,
                     profile=PROFILE,
                 )
+                for index in range(part_count)
             ],
         )
-    return user.id, document.id, part.id
+    return user.id, document.id, [part.id for part in parts]
 
 
 def _pipeline(
@@ -113,6 +123,7 @@ def _pipeline(
     widget_delays: dict[str, float] | None = None,
     quiz_outcomes: dict[str, QuizOutcome] | None = None,
     deadline_seconds: int = 255,
+    documents: Callable[[AsyncSession], DocumentRepositoryProtocol] = DocumentRepository,
 ) -> ProcessingPipeline:
     context_loader = PartContextLoader(
         session_factory=session_factory,
@@ -130,7 +141,7 @@ def _pipeline(
     return ProcessingPipeline(
         session_factory=session_factory,
         parts=DocumentPartRepository,
-        documents=DocumentRepository,
+        documents=documents,
         ledger=ledger,
         notifier=notifier,
         users=UserRepository,
@@ -153,7 +164,7 @@ async def test_full_pass_publishes_the_part_with_usages_and_one_quota_charge(
     session_factory: async_sessionmaker[AsyncSession],
     container: ApplicationContainer,
 ) -> None:
-    user_id, document_id, part_id = await _chain(session_factory)
+    user_id, document_id, (part_id,) = await _chain(session_factory)
     widget_id = await _widget(session_factory)
     ledger = container.quota_ledger
     notifier = FakeProgressNotifier()
@@ -204,11 +215,83 @@ async def test_full_pass_publishes_the_part_with_usages_and_one_quota_charge(
     assert ("part_ready", "published") in stages
 
 
+async def test_concurrent_completions_commit_and_emit_document_done_once(
+    session_factory: async_sessionmaker[AsyncSession],
+    container: ApplicationContainer,
+) -> None:
+    user_id, document_id, part_ids = await _chain(session_factory, part_count=2)
+    widget_id = await _widget(session_factory)
+    ledger = container.quota_ledger
+    both_published = asyncio.Barrier(len(part_ids))
+
+    class ConcurrentDocumentRepository(DocumentRepository):
+        async def refresh_status(self, document_id: UUID, **kwargs: int | None) -> DocumentRecord | None:
+            # Put both deliveries at the document lock after publication and part_ready.
+            await both_published.wait()
+            return await super().refresh_status(document_id, **kwargs)
+
+    class CompletionCheckingNotifier(FakeProgressNotifier):
+        async def emit(
+            self,
+            document_id: UUID,
+            event_type: ProgressEventType,
+            *,
+            part_id: UUID | None = None,
+            stage: str | None = None,
+            message: str = "",
+            error_code: DocumentErrorCode | None = None,
+            key_terms: tuple[str, ...] | None = None,
+        ) -> str | None:
+            if event_type is ProgressEventType.DOCUMENT_DONE:
+                async with session_factory() as session:
+                    document = await DocumentRepository(session).get(document_id)
+                    assert document is not None and document.status is DocumentStatus.DONE
+            return await super().emit(
+                document_id,
+                event_type,
+                part_id=part_id,
+                stage=stage,
+                message=message,
+                error_code=error_code,
+                key_terms=key_terms,
+            )
+
+    notifier = CompletionCheckingNotifier()
+    pipeline = _pipeline(
+        session_factory,
+        ledger,
+        notifier=notifier,
+        dispatcher=FakeTaskDispatcher(),
+        widget_id=widget_id,
+        documents=ConcurrentDocumentRepository,
+    )
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=len(part_ids))
+
+    async with asyncio.timeout(10):
+        await asyncio.gather(*(pipeline.process(part_id) for part_id in part_ids))
+
+    async with session_factory() as session:
+        document = await DocumentRepository(session).get(document_id)
+        assert document is not None and document.status is DocumentStatus.DONE
+
+    completion_events = [
+        (event_type, part_id, stage)
+        for _, event_type, part_id, stage, _, _ in notifier.events
+        if event_type in {ProgressEventType.PART_READY, ProgressEventType.DOCUMENT_DONE}
+    ]
+    assert len(completion_events) == 3
+    assert set(completion_events[:2]) == {
+        (ProgressEventType.PART_READY, part_id, PartStatus.PUBLISHED.value) for part_id in part_ids
+    }
+    assert completion_events[-1] == (ProgressEventType.DOCUMENT_DONE, None, DocumentStatus.DONE.value)
+
+
 async def test_repeated_publish_is_a_noop_without_a_second_charge(
     session_factory: async_sessionmaker[AsyncSession],
     container: ApplicationContainer,
 ) -> None:
-    user_id, document_id, part_id = await _chain(session_factory)
+    user_id, document_id, (part_id,) = await _chain(session_factory)
     widget_id = await _widget(session_factory)
     ledger = container.quota_ledger
     notifier = FakeProgressNotifier()
@@ -247,7 +330,7 @@ async def test_repeated_publish_is_a_noop_without_a_second_charge(
 async def test_widget_usage_upsert_keeps_one_row_per_directive(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    _, _, part_id = await _chain(session_factory)
+    _, _, (part_id,) = await _chain(session_factory)
 
     async with session_factory() as session, session.begin():
         repository = WidgetUsageRepository(session)
@@ -280,7 +363,7 @@ async def test_timed_out_widget_is_published_as_pending_and_queued_for_finish(
     session_factory: async_sessionmaker[AsyncSession],
     container: ApplicationContainer,
 ) -> None:
-    user_id, document_id, part_id = await _chain(session_factory)
+    user_id, document_id, (part_id,) = await _chain(session_factory)
     widget_id = await _widget(session_factory)
     ledger = container.quota_ledger
     notifier = FakeProgressNotifier()
