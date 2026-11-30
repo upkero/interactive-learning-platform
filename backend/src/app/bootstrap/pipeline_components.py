@@ -38,9 +38,9 @@ from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.main_pass.main_pass import MainPassService
 from src.app.services.solver.pipeline.context_loader import create_part_context_loader
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
+from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from src.app.services.solver.pipeline.pending_widgets import PendingWidgetFinisher
 from src.app.services.solver.pipeline.processing_pipeline import ProcessingPipeline
-from src.app.services.solver.pipeline.publisher import PartPublisher
 from src.app.services.solver.pipeline.stub_pipeline import StubPipeline
 from src.app.services.solver.pipeline.widget_resolver_adapter import WidgetResolverAdapter
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerator

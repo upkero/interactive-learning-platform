@@ -11,7 +11,7 @@ from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus
-from src.app.services.solver.pipeline.publisher import PartPublisher
+from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from tests.support.fakes.repositories.widgets import FakeWidgetUsageRepository
 from tests.support.fixtures.pipeline import build_context, pending_widget, ready_widget, widget_directive
 from tests.support.fixtures.solver import RecoveryFixture, build_recovery

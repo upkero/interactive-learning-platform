@@ -47,9 +47,9 @@ from src.app.services.quota.period import current_period
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.context_loader import PartContextLoader
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
+from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from src.app.services.solver.pipeline.pending_widgets import PendingWidgetFinisher
 from src.app.services.solver.pipeline.processing_pipeline import ProcessingPipeline
-from src.app.services.solver.pipeline.publisher import PartPublisher
 from src.main import create_app
 from tests.support.fakes.notifications.service import FakeDocumentNotifications
 from tests.support.fakes.services.progress_notifier import FakeProgressNotifier

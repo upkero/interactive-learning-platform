@@ -33,8 +33,8 @@ from src.app.repositories.widget_usage_repository import WidgetUsageRepository
 from src.app.services.quota.period import current_period
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.context_loader import PartContextLoader
+from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from src.app.services.solver.pipeline.pending_widgets import PendingWidgetFinisher
-from src.app.services.solver.pipeline.publisher import PartPublisher
 from src.app.services.solver.pipeline.watchdog import Watchdog
 from src.app.services.solver.pipeline.widget_usages import write_usage
 from src.app.tasks import parts

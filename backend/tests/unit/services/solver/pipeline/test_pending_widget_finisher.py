@@ -13,8 +13,8 @@ from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from src.app.services.solver.pipeline.pending_widgets import PendingWidgetFinisher
-from src.app.services.solver.pipeline.publisher import PartPublisher
 from tests.support.fakes.repositories.widgets import FakeWidgetUsageRepository
 from tests.support.fakes.services.progress_notifier import FakeProgressNotifier
 from tests.support.fixtures.pipeline import (

@@ -14,8 +14,8 @@ from src.app.contracts.pipeline.part_context import PartContext
 from src.app.contracts.pipeline.ports import PageAssemblerPort, PartPublisherPort
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
+from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from src.app.services.solver.pipeline.processing_pipeline import ProcessingPipeline
-from src.app.services.solver.pipeline.publisher import PartPublisher
 from tests.support.fakes.notifications.service import FakeDocumentNotifications
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 from tests.support.fakes.repositories.users import FakeUserRepository
