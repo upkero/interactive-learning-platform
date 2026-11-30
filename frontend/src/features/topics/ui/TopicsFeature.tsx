@@ -172,23 +172,18 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     );
   }
 
-  // Empty topics - M-17.1: allow proceeding as single topic
+  // Empty topics - block proceeding to questions
   if (topics.length === 0) {
     return (
       <PageShell title={t("title")}>
         <Surface title={t("planPreviewTitle")}>
-          <p className={styles.emptyText}>{t("singleTopicNote")}</p>
+          <div className={styles.errorState} role="alert">
+            <p className={styles.errorMessage}>{t("emptyBlocked")}</p>
+          </div>
         </Surface>
         <div className={styles.actions}>
           <ActionLink href="/materials" variant="secondary">
             {tCommon("back")}
-          </ActionLink>
-          <ActionLink
-            href={`/documents/${documentId}/questions`}
-            variant="primary"
-            className={styles.proceedButton}
-          >
-            {tCommon("next")}
           </ActionLink>
         </div>
       </PageShell>

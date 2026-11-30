@@ -98,6 +98,7 @@
     "quotaWarning": "Not enough generations for the selected volume. Deselect some topics to continue.",
     "planPreviewTitle": "Study guide part structure",
     "empty": "No topics found in this document.",
+    "emptyBlocked": "Generation is impossible: no topics were extracted from this document. Please upload a different material or contact support.",
     "costLabel": "Cost: {cost}",
     "selectedLabel": "Selected",
     "quotaLabel": "Remaining generations",

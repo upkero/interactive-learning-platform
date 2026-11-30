@@ -56,6 +56,8 @@ const messages = {
       "Not enough generations for the selected volume. Deselect some topics to continue.",
     planPreviewTitle: "Study guide part structure",
     empty: "No topics found in this document.",
+    emptyBlocked:
+      "Generation is impossible: no topics were extracted from this document. Please upload a different material or contact support.",
     costLabel: "Cost: {cost}",
     selectedLabel: "Selected",
     quotaLabel: "Remaining generations",
@@ -332,6 +334,39 @@ describe("TopicsFeature", () => {
           "/documents/doc-123/questions?topics=topic-1%2Ctopic-1-1%2Ctopic-1-2"
         );
       });
+    });
+  });
+
+  describe("Empty topics", () => {
+    it("should block proceeding to questions and show emptyBlocked message when topics array is empty", async () => {
+      mockUseTopics.mockReturnValue({
+        data: [],
+        isLoading: false,
+        isError: false,
+        error: null,
+        refetch: vi.fn(),
+      });
+
+      renderComponent();
+
+      // Should show the emptyBlocked message
+      await waitFor(() => {
+        expect(
+          screen.getByText(
+            "Generation is impossible: no topics were extracted from this document. Please upload a different material or contact support."
+          )
+        ).toBeInTheDocument();
+      });
+
+      // Should NOT have a Next button (only Back button)
+      const nextButtons = screen.queryAllByRole("link", { name: /next/i });
+      expect(nextButtons).toHaveLength(0);
+
+      // Should have a Back button
+      expect(screen.getByRole("link", { name: /back/i })).toBeInTheDocument();
+
+      // Router push should not be called
+      expect(mockRouter.push).not.toHaveBeenCalled();
     });
   });
 });
