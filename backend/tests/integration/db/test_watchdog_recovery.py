@@ -85,7 +85,7 @@ async def test_concurrent_watchdog_ticks_refund_only_once(
     assert dispatcher.calls == [("enqueue_part", (first_id, False))]
     assert len(notifier.events) == 2
     assert sorted((event[1], event[3]) for event in notifier.events) == [
-        ("part_status", "failed"),
+        ("error", "failed"),
         ("part_status", "queued"),
     ]
     async with session_factory() as session:
@@ -250,7 +250,7 @@ async def test_lost_queue_threshold_and_failed_document(
             .values(stage_changed_at=datetime.now(UTC) - timedelta(minutes=11))
         )
     assert (await watchdog.tick()).failed == 1
-    assert [(e[1], e[3]) for e in notifier.events] == [("part_status", "failed"), ("document_done", "failed")]
+    assert [(e[1], e[3]) for e in notifier.events] == [("error", "failed"), ("document_done", "failed")]
     async with session_factory() as session:
         document = await DocumentRepository(session).get(document_id)
         assert document is not None and document.status is DocumentStatus.FAILED

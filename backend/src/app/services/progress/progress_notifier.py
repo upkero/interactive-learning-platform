@@ -1,16 +1,13 @@
 """PipelineProgressNotifier for 2.7 stage events with throttling."""
 
 import asyncio
-import logging
 import time
 from uuid import UUID
 
 from src.app.contracts.documents.statuses import PartStatus
-from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress import ProgressEvent, ProgressEventType
 from src.app.interfaces.services.progress_notifier import ProgressNotifier
 from src.app.services.progress.messages import render_stage_message
-
-logger = logging.getLogger(__name__)
 
 _WIDGET_THROTTLE_SECONDS = 2.0
 
@@ -148,38 +145,13 @@ class PipelineProgressNotifier:
             key_terms=key_terms,
         )
 
-    async def part_failed(
-        self,
-        *,
-        document_id: UUID,
-        part_id: UUID,
-        locale: str,
-        part_name: str,
-        reason: str,
-    ) -> None:
-        """Emit part_failed error event with clear, non-technical message.
-
-        The reason parameter is logged server-side but not shown to the user.
-        """
-        logger.warning(
-            "Part failed",
-            extra={
-                "document_id": str(document_id),
-                "part_id": str(part_id),
-                "reason": reason,
-            },
-        )
-
-        message = render_stage_message(
-            locale,
-            "part_failed_msg",
-            {"part": part_name},
-        )
-
-        await self._base.emit(
+    @staticmethod
+    def part_failed(*, document_id: UUID, part_id: UUID, locale: str, part_name: str) -> ProgressEvent:
+        """Build the error for callers that publish only after committing."""
+        return ProgressEvent(
             document_id,
             ProgressEventType.ERROR,
             part_id=part_id,
             stage=PartStatus.FAILED.value,
-            message=message,
+            message=render_stage_message(locale, "part_failed_msg", {"part": part_name}),
         )

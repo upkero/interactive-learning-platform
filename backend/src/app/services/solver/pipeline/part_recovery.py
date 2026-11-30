@@ -1,4 +1,4 @@
-"""Recover timed-out parts, with quota refund in the same transaction."""
+"""Recover failed or timed-out attempts, with quota refund in the same transaction."""
 
 from collections.abc import Callable, Iterable
 from uuid import UUID
@@ -8,11 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.app.contracts.documents.document_record import DocumentRecord
 from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.recovery_outcome import RecoveryOutcome
-from src.app.contracts.documents.statuses import (
-    ACTIVE_PART_STATUSES,
-    TERMINAL_DOCUMENT_STATUSES,
-    PartStatus,
-)
+from src.app.contracts.documents.statuses import ACTIVE_PART_STATUSES, PartStatus
 from src.app.contracts.progress import ProgressEvent, ProgressEventType
 from src.app.interfaces.notifications.service import DocumentNotifications
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
@@ -20,11 +16,12 @@ from src.app.interfaces.repositories.users import UserRepositoryProtocol
 from src.app.interfaces.services.progress_notifier import ProgressNotifier
 from src.app.interfaces.services.task_dispatcher import TaskDispatcher
 from src.app.services.progress.messages import render_message
+from src.app.services.progress.progress_notifier import PipelineProgressNotifier
 from src.app.services.quota.quota_ledger import QuotaLedger
 
 
 class PartRecovery:
-    """Retry a stale attempt once or fail it and refund within the transaction."""
+    """Retry an interrupted attempt once or fail it and refund within the transaction."""
 
     def __init__(
         self,
@@ -107,27 +104,31 @@ class PartRecovery:
             return RecoveryOutcome()
         await self._ledger.refund(session, part_id=part.id)
         documents = self._documents(session)
-        await documents.refresh_status(part.document_id)
-        document = await documents.get(part.document_id)
+        completed = await documents.refresh_status(part.document_id)
+        document = completed or await documents.get(part.document_id)
         locale = await self._locale_in(session, part.document_id)
-        current_parts = [
-            item
-            for item in await self._parts(session).list_by_document(part.document_id)
-            if document is None or item.index >= document.generation_start_index
+        events = [
+            PipelineProgressNotifier.part_failed(
+                document_id=part.document_id,
+                part_id=part.id,
+                locale=locale,
+                part_name=self._part_name(part, document),
+            )
         ]
-        run_failed = not any(item.status is PartStatus.PUBLISHED for item in current_parts)
-        events = [self._part_status_event(part, PartStatus.FAILED, locale, self._part_name(part, document))]
-        if document is not None and document.status in TERMINAL_DOCUMENT_STATUSES:
+        if completed is not None:
+            run_published = await self._parts(session).has_published_since(
+                part.document_id, completed.generation_start_index
+            )
             events.append(
                 ProgressEvent(
                     part.document_id,
                     ProgressEventType.DOCUMENT_DONE,
-                    stage=document.status.value,
+                    stage=completed.status.value,
                     message=render_message(
                         locale,
                         ProgressEventType.DOCUMENT_DONE,
-                        document.status.value,
-                        {"outcome": "failed" if run_failed else "ready"},
+                        completed.status.value,
+                        {"outcome": "ready" if run_published else "failed"},
                     ),
                 )
             )

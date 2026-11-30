@@ -49,7 +49,10 @@ def test_unknown_pipeline_is_rejected_before_worker_starts() -> None:
     assert "pipeline" in result.stderr
 
 
-def test_pipeline_error_triggers_atomic_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("pipeline", "recovery_method"), [("real", "retry_or_fail"), ("stub", "fail")])
+def test_pipeline_error_uses_recovery_policy(
+    monkeypatch: pytest.MonkeyPatch, pipeline: str, recovery_method: str
+) -> None:
     import asyncio
 
     part_id = uuid4()
@@ -63,9 +66,10 @@ def test_pipeline_error_triggers_atomic_failure(monkeypatch: pytest.MonkeyPatch)
         if calls == 1:
             raise RuntimeError("solver failed")
         assert callable(fn)
-        asyncio.run(fn(SimpleNamespace(part_recovery=SimpleNamespace(fail=failure))))
+        asyncio.run(fn(SimpleNamespace(part_recovery=SimpleNamespace(**{recovery_method: failure}))))
 
     monkeypatch.setattr(parts, "run_async", runner)
+    monkeypatch.setattr(parts, "get_solver_settings", lambda: SimpleNamespace(pipeline=pipeline))
     with pytest.raises(RuntimeError, match="solver failed"):
         parts.process_part.run(str(part_id))
     failure.assert_awaited_once_with(part_id, reason="pipeline_error")

@@ -213,53 +213,32 @@ class TestPartReady:
 class TestPartFailed:
     """Tests for the part_failed() method."""
 
-    @pytest.mark.asyncio
-    async def test_part_failed_emits_error_event(self) -> None:
-        base = RecordingPipelineNotifier()
-        notifier = PipelineProgressNotifier(base)
-
+    def test_part_failed_builds_error_event(self) -> None:
         doc_id = uuid4()
         part_id = uuid4()
-
-        await notifier.part_failed(
+        event = PipelineProgressNotifier.part_failed(
             document_id=doc_id,
             part_id=part_id,
             locale="en",
             part_name="5",
-            reason="TimeoutError",
         )
 
-        assert len(base.events) == 1
-        event_type, stage, message, key_terms = base.events[0]
-        assert event_type == ProgressEventType.ERROR
-        assert stage == "failed"
-        assert "Part 5 failed" in message
-        assert "generation returned" in message
-        # Technical reason should not be in user message
-        assert "TimeoutError" not in message
-        assert key_terms is None
+        assert event.document_id == doc_id and event.part_id == part_id
+        assert event.event_type == ProgressEventType.ERROR
+        assert event.stage == "failed"
+        assert event.message == "Part 5 failed, generation returned"
+        assert event.key_terms is None
 
-    @pytest.mark.asyncio
-    async def test_part_failed_russian_message(self) -> None:
-        base = RecordingPipelineNotifier()
-        notifier = PipelineProgressNotifier(base)
-
-        doc_id = uuid4()
-        part_id = uuid4()
-
-        await notifier.part_failed(
-            document_id=doc_id,
-            part_id=part_id,
+    def test_part_failed_russian_message(self) -> None:
+        event = PipelineProgressNotifier.part_failed(
+            document_id=uuid4(),
+            part_id=uuid4(),
             locale="ru",
             part_name="4",
-            reason="SomeException",
         )
 
-        assert len(base.events) == 1
-        _, stage, message, _ = base.events[0]
-        assert stage == "failed"
-        assert "Часть 4 не получилась" in message
-        assert "SomeException" not in message
+        assert event.stage == "failed"
+        assert event.message == "Часть 4 не получилась, генерация возвращена"
 
 
 class TestEventOrder:

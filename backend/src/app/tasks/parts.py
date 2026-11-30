@@ -5,6 +5,7 @@ from uuid import UUID
 
 from celery.exceptions import SoftTimeLimitExceeded
 
+from src.app.core.settings.solver import get_solver_settings
 from src.app.exceptions.tasks import TaskDispatchError
 from src.app.tasks.names import FINISH_PENDING_WIDGETS_TASK, PROCESS_PART_TASK
 from src.app.tasks.runner import run_async
@@ -22,7 +23,10 @@ def process_part(part_id: str) -> None:
         run_async(lambda c: c.part_recovery.retry_or_fail(pid, reason="soft_time_limit"), part_id=part_id)
     except Exception:
         logger.exception("part.processing_failed", extra={"part_id": part_id})
-        run_async(lambda c: c.part_recovery.fail(pid, reason="pipeline_error"), part_id=part_id)
+        if get_solver_settings().pipeline == "real":
+            run_async(lambda c: c.part_recovery.retry_or_fail(pid, reason="pipeline_error"), part_id=part_id)
+        else:
+            run_async(lambda c: c.part_recovery.fail(pid, reason="pipeline_error"), part_id=part_id)
         raise
 
 

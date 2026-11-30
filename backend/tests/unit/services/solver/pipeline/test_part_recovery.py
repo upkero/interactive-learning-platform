@@ -51,7 +51,7 @@ async def test_exhausted_attempt_is_failed_and_refunded_once() -> None:
     assert case.documents.refreshed == [case.part.document_id]
     assert case.dispatcher.calls == []
     assert stages(case) == [
-        (ProgressEventType.PART_STATUS, PartStatus.FAILED.value),
+        (ProgressEventType.ERROR, PartStatus.FAILED.value),
         (ProgressEventType.DOCUMENT_DONE, DocumentStatus.FAILED.value),
     ]
     document = await case.documents.get(case.document.id)
@@ -64,7 +64,7 @@ async def test_pipeline_error_publishes_failed_and_document_done() -> None:
     part = await case.parts.get(case.part.id)
     assert part is not None and part.status is PartStatus.FAILED and part.error == "pipeline_error"
     assert stages(case) == [
-        (ProgressEventType.PART_STATUS, PartStatus.FAILED.value),
+        (ProgressEventType.ERROR, PartStatus.FAILED.value),
         (ProgressEventType.DOCUMENT_DONE, DocumentStatus.FAILED.value),
     ]
 
@@ -102,6 +102,7 @@ async def test_recovery_messages_use_owner_locale() -> None:
     await case.recovery.fail(case.part.id, reason="pipeline_error")
     messages = [event[4] for event in case.notifier.events]
     assert all(message and "{" not in message for message in messages)
+    assert "Part 1 failed, generation returned" in messages
     assert "Could not prepare your material" in messages
 
 
@@ -145,6 +146,13 @@ async def test_failed_rerun_uses_failure_message_when_old_material_exists() -> N
     assert len(document_done) == 1 and "Could not prepare" in document_done[0][4]
     document = await case.documents.get(case.document.id)
     assert document is not None and document.status is DocumentStatus.DONE
+
+
+async def test_recovery_does_not_repeat_a_completed_document_event() -> None:
+    case = await build_recovery(PartStatus.MAIN_PASS, 2)
+    await case.documents.set_status(case.document.id, DocumentStatus.DONE)
+    await case.recovery.retry_or_fail(case.part.id, reason="pipeline_error")
+    assert stages(case) == [(ProgressEventType.ERROR, PartStatus.FAILED.value)]
 
 
 async def test_recovery_sends_failure_email_with_refund_message() -> None:

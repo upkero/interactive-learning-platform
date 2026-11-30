@@ -4,7 +4,7 @@ from typing import Protocol
 from uuid import UUID
 
 from src.app.contracts.documents.statuses import PartStatus
-from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress import ProgressEvent, ProgressEventType
 
 
 class PipelineProgressNotifier(Protocol):
@@ -45,15 +45,14 @@ class PipelineProgressNotifier(Protocol):
         key_terms: tuple[str, ...],
     ) -> None: ...
 
-    async def part_failed(
-        self,
+    @staticmethod
+    def part_failed(
         *,
         document_id: UUID,
         part_id: UUID,
         locale: str,
         part_name: str,
-        reason: str,
-    ) -> None: ...
+    ) -> ProgressEvent: ...
 
 
 __all__ = ["PipelineProgressNotifier"]
