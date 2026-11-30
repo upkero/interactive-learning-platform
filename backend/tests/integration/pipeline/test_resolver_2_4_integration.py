@@ -145,6 +145,8 @@ class _Describer(Describer):
         widget_id: UUID,
         config: ValidConfig,
         primitive_record: PrimitiveRecord,
+        *,
+        locale: str = "ru",
     ) -> WidgetDescriptionDraft:
         raise AssertionError("the describer must not be called")
 
@@ -153,6 +155,8 @@ class _Describer(Describer):
         widget_id: UUID,
         source_tsx: str,
         screenshot_base64: str,
+        *,
+        locale: str = "ru",
     ) -> WidgetDescriptionDraft:
         raise AssertionError("the describer must not be called")
 
