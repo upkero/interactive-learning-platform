@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.statuses import PartStatus
 
 
@@ -30,3 +31,4 @@ class PartRecord:
     stage_changed_at: datetime
     error: str | None
     published_at: datetime | None
+    source_ranges: tuple[PartSourceRange, ...] = ()

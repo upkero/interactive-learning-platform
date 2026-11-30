@@ -3,6 +3,8 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+TASK_SOFT_TIME_LIMIT_SECONDS = 300
+
 
 class CelerySettings(BaseSettings):
     broker_url: str = Field(

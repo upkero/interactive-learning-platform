@@ -16,3 +16,11 @@ def test_widget_kind_fields_check_present() -> None:
     assert "(kind = 'config'" in sql
     assert "source_tsx IS NOT NULL" in sql
     assert "compiled_js IS NOT NULL" in sql
+
+
+def test_widget_status_check_includes_merged() -> None:
+    """The status CHECK constraint must include 'merged'."""
+    constraints = Widget.metadata.tables["widgets"].constraints
+    constraint = next(c for c in constraints if isinstance(c, CheckConstraint) and c.name == "ck_widgets_status")
+    sql = str(constraint.sqltext)
+    assert "status IN ('active', 'excluded', 'merged')" in sql
