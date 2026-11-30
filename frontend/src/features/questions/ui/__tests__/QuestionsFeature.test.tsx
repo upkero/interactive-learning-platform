@@ -12,10 +12,12 @@ import { NextIntlClientProvider } from "next-intl";
 import { QuestionsFeature } from "../QuestionsFeature";
 import { usePlan } from "@/features/questions/api";
 import { useMe, useQuota } from "@/entities/user";
-import { useDocumentStatusGuard, useGenerateDocument } from "@/entities/document";
+import {
+  useDocumentStatusGuard,
+  useGenerateDocument,
+} from "@/entities/document";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { ApiError } from "@/shared/api/errors";
-import { useUpdatePreferences } from "@/entities/user";
 
 // Hoisted mocks to ensure they're applied before imports
 const {
@@ -26,7 +28,6 @@ const {
   mockUseDocumentStatusGuard,
   mockUseGenerateDocument,
   mockUsePlan,
-  mockUseUpdatePreferences,
 } = vi.hoisted(() => ({
   mockUseRouter: vi.fn(() => ({ replace: vi.fn(), push: vi.fn() })),
   mockUseSearchParams: vi.fn(() => new URLSearchParams()),
@@ -35,7 +36,6 @@ const {
   mockUseDocumentStatusGuard: vi.fn(),
   mockUseGenerateDocument: vi.fn(),
   mockUsePlan: vi.fn(),
-  mockUseUpdatePreferences: vi.fn(),
 }));
 
 vi.mock("@/features/questions/api", () => ({
@@ -45,7 +45,6 @@ vi.mock("@/features/questions/api", () => ({
 vi.mock("@/entities/user", () => ({
   useMe: mockUseMe,
   useQuota: mockUseQuota,
-  useUpdatePreferences: mockUseUpdatePreferences,
 }));
 
 vi.mock("@/entities/document", () => ({
@@ -141,12 +140,29 @@ function renderWithIntl(ui: React.ReactElement) {
   );
 }
 
+// Mock sessionStorage
+const mockSessionStorage = {
+  getItem: vi.fn(),
+  setItem: vi.fn(),
+  removeItem: vi.fn(),
+};
+
+Object.defineProperty(window, "sessionStorage", {
+  value: mockSessionStorage,
+  writable: true,
+});
+
 describe("QuestionsFeature", () => {
   const mockRouter = { replace: vi.fn(), push: vi.fn() };
   const mockSearchParams = new URLSearchParams("topics=topic-1,topic-2");
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSessionStorage.getItem.mockReturnValue(
+      JSON.stringify(["topic-1", "topic-2"])
+    );
+    mockSessionStorage.setItem.mockImplementation(() => {});
+    mockSessionStorage.removeItem.mockImplementation(() => {});
     mockUseRouter.mockReturnValue(mockRouter);
     mockUseSearchParams.mockReturnValue(mockSearchParams);
     mockUseDocumentStatusGuard.mockReturnValue({
@@ -172,8 +188,8 @@ describe("QuestionsFeature", () => {
       isError: false,
       error: null,
     });
-    mockUseUpdatePreferences.mockReturnValue({
-      mutateAsync: vi.fn().mockResolvedValue(undefined),
+    mockUseGenerateDocument.mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue({ success: true }),
       isPending: false,
       isError: false,
       error: null,
@@ -189,16 +205,16 @@ describe("QuestionsFeature", () => {
     return renderWithIntl(<QuestionsFeature documentId="doc-123" />);
   }
 
-  describe("Initial form values from useMe()", () => {
-    it("should initialize form with last_answers from meQuery", async () => {
+  describe("Initial form values", () => {
+    it("should initialize form with default values", async () => {
       renderComponent();
 
       // Wait for form to initialize
       await waitFor(() => {
-        const levelRadio = screen.getByRole("radio", { name: /advanced/i });
+        const levelRadio = screen.getByRole("radio", { name: /intermediate/i });
         expect(levelRadio).toBeChecked();
 
-        const depthRadio = screen.getByRole("radio", { name: /deep/i });
+        const depthRadio = screen.getByRole("radio", { name: /standard/i });
         expect(depthRadio).toBeChecked();
 
         const goalRadio = screen.getByRole("radio", {
@@ -208,21 +224,14 @@ describe("QuestionsFeature", () => {
       });
     });
 
-    it("should initialize notify_email from meQuery", async () => {
-      (useMe as vi.Mock).mockReturnValue({
-        data: { ...mockMeData, notify_email: true },
-        isLoading: false,
-        isError: false,
-        error: null,
-      });
-
+    it("should have notify_email unchecked by default", async () => {
       renderComponent();
 
       await waitFor(() => {
         const notifyCheckbox = screen.getByRole("checkbox", {
           name: /send an email notification when ready/i,
         });
-        expect(notifyCheckbox).toBeChecked();
+        expect(notifyCheckbox).not.toBeChecked();
       });
     });
   });
@@ -237,16 +246,16 @@ describe("QuestionsFeature", () => {
         expect(screen.getByText("Remaining generations")).toBeInTheDocument();
         expect(screen.getByText("10")).toBeInTheDocument();
       });
-
-      // Check parts preview
-      await waitFor(() => {
-        expect(screen.getByText("Part 1")).toBeInTheDocument();
-        expect(screen.getByText("Part 2")).toBeInTheDocument();
-      });
     });
 
     it("should show quota warning when cost exceeds available", async () => {
-      (usePlan as vi.Mock).mockReturnValue({
+      mockUseQuota.mockReturnValue({
+        data: { available: 1, total: 20, resets_at: "2024-12-31" },
+        isLoading: false,
+        isError: false,
+        error: null,
+      });
+      mockUsePlan.mockReturnValue({
         data: { cost: 15, available: 10, parts: [] },
         isLoading: false,
         isError: false,
@@ -275,7 +284,7 @@ describe("QuestionsFeature", () => {
   });
 
   describe("Error handling", () => {
-    it("should redirect to topics with error flag on 402 quota_exceeded", async () => {
+    it("should show error message on 402 quota_exceeded", async () => {
       const error = new ApiError(402, "quota_exceeded", "Quota exceeded");
       mockUseGenerateDocument.mockReturnValue({
         mutateAsync: vi.fn().mockRejectedValue(error),
@@ -287,16 +296,18 @@ describe("QuestionsFeature", () => {
       renderComponent();
 
       await waitFor(() => {
-        const startButton = screen.getByRole("button", {
+        const startButton = screen.getByRole("link", {
           name: /start generation/i,
         });
         fireEvent.click(startButton);
       });
 
       await waitFor(() => {
-        expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/topics?error=quota_exceeded"
-        );
+        expect(
+          screen.getByText(
+            "Not enough available generations to complete this operation."
+          )
+        ).toBeInTheDocument();
       });
     });
 
@@ -316,7 +327,7 @@ describe("QuestionsFeature", () => {
       renderComponent();
 
       await waitFor(() => {
-        const startButton = screen.getByRole("button", {
+        const startButton = screen.getByRole("link", {
           name: /start generation/i,
         });
         fireEvent.click(startButton);
@@ -351,7 +362,7 @@ describe("QuestionsFeature", () => {
       renderComponent();
 
       await waitFor(() => {
-        const startButton = screen.getByRole("button", {
+        const startButton = screen.getByRole("link", {
           name: /start generation/i,
         });
         fireEvent.click(startButton);
@@ -366,27 +377,10 @@ describe("QuestionsFeature", () => {
   });
 
   describe("Successful generation", () => {
-    it("should call PATCH /me if notify_email changed, then navigate to progress", async () => {
+    it("should navigate to progress on successful generation", async () => {
       const mutateAsyncMock = vi.fn().mockResolvedValue({ success: true });
       mockUseGenerateDocument.mockReturnValue({
         mutateAsync: mutateAsyncMock,
-        isPending: false,
-        isError: false,
-        error: null,
-      });
-
-      // Mock meQuery with notify_email = false
-      (useMe as vi.Mock).mockReturnValue({
-        data: { ...mockMeData, notify_email: false },
-        isLoading: false,
-        isError: false,
-        error: null,
-      });
-
-      // Reset the updatePreferences mock for this test
-      const updatePrefsMock = vi.fn().mockResolvedValue(undefined);
-      mockUseUpdatePreferences.mockReturnValue({
-        mutateAsync: updatePrefsMock,
         isPending: false,
         isError: false,
         error: null,
@@ -396,14 +390,6 @@ describe("QuestionsFeature", () => {
 
       await waitFor(() => {
         expect(screen.getByText(/start generation/i)).toBeInTheDocument();
-      });
-
-      // Check the checkbox to enable notify_email
-      const notifyCheckbox = screen.getByRole("checkbox", {
-        name: /send an email notification when ready/i,
-      });
-      await act(async () => {
-        fireEvent.click(notifyCheckbox);
       });
 
       // Click start
@@ -411,52 +397,7 @@ describe("QuestionsFeature", () => {
       fireEvent.click(startButton);
 
       await waitFor(() => {
-        expect(updatePrefsMock).toHaveBeenCalledWith({
-          notify_email: true,
-        });
-      });
-
-      await waitFor(() => {
-        expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/progress"
-        );
-      });
-    });
-
-    it("should NOT call PATCH /me if notify_email unchanged", async () => {
-      const mutateAsyncMock = vi.fn().mockResolvedValue({ success: true });
-      mockUseGenerateDocument.mockReturnValue({
-        mutateAsync: mutateAsyncMock,
-        isPending: false,
-        isError: false,
-        error: null,
-      });
-
-      // Reset the updatePreferences mock for this test
-      const updatePrefsMock = vi.fn().mockResolvedValue(undefined);
-      mockUseUpdatePreferences.mockReturnValue({
-        mutateAsync: updatePrefsMock,
-        isPending: false,
-        isError: false,
-        error: null,
-      });
-
-      renderComponent();
-
-      await waitFor(() => {
-        expect(screen.getByText(/start generation/i)).toBeInTheDocument();
-      });
-
-      // Don't change notify_email
-      const startButton = screen.getByText(/start generation/i);
-      fireEvent.click(startButton);
-
-      await waitFor(() => {
-        expect(updatePrefsMock).not.toHaveBeenCalled();
-      });
-
-      await waitFor(() => {
-        expect(mockRouter.replace).toHaveBeenCalledWith(
+        expect(mockRouter.push).toHaveBeenCalledWith(
           "/documents/doc-123/progress"
         );
       });
@@ -480,6 +421,7 @@ describe("QuestionsFeature", () => {
   describe("Empty topics handling", () => {
     it("should show warning and redirect to topics when no topics selected", async () => {
       mockUseSearchParams.mockReturnValue(new URLSearchParams());
+      mockSessionStorage.getItem.mockReturnValue(null);
 
       renderComponent();
 

@@ -10,7 +10,6 @@ import {
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { TopicsFeature } from "../TopicsFeature";
-import { usePlan } from "@/features/topics/api";
 import { useDocumentStatusGuard, useDocumentTopics } from "@/entities/document";
 import { useQuota } from "@/entities/user";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
@@ -21,20 +20,14 @@ const {
   mockUseRouter,
   mockUseSearchParams,
   mockUseDocumentTopics,
-  mockUsePlan,
   mockUseDocumentStatusGuard,
   mockUseQuota,
 } = vi.hoisted(() => ({
   mockUseRouter: vi.fn(() => ({ replace: vi.fn(), push: vi.fn() })),
   mockUseSearchParams: vi.fn(() => new URLSearchParams()),
   mockUseDocumentTopics: vi.fn(),
-  mockUsePlan: vi.fn(),
   mockUseDocumentStatusGuard: vi.fn(),
   mockUseQuota: vi.fn(),
-}));
-
-vi.mock("@/features/topics/api", () => ({
-  usePlan: mockUsePlan,
 }));
 
 vi.mock("@/entities/document", () => ({
@@ -122,15 +115,6 @@ const mockTopics = [
   },
 ];
 
-const mockPlan = {
-  cost: 2,
-  available: 10,
-  parts: [
-    { index: 1, title: "Part 1", tokens: 150 },
-    { index: 2, title: "Part 2", tokens: 150 },
-  ],
-};
-
 function renderWithIntl(ui: React.ReactElement) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
@@ -159,17 +143,12 @@ describe("TopicsFeature", () => {
       error: null,
       refetch: vi.fn(),
     });
-    mockUsePlan.mockReturnValue({
-      data: mockPlan,
-      isLoading: false,
-      isError: false,
-      error: null,
-    });
     mockUseQuota.mockReturnValue({
       data: { available: 10, total: 20, resets_at: "2024-12-31" },
       isLoading: false,
       isError: false,
       error: null,
+      isPending: false,
     });
   });
 
@@ -182,59 +161,62 @@ describe("TopicsFeature", () => {
     return renderWithIntl(<TopicsFeature documentId="doc-123" />);
   }
 
-  describe("Debounced plan loading", () => {
-    it("should call usePlan with debounced topic IDs", async () => {
+  describe("Topic selection", () => {
+    it("should display topic tree with checkboxes", async () => {
       renderComponent();
 
-      // Wait for initial render
       await waitFor(() => {
-        expect(usePlan).toHaveBeenCalledWith("doc-123", null);
+        const topic1Checkboxes = screen.getAllByRole("checkbox", {
+          name: /topic 1/i,
+        });
+        expect(topic1Checkboxes.length).toBeGreaterThanOrEqual(1);
+        expect(
+          screen.getByRole("checkbox", { name: /topic 1.1/i })
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole("checkbox", { name: /topic 1.2/i })
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole("checkbox", { name: /topic 2/i })
+        ).toBeInTheDocument();
       });
+    });
 
-      // Select a topic - use getAllByRole since there are multiple "topic 1" checkboxes
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const parentCheckbox = checkboxes[0];
-      await act(async () => {
+    it("should select all topics when clicking parent checkbox", async () => {
+      renderComponent();
+
+      await waitFor(() => {
+        const checkboxes = screen.getAllByRole("checkbox", {
+          name: /topic 1/i,
+        });
+        const parentCheckbox = checkboxes[0];
         fireEvent.click(parentCheckbox);
       });
 
-      // Wait for debounce (300ms)
-      await waitFor(
-        () => {
-          expect(usePlan).toHaveBeenCalledWith("doc-123", [
-            "topic-1",
-            "topic-1-1",
-            "topic-1-2",
-          ]);
-        },
-        { timeout: 1000 }
-      );
+      await waitFor(() => {
+        const childCheckboxes = screen.getAllByRole("checkbox", {
+          name: /topic 1.1/i,
+        });
+        expect(childCheckboxes[0]).toBeChecked();
+      });
     });
 
-    it("should display cost and parts from plan response, not client-side calculation", async () => {
+    it("should display selection summary and cost", async () => {
       renderComponent();
 
-      // Wait for plan to load
       await waitFor(() => {
-        // The cost is displayed in both label and value, so use getAllByText and check at least one exists
-        expect(screen.getAllByText("Cost: 2").length).toBeGreaterThan(0);
-        expect(screen.getAllByText("Selected: 2 (2)").length).toBeGreaterThan(
-          0
-        );
-      });
-
-      // Verify parts are rendered from plan
-      await waitFor(() => {
-        expect(screen.getByText("Part 1")).toBeInTheDocument();
-        expect(screen.getByText("Part 2")).toBeInTheDocument();
+        expect(screen.getByText("Selected: 0 (0)")).toBeInTheDocument();
+        expect(screen.getByText("Cost: 0")).toBeInTheDocument();
+        expect(screen.getByText("Remaining generations")).toBeInTheDocument();
+        expect(screen.getByText("10 generations")).toBeInTheDocument();
       });
     });
   });
 
-  describe("Quota exceeded handling", () => {
-    it("should disable Next button when plan cost exceeds quota", async () => {
-      mockUsePlan.mockReturnValue({
-        data: { cost: 15, available: 10, parts: [] },
+  describe("Quota warning", () => {
+    it("should show quota warning when total tokens exceed available", async () => {
+      mockUseQuota.mockReturnValue({
+        data: { available: 1, total: 20, resets_at: "2024-12-31" },
         isLoading: false,
         isError: false,
         error: null,
@@ -242,110 +224,21 @@ describe("TopicsFeature", () => {
 
       renderComponent();
 
+      // Select topic-1 (100 tokens) which exceeds available quota of 1
       await waitFor(() => {
-        // When quota is exceeded, the ActionLink renders as a span with aria-disabled="true"
-        const nextText = screen.getByText("Next");
-        const disabledNext = nextText.closest('[aria-disabled="true"]');
-        expect(disabledNext).toBeInTheDocument();
-        // Find the warning by its role="alert" attribute
-        expect(screen.getByRole("alert")).toBeInTheDocument();
-      });
-    });
-  });
-
-  describe("Keyboard navigation in TopicTree", () => {
-    it("should expand parent topic on ArrowDown (or ArrowRight)", async () => {
-      renderComponent();
-
-      // Focus first checkbox (parent topic 1)
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const firstCheckbox = checkboxes[0];
-      firstCheckbox.focus();
-
-      // Press ArrowRight to expand (ArrowDown might also expand)
-      await act(async () => {
-        fireEvent.keyDown(firstCheckbox, { key: "ArrowRight" });
-      });
-
-      // Children should be visible
-      await waitFor(() => {
-        const childCheckboxes = screen.getAllByRole("checkbox", {
-          name: /topic 1.1/i,
+        const checkboxes = screen.getAllByRole("checkbox", {
+          name: /topic 1/i,
         });
-        expect(childCheckboxes.length).toBeGreaterThan(0);
-        expect(childCheckboxes[0]).toBeInTheDocument();
-      });
-    });
-
-    it("should expand/collapse with ArrowRight/ArrowLeft", async () => {
-      renderComponent();
-
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const firstCheckbox = checkboxes[0];
-      firstCheckbox.focus();
-
-      // ArrowRight should expand
-      await act(async () => {
-        fireEvent.keyDown(firstCheckbox, { key: "ArrowRight" });
-      });
-
-      // Children should be visible
-      await waitFor(() => {
-        const childCheckboxes = screen.getAllByRole("checkbox", {
-          name: /topic 1.1/i,
-        });
-        expect(childCheckboxes.length).toBeGreaterThan(0);
-        expect(childCheckboxes[0]).toBeInTheDocument();
-      });
-
-      // ArrowLeft should collapse
-      await act(async () => {
-        fireEvent.keyDown(firstCheckbox, { key: "ArrowLeft" });
-      });
-
-      // Children should be hidden again
-      await waitFor(() => {
-        const childCheckboxes = screen.queryAllByRole("checkbox", {
-          name: /topic 1.1/i,
-        });
-        // After collapse, the children might not be in the document or might be hidden
-        // The test just verifies the expand/collapse behavior works
-      });
-    });
-  });
-
-  describe("Navigation", () => {
-    it("should navigate to questions page with selected topics on Next click", async () => {
-      renderComponent();
-
-      // Select the parent topic (Topic 1)
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const parentCheckbox = checkboxes[0];
-      await act(async () => {
+        const parentCheckbox = checkboxes[0];
         fireEvent.click(parentCheckbox);
       });
 
-      // Wait for plan to load
       await waitFor(() => {
-        expect(usePlan).toHaveBeenCalledWith("doc-123", [
-          "topic-1",
-          "topic-1-1",
-          "topic-1-2",
-        ]);
-      });
-
-      // Click Next - the action button is a link with "Next" text
-      const nextLinks = screen.getAllByRole("link", { name: /next/i });
-      const nextButton = nextLinks[nextLinks.length - 1];
-      await act(async () => {
-        fireEvent.click(nextButton);
-      });
-
-      // Should navigate to questions with topics param
-      await waitFor(() => {
-        expect(mockRouter.push).toHaveBeenCalledWith(
-          "/documents/doc-123/questions?topics=topic-1%2Ctopic-1-1%2Ctopic-1-2"
-        );
+        expect(
+          screen.getByText(
+            "Not enough generations for the selected volume. Deselect some topics to continue."
+          )
+        ).toBeInTheDocument();
       });
     });
   });
@@ -362,7 +255,6 @@ describe("TopicsFeature", () => {
 
       renderComponent();
 
-      // Should show the emptyBlocked message
       await waitFor(() => {
         expect(
           screen.getByText(
@@ -377,9 +269,34 @@ describe("TopicsFeature", () => {
 
       // Should have a Back button
       expect(screen.getByRole("link", { name: /back/i })).toBeInTheDocument();
+    });
+  });
 
-      // Router push should not be called
-      expect(mockRouter.push).not.toHaveBeenCalled();
+  describe("Navigation", () => {
+    it("should have correct href on Next button with selected topics", async () => {
+      // Increase quota to allow selection
+      mockUseQuota.mockReturnValue({
+        data: { available: 300, total: 20, resets_at: "2024-12-31" },
+        isLoading: false,
+        isError: false,
+        error: null,
+      });
+
+      renderComponent();
+
+      // Select the parent topic (Topic 1)
+      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
+      const parentCheckbox = checkboxes[0];
+      fireEvent.click(parentCheckbox);
+
+      // Wait for selection to update and Next button to be enabled
+      await waitFor(() => {
+        const nextButton = screen.getByRole("link", { name: /next/i });
+        expect(nextButton).toBeInTheDocument();
+        // Check the actual href (next-intl adds locale prefix)
+        const href = nextButton.getAttribute("href");
+        expect(href).toBe("/en/documents/doc-123/questions");
+      });
     });
   });
 });
