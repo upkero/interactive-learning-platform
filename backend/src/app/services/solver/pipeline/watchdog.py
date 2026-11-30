@@ -61,6 +61,7 @@ class Watchdog:
         retry: list[UUID] = []
         lost_parts: list[UUID] = []
         lost_documents: list[UUID] = []
+        pending_widgets: list[UUID] = []
         events: list[ProgressEvent] = []
         failed = 0
         errors = 0
@@ -107,6 +108,22 @@ class Watchdog:
                 except Exception:
                     errors += 1
                     logger.exception("watchdog.document_failed", extra={"document_id": str(document.id)})
+            try:
+                async with session.begin_nested():
+                    # The lost-message grace period exceeds a normal finisher budget.
+                    pending_widgets = await parts.claim_stale_pending_widgets(
+                        older_than=self._lost_after, limit=BATCH_SIZE
+                    )
+            except Exception:
+                errors += 1
+                logger.exception("watchdog.claim_pending_widgets_failed")
+        # Keep the usage rows pending until a finisher commits the slot changes.
+        # A failed send or lost delivery will therefore become eligible again.
+        for part_id in pending_widgets:
+            try:
+                await self._dispatcher.enqueue_finish_pending(part_id)
+            except TaskDispatchError:
+                logger.exception("watchdog.enqueue_pending_widgets_failed", extra={"part_id": str(part_id)})
         await self._recovery.publish(events)
         for part_id in [*retry, *lost_parts]:
             try:
@@ -155,7 +172,7 @@ class Watchdog:
                 except Exception:
                     errors += 1
                     logger.exception("watchdog.recover_parsing_failed", extra={"document_id": str(document.id)})
-        lost = len(lost_parts) + len(lost_documents)
+        lost = len(lost_parts) + len(lost_documents) + len(pending_widgets)
         for action, count in (("requeued", len(retry)), ("failed", failed), ("lost", lost), ("error", errors)):
             if count:
                 self._metrics.increment_counter("watchdog_actions_total", labels={"action": action}, by=count)

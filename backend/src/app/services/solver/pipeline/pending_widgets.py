@@ -77,10 +77,10 @@ class PendingWidgetFinisher:
         """
         deadline = asyncio.get_running_loop().time() + self._settings.widget_deadline_seconds
 
-        async with self._session_factory() as session:
+        async with self._session_factory() as session, session.begin():
             usages = await self._usages_factory(session).list_pending(part_id)
-        if not usages:
-            return FinishResult()
+            if not usages or not await self._parts_factory(session).mark_pending_widget_activity(part_id):
+                return FinishResult()
 
         context = await self._context_loader.load(part_id)
         outcomes: dict[str, WidgetOutcome] = {}

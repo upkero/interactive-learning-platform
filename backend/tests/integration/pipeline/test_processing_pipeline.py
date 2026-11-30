@@ -3,11 +3,12 @@
 import asyncio
 import hashlib
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
 from pydantic import JsonValue
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.bootstrap.container import ApplicationContainer
@@ -20,6 +21,7 @@ from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind
 from src.app.core.clock import SystemClock
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.exceptions.tasks import TaskDispatchError
 from src.app.interfaces.repositories.documents import DocumentRepositoryProtocol
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
@@ -36,7 +38,9 @@ from src.app.services.solver.pipeline.context_loader import PartContextLoader
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
 from src.app.services.solver.pipeline.processing_pipeline import ProcessingPipeline
 from src.app.services.solver.pipeline.publisher import PartPublisher
+from src.app.services.solver.pipeline.watchdog import Watchdog
 from tests.support.fakes.notifications.service import FakeDocumentNotifications
+from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 from tests.support.fakes.services.progress_notifier import FakeProgressNotifier
 from tests.support.fakes.services.task_dispatcher import FakeTaskDispatcher
 from tests.support.fixtures.pipeline import (
@@ -393,3 +397,63 @@ async def test_timed_out_widget_is_published_as_pending_and_queued_for_finish(
         assert usages[0].params["fallback"]["type"] == "text"
 
     assert dispatcher.calls == [("enqueue_finish_pending", (part_id,))]
+
+
+async def test_watchdog_recovers_a_failed_initial_finish_dispatch(
+    session_factory: async_sessionmaker[AsyncSession],
+    container: ApplicationContainer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    user_id, document_id, (part_id,) = await _chain(session_factory)
+    ledger = container.quota_ledger
+    dispatcher = FakeTaskDispatcher(fail_with=TaskDispatchError())
+    pipeline = _pipeline(
+        session_factory,
+        ledger,
+        notifier=FakeProgressNotifier(),
+        dispatcher=dispatcher,
+        widget_delays={"w1": 5.0},
+        deadline_seconds=1,
+    )
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=1)
+
+    await pipeline.process(part_id)
+    assert "part.enqueue_pending_widgets_failed" in caplog.text
+    # A redelivery of the original task is a no-op for a published part.
+    await pipeline.process(part_id)
+
+    watchdog = Watchdog(
+        session_factory=session_factory,
+        parts=DocumentPartRepository,
+        documents=DocumentRepository,
+        recovery=container.part_recovery,
+        dispatcher=dispatcher,
+        metrics=RecordingMetricsCollector(),
+    )
+    assert (await watchdog.tick()).lost == 0
+    aged = datetime.now(UTC) - timedelta(minutes=31)
+    async with session_factory() as session, session.begin():
+        await session.execute(update(DocumentPart).where(DocumentPart.id == part_id).values(stage_changed_at=aged))
+
+    # An unsuccessful recovery dispatch keeps the slot pending and backs off.
+    assert (await watchdog.tick()).lost == 1
+    assert "watchdog.enqueue_pending_widgets_failed" in caplog.text
+    assert (await watchdog.tick()).lost == 0
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            update(DocumentPart).where(DocumentPart.id == part_id).values(pending_widgets_checked_at=aged)
+        )
+
+    dispatcher.fail_with = None
+    reports = await asyncio.gather(watchdog.tick(), watchdog.tick())
+    assert sum(report.lost for report in reports) == 1
+    assert dispatcher.calls == [("enqueue_finish_pending", (part_id,))]
+    async with session_factory() as session:
+        part = await session.get(DocumentPart, part_id)
+        assert part is not None and part.status == PartStatus.PUBLISHED.value
+        assert part.stage_changed_at == aged and part.attempts == 1
+        usages = await WidgetUsageRepository(session).list_pending(part_id)
+        assert [usage.directive_ref for usage in usages] == ["w1"]
+        entries = await session.scalars(select(GenerationLedger.op).where(GenerationLedger.document_id == document_id))
+        assert sorted(entries) == [LedgerOp.CHARGE.value, LedgerOp.RESERVE.value]

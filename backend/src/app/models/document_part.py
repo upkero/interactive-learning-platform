@@ -39,4 +39,5 @@ class DocumentPart(Base):
     stage_changed_at: Mapped[datetime] = mapped_column(server_default=func.now())
     error: Mapped[str | None] = mapped_column(Text)
     published_at: Mapped[datetime | None]
+    pending_widgets_checked_at: Mapped[datetime | None]
     quota_period_start: Mapped[date | None]

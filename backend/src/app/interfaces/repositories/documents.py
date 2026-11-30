@@ -109,6 +109,14 @@ class DocumentPartRepositoryProtocol(Protocol):
 
     async def touch(self, part_id: UUID) -> None: ...
 
+    async def claim_stale_pending_widgets(self, *, older_than: timedelta, limit: int) -> list[UUID]:
+        """Advance the recovery timestamp for stale published parts with pending widget usages."""
+        ...
+
+    async def mark_pending_widget_activity(self, part_id: UUID) -> bool:
+        """Record that widget finishing started on a published part."""
+        ...
+
     async def list_by_document(self, document_id: UUID) -> list[PartRecord]: ...
 
     async def has_published_since(self, document_id: UUID, start_index: int) -> bool:

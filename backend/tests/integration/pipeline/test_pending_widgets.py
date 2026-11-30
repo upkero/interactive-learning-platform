@@ -1,19 +1,26 @@
 """Integration test of the pending-widget finisher (story 2.7.4)."""
 
+import asyncio
 import hashlib
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import PartStatus, SourceType
+from src.app.contracts.pipeline.part_context import PartContext
+from src.app.contracts.pipeline.ports import PartContextLoaderPort
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind
 from src.app.core.clock import SystemClock
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.exceptions.tasks import TaskDispatchError
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
 from src.app.models.widget_usage import WidgetUsage
@@ -28,8 +35,12 @@ from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.context_loader import PartContextLoader
 from src.app.services.solver.pipeline.pending_widgets import PendingWidgetFinisher
 from src.app.services.solver.pipeline.publisher import PartPublisher
+from src.app.services.solver.pipeline.watchdog import Watchdog
 from src.app.services.solver.pipeline.widget_usages import write_usage
+from src.app.tasks import parts
+from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 from tests.support.fakes.services.progress_notifier import FakeProgressNotifier
+from tests.support.fakes.services.task_dispatcher import FakeTaskDispatcher
 from tests.support.fixtures.pipeline import FakeWidgetResolver, pending_widget, ready_widget, widget_directive
 
 pytestmark = pytest.mark.integration
@@ -132,18 +143,21 @@ def _finisher(
     notifier: FakeProgressNotifier,
     *,
     deadline_seconds: int = 255,
+    context_loader: PartContextLoaderPort | None = None,
 ) -> PendingWidgetFinisher:
-    return PendingWidgetFinisher(
-        session_factory=session_factory,
-        parts_factory=DocumentPartRepository,
-        usages_factory=WidgetUsageRepository,
-        context_loader=PartContextLoader(
+    if context_loader is None:
+        context_loader = PartContextLoader(
             session_factory=session_factory,
             parts_factory=DocumentPartRepository,
             documents_factory=DocumentRepository,
             images_factory=ImageRepository,
             users_factory=UserRepository,
-        ),
+        )
+    return PendingWidgetFinisher(
+        session_factory=session_factory,
+        parts_factory=DocumentPartRepository,
+        usages_factory=WidgetUsageRepository,
+        context_loader=context_loader,
         widget_resolver=resolver,
         notifier=notifier,
         settings=PipelineSettings(
@@ -264,6 +278,86 @@ async def test_pending_slot_survives_a_failing_retry(
         assert rows[0].status == UsageStatus.PENDING.value
         assert rows[0].params is not None
         assert rows[0].params["attempts"] == 1
+
+
+class _InterruptedContextLoader:
+    async def load(self, part_id: UUID) -> PartContext:
+        raise SoftTimeLimitExceeded()
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["repeat-dispatch-failure", "soft-time-limit"])
+async def test_watchdog_recovers_a_finish_task_that_leaves_the_widget_pending(
+    session_factory: async_sessionmaker[AsyncSession],
+    container: ApplicationContainer,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    interrupted: bool,
+) -> None:
+    ledger = container.quota_ledger
+    user_id, document_id, part_id = await _chain(session_factory)
+    widget_id = await _widget(session_factory)
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=1)
+    await _publish_with_pending(session_factory, ledger, part_id)
+
+    dispatcher = FakeTaskDispatcher(fail_with=TaskDispatchError())
+    notifier = FakeProgressNotifier()
+    directive = widget_directive("w2")
+    finisher = _finisher(
+        session_factory,
+        FakeWidgetResolver({"w2": pending_widget(directive)}),
+        notifier,
+        context_loader=_InterruptedContextLoader() if interrupted else None,
+    )
+    monkeypatch.setitem(container.__dict__, "pending_widget_finisher", finisher)
+    monkeypatch.setitem(container.__dict__, "task_dispatcher", dispatcher)
+    loop = asyncio.get_running_loop()
+
+    def runner[T](fn: Callable[[ApplicationContainer], Awaitable[T]], **log_context: str) -> T:
+        async def run() -> T:
+            return await fn(container)
+
+        return asyncio.run_coroutine_threadsafe(run(), loop).result()
+
+    monkeypatch.setattr(parts, "run_async", runner)
+    await asyncio.to_thread(parts.finish_pending_widgets.run, str(part_id))
+    assert ("part.pending_widgets_soft_limit" if interrupted else "part.enqueue_pending_widgets_failed") in caplog.text
+
+    watchdog = Watchdog(
+        session_factory=session_factory,
+        parts=DocumentPartRepository,
+        documents=DocumentRepository,
+        recovery=container.part_recovery,
+        dispatcher=dispatcher,
+        metrics=RecordingMetricsCollector(),
+    )
+    assert (await watchdog.tick()).lost == 0
+    aged = datetime.now(UTC) - timedelta(minutes=31)
+    async with session_factory() as session, session.begin():
+        part = await session.get(DocumentPart, part_id)
+        assert part is not None and part.pending_widgets_checked_at is not None
+        assert (await WidgetUsageRepository(session).list_pending(part_id))[0].status is UsageStatus.PENDING
+        part.pending_widgets_checked_at = aged
+
+    dispatcher.fail_with = None
+    assert (await watchdog.tick()).lost == 1
+    assert dispatcher.calls == [("enqueue_finish_pending", (part_id,))]
+    ready = _finisher(
+        session_factory, FakeWidgetResolver({"w2": ready_widget(directive, widget_id=widget_id)}), notifier
+    )
+    monkeypatch.setitem(container.__dict__, "pending_widget_finisher", ready)
+    await asyncio.to_thread(parts.finish_pending_widgets.run, str(part_id))
+
+    async with session_factory() as session, session.begin():
+        part = await session.get(DocumentPart, part_id)
+        assert part is not None and part.status == PartStatus.PUBLISHED.value
+        assert part.content is not None and part.content["widgets"]["w2"]["status"] == "ready"
+        part.pending_widgets_checked_at = aged
+        entries = await session.scalars(select(GenerationLedger.op).where(GenerationLedger.document_id == document_id))
+        assert sorted(entries) == [LedgerOp.CHARGE.value, LedgerOp.RESERVE.value]
+
+    assert (await watchdog.tick()).lost == 0
+    assert dispatcher.calls == [("enqueue_finish_pending", (part_id,))]
 
 
 async def test_usage_stores_the_serialized_directive_for_the_retry(

@@ -13,10 +13,12 @@ from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.part_owner import PartOwner
 from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.statuses import PartStatus
+from src.app.contracts.widgets import UsageStatus
 from src.app.exceptions.documents import DocumentPartDuplicateError, DocumentsIntegrityError
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol
 from src.app.models.document import Document
 from src.app.models.document_part import DocumentPart
+from src.app.models.widget_usage import WidgetUsage
 from src.app.repositories._errors import constraint_name
 
 DOCUMENT_PART_UNIQUE: str = "uq_document_parts_document_id_index"
@@ -90,6 +92,38 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
         await self._session.execute(
             update(DocumentPart).where(DocumentPart.id == part_id).values(stage_changed_at=func.now())
         )
+
+    async def claim_stale_pending_widgets(self, *, older_than: timedelta, limit: int) -> list[UUID]:
+        last_activity = func.coalesce(DocumentPart.pending_widgets_checked_at, DocumentPart.stage_changed_at)
+        pending_parts = select(WidgetUsage.part_id).where(WidgetUsage.status == UsageStatus.PENDING.value)
+        candidates = (
+            select(DocumentPart.id)
+            .where(
+                DocumentPart.status == PartStatus.PUBLISHED.value,
+                last_activity < func.now() - older_than,
+                DocumentPart.id.in_(pending_parts),
+            )
+            .order_by(last_activity, DocumentPart.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+            .cte()
+        )
+        stmt = (
+            update(DocumentPart)
+            .where(DocumentPart.id == candidates.c.id)
+            .values(pending_widgets_checked_at=func.now())
+            .returning(DocumentPart.id)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def mark_pending_widget_activity(self, part_id: UUID) -> bool:
+        stmt = (
+            update(DocumentPart)
+            .where(DocumentPart.id == part_id, DocumentPart.status == PartStatus.PUBLISHED.value)
+            .values(pending_widgets_checked_at=func.now())
+            .returning(DocumentPart.id)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none() is not None
 
     async def list_by_document(self, document_id: UUID) -> list[PartRecord]:
         rows = await self._session.scalars(

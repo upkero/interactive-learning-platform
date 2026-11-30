@@ -253,6 +253,13 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
         if part_id in self._parts:
             self._parts[part_id] = replace(self._parts[part_id], stage_changed_at=now())
 
+    async def claim_stale_pending_widgets(self, *, older_than: timedelta, limit: int) -> list[UUID]:
+        return []
+
+    async def mark_pending_widget_activity(self, part_id: UUID) -> bool:
+        part = self._parts.get(part_id)
+        return part is not None and part.status is PartStatus.PUBLISHED
+
     async def list_by_document(self, document_id: UUID) -> list[PartRecord]:
         return sorted(
             (p for p in self._parts.values() if p.document_id == document_id),

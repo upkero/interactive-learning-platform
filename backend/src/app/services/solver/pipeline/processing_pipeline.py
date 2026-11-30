@@ -27,6 +27,7 @@ from src.app.contracts.pipeline.ports import (
 from src.app.contracts.progress import ProgressEventType
 from src.app.core.log_context import bind_log_context
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.exceptions.tasks import TaskDispatchError
 from src.app.interfaces.notifications.service import DocumentNotifications
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
@@ -337,7 +338,10 @@ class ProcessingPipeline:
         # After commit: enqueue finish_pending_widgets if there are pending widgets
         has_pending = any(outcome.status == "pending" for outcome in widgets.values())
         if has_pending:
-            await self._dispatcher.enqueue_finish_pending(part_id)
+            try:
+                await self._dispatcher.enqueue_finish_pending(part_id)
+            except TaskDispatchError:
+                logger.exception("part.enqueue_pending_widgets_failed", extra={"part_id": str(part_id)})
 
 
 __all__ = ["ProcessingPipeline"]
