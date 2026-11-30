@@ -229,6 +229,7 @@ class _WidgetProgressNotifier(FakeProgressNotifier):
         message: str = "",
         error_code: DocumentErrorCode | None = None,
         key_terms: tuple[str, ...] | None = None,
+        generation_index: int | None = None,
     ) -> str | None:
         if event_type is ProgressEventType.STAGE and message.startswith("Виджет"):
             self.widget_attempts += 1
@@ -243,6 +244,7 @@ class _WidgetProgressNotifier(FakeProgressNotifier):
             message=message,
             error_code=error_code,
             key_terms=key_terms,
+            generation_index=generation_index,
         )
 
 

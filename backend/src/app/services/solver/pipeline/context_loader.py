@@ -81,6 +81,7 @@ class PartContextLoader:
             locale=locale,
             source_markdown=part.source_markdown,
             source_ranges=part.source_ranges,
+            progress_generation_index=document.progress_generation_index,
             reader_profile=self._reader_profile(part),
             document_title=document.title,
             outline=outline,

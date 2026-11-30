@@ -42,7 +42,7 @@ class RedisProgressNotifier:
             logger.warning("Progress stream reset failed.", extra={"document_id": str(document_id)}, exc_info=True)
 
     async def publish(self, event: ProgressEvent) -> str | None:
-        key = stream_key(event.document_id)
+        key = stream_key(event.document_id, event.generation_index)
         try:
             async with self._redis.pipeline(transaction=True) as pipe:
                 pipe.xadd(
@@ -61,7 +61,7 @@ class RedisProgressNotifier:
         return str(entry_id)
 
     async def publish_once(self, event: ProgressEvent, event_id: UUID) -> str | None:
-        key = stream_key(event.document_id)
+        key = stream_key(event.document_id, event.generation_index)
         try:
             entry_id = await cast(
                 Awaitable[str | bytes],
@@ -92,6 +92,7 @@ class RedisProgressNotifier:
         message: str = "",
         error_code: DocumentErrorCode | None = None,
         key_terms: tuple[str, ...] | None = None,
+        generation_index: int | None = None,
     ) -> str | None:
         return await self.publish(
             ProgressEvent(
@@ -102,5 +103,6 @@ class RedisProgressNotifier:
                 message=message,
                 error_code=error_code,
                 key_terms=key_terms,
+                generation_index=generation_index,
             )
         )

@@ -205,6 +205,16 @@ outbox entries in order under the document lock. A stable event ID makes an
 interrupted Redis append safe to retry. Worker metric export is deferred to
 story 1.8.
 
+Generation start records the first scoped generation index in PostgreSQL.
+New runs use the Redis stream `progress:{document_id}:{generation_start_index}`
+with the usual progress TTL. Starting another run leaves earlier streams intact.
+An SSE cursor for a scoped stream has the form
+`{generation_start_index}:{redis_stream_id}`. Reconnection with a cursor from
+another run starts the current stream at its beginning. Existing parsing and
+pre-deployment generations continue to use the document stream and its numeric
+Redis cursor. The relay uses the stored cutoff to route queued events to the
+stream of the run that produced them.
+
 ## Adding a new feature
 
 1. Add a `contracts/` DTO if you need a new internal data shape.

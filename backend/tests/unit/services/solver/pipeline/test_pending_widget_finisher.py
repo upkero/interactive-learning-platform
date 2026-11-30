@@ -97,12 +97,18 @@ def _finisher(
     resolver: FakeWidgetResolver,
     notifier: FakeProgressNotifier,
     settings: PipelineSettings,
+    generation_start_index: int,
 ) -> PendingWidgetFinisher:
     return PendingWidgetFinisher(
         session_factory=cast(async_sessionmaker[AsyncSession], lambda: case.session),
         parts_factory=lambda _: case.parts,
         usages_factory=lambda _: usages,
-        context_loader=FakeContextLoader(build_context(part_id=case.part.id, document_id=case.document.id)),
+        context_loader=FakeContextLoader(
+            replace(
+                build_context(part_id=case.part.id, document_id=case.document.id),
+                part_number=case.part.index - generation_start_index + 1,
+            )
+        ),
         widget_resolver=resolver,
         notifier=notifier,
         settings=settings,
@@ -119,12 +125,15 @@ async def _harness(
     usages = usages if usages is not None else FakeWidgetUsageRepository()
     resolver = resolver if resolver is not None else FakeWidgetResolver()
     notifier = FakeProgressNotifier()
+    document = await case.documents.get(case.document.id)
+    assert document is not None
     finisher = _finisher(
         case,
         usages,
         resolver,
         notifier,
         settings or PipelineSettings(widget_deadline_seconds=255, max_concurrency=4),
+        document.generation_start_index,
     )
     return _Harness(finisher, case, usages, notifier, resolver)
 
@@ -237,15 +246,21 @@ async def test_part_that_is_not_published_is_skipped() -> None:
     assert result.pending == 0
 
 
-async def test_ready_widget_is_reported_to_the_progress_stream() -> None:
+@pytest.mark.parametrize("older_part", [False, True])
+async def test_ready_widget_is_reported_only_for_a_current_part(older_part: bool) -> None:
     case = await build_recovery(PartStatus.QUEUED, 0)
     usages = await _publish_with_pending(case)
     resolver = FakeWidgetResolver({"w2": ready_widget(widget_directive("w2"), widget_id=uuid4())})
+    if older_part:
+        await case.documents.set_generation_start(case.document.id, case.part.index + 1)
     harness = await _harness(case, usages=usages, resolver=resolver)
 
-    await harness.finisher.finish(case.part.id)
+    result = await harness.finisher.finish(case.part.id)
 
-    assert [(event[1].value, event[3]) for event in harness.notifier.events] == [("stage", "resolving")]
+    assert result.ready == 1
+    assert usages.rows()[0].status is UsageStatus.READY
+    events = [(event[1].value, event[3]) for event in harness.notifier.events]
+    assert events == ([] if older_part else [("stage", "resolving")])
 
 
 async def test_slot_resolved_by_another_run_under_the_lock_is_not_written_twice() -> None:

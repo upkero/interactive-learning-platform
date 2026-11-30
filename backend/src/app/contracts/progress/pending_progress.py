@@ -9,5 +9,6 @@ from src.app.contracts.progress.event import ProgressEvent
 @dataclass(frozen=True, slots=True)
 class PendingProgress:
     id: int
+    generation_start_index: int
     event_id: UUID
     event: ProgressEvent

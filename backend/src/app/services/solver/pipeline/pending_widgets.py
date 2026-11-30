@@ -206,6 +206,10 @@ class PendingWidgetFinisher:
                 content["widgets"] = slots
                 await parts.update_content(part_id, content)
 
+        # A late finisher can update old content without publishing into a newer run.
+        if context.part_number < 1:
+            return FinishResult(ready=ready, failed=failed, pending=pending)
+
         for ref, outcome in applied:
             await self._pipeline_notifier.widget_ready(
                 document_id=context.document_id,
@@ -215,6 +219,7 @@ class PendingWidgetFinisher:
                 widget_ref=ref,
                 title=outcome.title,
                 status="ready",
+                generation_index=context.progress_generation_index,
             )
         return FinishResult(ready=ready, failed=failed, pending=pending)
 

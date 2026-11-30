@@ -10,34 +10,22 @@ from src.app.interfaces.repositories.generation_progress import GenerationProgre
 
 class FakeGenerationProgressRepository(GenerationProgressStore):
     def __init__(self) -> None:
-        self.entries: list[tuple[int, PendingProgress]] = []
+        self.entries: list[PendingProgress] = []
         self.next_id = 0
 
     async def enqueue(self, generation_start_index: int, events: Sequence[ProgressEvent]) -> None:
         for event in events:
             self.next_id += 1
-            entry = PendingProgress(self.next_id, uuid4(), event)
-            self.entries.append((generation_start_index, entry))
+            self.entries.append(PendingProgress(self.next_id, generation_start_index, uuid4(), event))
 
-    async def pending(self, document_id: UUID, generation_start_index: int) -> Sequence[PendingProgress]:
-        return [
-            entry
-            for start, entry in self.entries
-            if entry.event.document_id == document_id and start == generation_start_index
-        ]
+    async def pending(self, document_id: UUID) -> Sequence[PendingProgress]:
+        return [entry for entry in self.entries if entry.event.document_id == document_id]
 
     async def has_pending(self, document_id: UUID, generation_start_index: int) -> bool:
-        return bool(await self.pending(document_id, generation_start_index))
+        return any(entry.generation_start_index == generation_start_index for entry in await self.pending(document_id))
 
     async def pending_documents(self, limit: int) -> Sequence[UUID]:
-        return list(dict.fromkeys(entry.event.document_id for _, entry in self.entries))[:limit]
-
-    async def delete_older(self, document_id: UUID, generation_start_index: int) -> None:
-        self.entries = [
-            (start, entry)
-            for start, entry in self.entries
-            if entry.event.document_id != document_id or start >= generation_start_index
-        ]
+        return list(dict.fromkeys(entry.event.document_id for entry in self.entries))[:limit]
 
     async def remove(self, entry_id: int) -> None:
-        self.entries = [(start, entry) for start, entry in self.entries if entry.id != entry_id]
+        self.entries = [entry for entry in self.entries if entry.id != entry_id]

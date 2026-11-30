@@ -69,7 +69,15 @@ class PartRecovery:
             locale = await self._locale_in(session, part.document_id) if transitioned else "ru"
             document = await self._documents(session).get(part.document_id) if transitioned else None
             events = (
-                (self._part_status_event(part, PartStatus.QUEUED, locale, self._part_name(part, document)),)
+                (
+                    self._part_status_event(
+                        part,
+                        PartStatus.QUEUED,
+                        locale,
+                        self._part_name(part, document),
+                        document.progress_generation_index if document is not None else None,
+                    ),
+                )
                 if transitioned
                 else ()
             )
@@ -108,6 +116,7 @@ class PartRecovery:
                 part_id=event.part_id,
                 stage=event.stage,
                 message=event.message,
+                generation_index=event.generation_index,
             )
 
     async def _fail_in(self, session: AsyncSession, part: PartRecord, *, reason: str) -> RecoveryOutcome:
@@ -144,11 +153,14 @@ class PartRecovery:
         return str(part.index - start_index + 1)
 
     @staticmethod
-    def _part_status_event(part: PartRecord, stage: PartStatus, locale: str, part_name: str) -> ProgressEvent:
+    def _part_status_event(
+        part: PartRecord, stage: PartStatus, locale: str, part_name: str, generation_index: int | None
+    ) -> ProgressEvent:
         return ProgressEvent(
             part.document_id,
             ProgressEventType.PART_STATUS,
             part_id=part.id,
             stage=stage.value,
             message=render_message(locale, ProgressEventType.PART_STATUS, stage.value, {"part": part_name}),
+            generation_index=generation_index,
         )

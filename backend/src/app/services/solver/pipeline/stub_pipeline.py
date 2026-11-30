@@ -95,6 +95,7 @@ class StubPipeline:
                     locale = await self._users(session).get_locale_by_document(part.document_id)
                     start_index = document.generation_start_index if document is not None else 0
                     part_name = str(part.index - start_index + 1)
+                    generation_index = document.progress_generation_index if document is not None else None
             if not accepted:
                 logger.info("part.skip", extra={"part_id": str(part_id)})
                 if part is not None and part.status is PartStatus.PUBLISHED:
@@ -109,7 +110,16 @@ class StubPipeline:
 
             with bind_log_context(document_id=str(document_id), part_id=str(part_id)), bind_usage_tracker(tracker):
                 await self._run_stages(
-                    document_id, part_id, part.index, content, locale, part_name, tracker, state, started
+                    document_id,
+                    part_id,
+                    part.index,
+                    content,
+                    locale,
+                    part_name,
+                    tracker,
+                    state,
+                    started,
+                    generation_index,
                 )
         except BaseException:
             if accepted and not state.published:
@@ -164,6 +174,7 @@ class StubPipeline:
         tracker: UsageTracker,
         state: _ProcessingState,
         started: float,
+        generation_index: int | None,
     ) -> None:
         def part_event(event_type: ProgressEventType, stage: str | None = None) -> ProgressEvent:
             return ProgressEvent(
@@ -177,7 +188,12 @@ class StubPipeline:
         async def emit_status(stage: PartStatus) -> None:
             event = part_event(ProgressEventType.PART_STATUS, stage.value)
             await self._notifier.emit(
-                event.document_id, event.event_type, part_id=event.part_id, stage=event.stage, message=event.message
+                event.document_id,
+                event.event_type,
+                part_id=event.part_id,
+                stage=event.stage,
+                message=event.message,
+                generation_index=generation_index,
             )
 
         await emit_status(PartStatus.MAIN_PASS)

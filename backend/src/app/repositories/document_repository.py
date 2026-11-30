@@ -44,6 +44,7 @@ class DocumentRepository(DocumentRepositoryProtocol):
             created_at=row.created_at,
             updated_at=row.updated_at,
             generation_start_index=row.generation_start_index,
+            scoped_progress_from_index=row.scoped_progress_from_index,
         )
 
     async def get(self, document_id: UUID) -> DocumentRecord | None:
@@ -223,6 +224,8 @@ class DocumentRepository(DocumentRepositoryProtocol):
         row = await self._session.get(Document, document_id)
         if row is not None:
             row.generation_start_index = index
+            if row.scoped_progress_from_index is None:
+                row.scoped_progress_from_index = index
             await self._session.flush()
 
     async def set_topic_tree(

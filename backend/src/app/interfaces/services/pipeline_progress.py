@@ -20,6 +20,7 @@ class PipelineProgressNotifier(Protocol):
         stage: PartStatus,
         message_key: str,
         event_type: ProgressEventType | None = None,
+        generation_index: int | None = None,
         **params: object,
     ) -> None: ...
 
@@ -33,6 +34,7 @@ class PipelineProgressNotifier(Protocol):
         widget_ref: str,
         title: str,
         status: str,
+        generation_index: int | None = None,
     ) -> None: ...
 
     async def part_ready(

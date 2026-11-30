@@ -26,4 +26,5 @@ class ProgressNotifier(Protocol):
         message: str = "",
         error_code: DocumentErrorCode | None = None,
         key_terms: tuple[str, ...] | None = None,
+        generation_index: int | None = None,
     ) -> str | None: ...

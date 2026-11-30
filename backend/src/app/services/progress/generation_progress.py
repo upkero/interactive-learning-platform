@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -70,19 +71,36 @@ class GenerationProgressRelay:
     async def flush(self, document_id: UUID) -> None:
         completed = False
         async with self._session_factory() as session, session.begin():
-            # Concurrent relays and generation start share the document lock.
-            # A failure cannot allow another relay to skip ahead to completion.
+            # Serialize relays to preserve order within each generation stream.
             document = await self._documents(session).lock(document_id)
             if document is None:
                 return
             outbox = self._outbox(session)
-            start = document.generation_start_index
-            await outbox.delete_older(document_id, start)
-            for entry in await outbox.pending(document_id, start):
-                if await self._publisher.publish_once(entry.event, entry.event_id) is None:
+            pending = await outbox.pending(document_id)
+            first_scoped = document.scoped_progress_from_index
+            # Before deployment, only the most recent legacy run owned the shared stream.
+            legacy_start = (
+                document.generation_start_index
+                if first_scoped is None
+                else max(
+                    (entry.generation_start_index for entry in pending if entry.generation_start_index < first_scoped),
+                    default=None,
+                )
+            )
+            # An already subscribed SSE client may still be draining an older run.
+            for entry in pending:
+                generation_index = document.progress_stream_index(entry.generation_start_index)
+                if generation_index is None and entry.generation_start_index != legacy_start:
+                    await outbox.remove(entry.id)
+                    continue
+                event = replace(entry.event, generation_index=generation_index)
+                if await self._publisher.publish_once(event, entry.event_id) is None:
                     break
                 await outbox.remove(entry.id)
-                completed |= entry.event.event_type is ProgressEventType.DOCUMENT_DONE
+                completed |= (
+                    entry.generation_start_index == document.generation_start_index
+                    and event.event_type is ProgressEventType.DOCUMENT_DONE
+                )
         if completed:
             await self._notifications.on_document_finished(document_id)
 

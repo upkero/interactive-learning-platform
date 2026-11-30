@@ -34,6 +34,7 @@ class ProgressEvent:
     error_code: DocumentErrorCode | None = None
     key_terms: tuple[str, ...] | None = None
     ts: datetime = field(default_factory=lambda: datetime.now(UTC))
+    generation_index: int | None = None
 
     @classmethod
     def from_payload(cls, document_id: UUID, payload: ProgressPayload) -> ProgressEvent:

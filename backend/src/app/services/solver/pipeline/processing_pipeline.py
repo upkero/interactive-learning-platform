@@ -55,6 +55,7 @@ class _PartEventData(TypedDict):
     part_id: UUID
     locale: str
     part_name: str
+    generation_index: int | None
 
 
 class _StageCounts(TypedDict, total=False):
@@ -223,6 +224,7 @@ class ProcessingPipeline:
             "part_id": part_id,
             "locale": context.locale,
             "part_name": str(context.part_number),
+            "generation_index": context.progress_generation_index,
         }
 
         await self._pipeline_notifier.stage(**event_data, stage=PartStatus.MAIN_PASS, message_key="main_pass")

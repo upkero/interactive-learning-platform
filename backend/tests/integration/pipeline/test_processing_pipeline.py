@@ -224,10 +224,11 @@ async def test_full_pass_publishes_the_part_with_usages_and_one_quota_charge(
 
 
 async def _terminal_events(
-    container: ApplicationContainer, document_id: UUID
+    container: ApplicationContainer, document_id: UUID, generation_index: int | None = None
 ) -> list[tuple[str, str | None, str | None]]:
     events = [
-        json.loads(fields[b"data"]) for _, fields in await container.progress_redis.xrange(stream_key(document_id))
+        json.loads(fields[b"data"])
+        for _, fields in await container.progress_redis.xrange(stream_key(document_id, generation_index))
     ]
     return [
         (event["type"], event.get("part_id"), event.get("stage"))
@@ -244,6 +245,8 @@ async def test_concurrent_completions_wait_for_the_first_part_ready(
     user_id, document_id, (first_id, second_id) = await _chain(session_factory, part_count=2)
     widget_id = await _widget(session_factory)
     ledger = container.quota_ledger
+    async with session_factory() as session, session.begin():
+        await DocumentRepository(session).set_generation_start(document_id, 0)
     first_paused = asyncio.Event()
     release_first = asyncio.Event()
     second_assembling = asyncio.Event()
@@ -259,6 +262,7 @@ async def test_concurrent_completions_wait_for_the_first_part_ready(
             message: str = "",
             error_code: DocumentErrorCode | None = None,
             key_terms: tuple[str, ...] | None = None,
+            generation_index: int | None = None,
         ) -> str | None:
             result = await super().emit(
                 document_id,
@@ -268,6 +272,7 @@ async def test_concurrent_completions_wait_for_the_first_part_ready(
                 message=message,
                 error_code=error_code,
                 key_terms=key_terms,
+                generation_index=generation_index,
             )
             if part_id == second_id and stage == PartStatus.ASSEMBLING.value:
                 second_assembling.set()
@@ -295,10 +300,11 @@ async def test_concurrent_completions_wait_for_the_first_part_ready(
         await first_paused.wait()
         tasks.create_task(pipeline.process(second_id))
         await second_assembling.wait()
-        assert await _terminal_events(container, document_id) == []
+        assert await _terminal_events(container, document_id, 0) == []
         release_first.set()
 
-    assert await _terminal_events(container, document_id) == [
+    assert await container.progress_redis.xlen(stream_key(document_id)) == 0
+    assert await _terminal_events(container, document_id, 0) == [
         ("part_ready", str(first_id), "published"),
         ("part_ready", str(second_id), "published"),
         ("document_done", None, "done"),

@@ -27,8 +27,9 @@ class ProgressReader:
         run_outcome: RunOutcome,
         locale: str = "ru",
         generation_start_index: int = 0,
+        generation_index: int | None = None,
     ) -> AsyncGenerator[StreamEntry, None]:
-        key = stream_key(document_id)
+        key = stream_key(document_id, generation_index)
         terminal = finished_status in TERMINAL_DOCUMENT_STATUSES
         pending: bool | None = None
         while True:

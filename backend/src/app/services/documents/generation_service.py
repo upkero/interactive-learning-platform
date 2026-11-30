@@ -39,7 +39,6 @@ from src.app.interfaces.repositories.documents import (
 )
 from src.app.interfaces.repositories.users import UserRepositoryProtocol
 from src.app.interfaces.services.part_planner import PartPlanner
-from src.app.interfaces.services.progress_notifier import ProgressNotifier
 from src.app.interfaces.services.task_dispatcher import TaskDispatcher
 from src.app.interfaces.storage.object_storage_client import ObjectStorageClient
 from src.app.services.documents.document_query_service import READABLE_STATUSES
@@ -65,7 +64,6 @@ class GenerationService:
         dispatcher: TaskDispatcher,
         settings: ProcessingSettings,
         notification_claims: NotificationClaims,
-        progress_notifier: ProgressNotifier,
     ) -> None:
         self._session_factory = session_factory
         self._documents = documents
@@ -78,7 +76,6 @@ class GenerationService:
         self._dispatcher = dispatcher
         self._settings = settings
         self._notification_claims = notification_claims
-        self._progress_notifier = progress_notifier
 
     async def start(self, command: GenerationCommand) -> GenerationStarted:
         user_id, document_id, topic_ids, answers = (
@@ -128,9 +125,6 @@ class GenerationService:
             await documents.set_generation_start(document_id, next_index)
             await documents.set_status(document_id, DocumentStatus.GENERATING)
             await self._users(session).save_last_answers(user_id, profile)
-            # The relay also takes the document lock. Clear the old stream before
-            # the new generation becomes visible or can produce progress.
-            await self._progress_notifier.reset(document_id)
         try:
             await self._notification_claims.reset(document_id)
         except RedisError:

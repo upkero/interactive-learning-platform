@@ -26,17 +26,19 @@ class GenerationProgressRepository:
         )
         await self._session.flush()
 
-    async def pending(self, document_id: UUID, generation_start_index: int) -> Sequence[PendingProgress]:
+    async def pending(self, document_id: UUID) -> Sequence[PendingProgress]:
         stmt = (
             select(GenerationProgressEntry)
-            .where(
-                GenerationProgressEntry.document_id == document_id,
-                GenerationProgressEntry.generation_start_index == generation_start_index,
-            )
+            .where(GenerationProgressEntry.document_id == document_id)
             .order_by(GenerationProgressEntry.id)
         )
         return [
-            PendingProgress(entry.id, entry.event_id, ProgressEvent.from_payload(document_id, entry.payload))
+            PendingProgress(
+                entry.id,
+                entry.generation_start_index,
+                entry.event_id,
+                ProgressEvent.from_payload(document_id, entry.payload),
+            )
             for entry in await self._session.scalars(stmt)
         ]
 
@@ -59,14 +61,6 @@ class GenerationProgressRepository:
             .limit(limit)
         )
         return (await self._session.scalars(stmt)).all()
-
-    async def delete_older(self, document_id: UUID, generation_start_index: int) -> None:
-        await self._session.execute(
-            delete(GenerationProgressEntry).where(
-                GenerationProgressEntry.document_id == document_id,
-                GenerationProgressEntry.generation_start_index < generation_start_index,
-            )
-        )
 
     async def remove(self, entry_id: int) -> None:
         await self._session.execute(delete(GenerationProgressEntry).where(GenerationProgressEntry.id == entry_id))

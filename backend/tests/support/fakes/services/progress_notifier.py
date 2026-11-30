@@ -33,6 +33,7 @@ class FakeProgressNotifier:
             message=event.message,
             error_code=event.error_code,
             key_terms=event.key_terms,
+            generation_index=event.generation_index,
         )
         if entry_id is not None:
             self._durable_ids[event_id] = entry_id
@@ -48,6 +49,7 @@ class FakeProgressNotifier:
         message: str = "",
         error_code: DocumentErrorCode | None = None,
         key_terms: tuple[str, ...] | None = None,
+        generation_index: int | None = None,
     ) -> str | None:
         self.committed_at_emit.append(self._committed() if self._committed is not None else None)
         self.events.append((document_id, event_type, part_id, stage, message, key_terms))
@@ -80,6 +82,7 @@ class RecordingPipelineNotifier:
         message: str = "",
         error_code: DocumentErrorCode | None = None,
         key_terms: tuple[str, ...] | None = None,
+        generation_index: int | None = None,
     ) -> str | None:
         self.events.append((event_type, stage, message, key_terms))
         return "0-0"

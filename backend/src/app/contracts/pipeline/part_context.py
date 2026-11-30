@@ -25,6 +25,7 @@ class PartContext:
     topics: tuple[TopicNode, ...]
     images: tuple[PartImage, ...]
     source_ranges: tuple[PartSourceRange, ...] = ()
+    progress_generation_index: int | None = None
 
     @property
     def topic_titles(self) -> tuple[str, ...]:

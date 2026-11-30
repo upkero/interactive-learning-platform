@@ -201,8 +201,12 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
         return None
 
     async def set_generation_start(self, document_id: UUID, index: int) -> None:
-        if document_id in self._documents:
-            self._documents[document_id] = replace(self._documents[document_id], generation_start_index=index)
+        row = self._documents.get(document_id)
+        if row is not None:
+            first = row.scoped_progress_from_index
+            self._documents[document_id] = replace(
+                row, generation_start_index=index, scoped_progress_from_index=index if first is None else first
+            )
 
     async def set_topic_tree(
         self,

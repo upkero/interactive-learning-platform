@@ -36,6 +36,7 @@ class PipelineProgressNotifier:
         stage: PartStatus,
         message_key: str,
         event_type: ProgressEventType | None = None,
+        generation_index: int | None = None,
         **params: object,
     ) -> None:
         """Emit a stage transition event (main_pass, resolving, assembling, published).
@@ -62,6 +63,7 @@ class PipelineProgressNotifier:
             part_id=part_id,
             stage=stage.value,
             message=message,
+            generation_index=generation_index,
         )
 
     async def widget_ready(
@@ -74,6 +76,7 @@ class PipelineProgressNotifier:
         widget_ref: str,
         title: str,
         status: str,
+        generation_index: int | None = None,
     ) -> None:
         """Emit a widget ready event with throttling.
 
@@ -118,6 +121,7 @@ class PipelineProgressNotifier:
             part_id=part_id,
             stage=stage_value,
             message=message,
+            generation_index=generation_index,
         )
 
     async def part_ready(
