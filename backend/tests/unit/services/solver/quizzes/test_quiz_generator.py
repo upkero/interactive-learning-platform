@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -11,7 +12,12 @@ from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
 from src.app.observability.decision_log import DecisionLog
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerator
-from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import (
+    NumericSolverAnswer,
+    OrderingSolverAnswer,
+    QuizVerifier,
+    SolverAnswer,
+)
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -24,6 +30,7 @@ from src.app.services.solver.quizzes.schemas import (
 )
 from tests.support.fakes.llm.llm_client import FakeLLMClient
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
+from tests.support.fixtures.quiz_solver import ordering_answer
 
 pytestmark = pytest.mark.unit
 
@@ -147,7 +154,9 @@ def make_fake_main_llm(answers: Sequence[Quiz | BaseException]) -> FakeLLMClient
     )
 
 
-def make_fake_cheap_llm(answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException]) -> FakeLLMClient:
+def make_fake_cheap_llm(
+    answers: Sequence[NumericSolverAnswer | OrderingSolverAnswer | SolverAnswer | BaseException],
+) -> FakeLLMClient:
     """Create a FakeLLMClient for cheap_llm (quiz_verify) with scripted solver answers."""
     return FakeLLMClient(
         structured=list(answers),
@@ -237,7 +246,7 @@ class TestQuizGeneratorKept:
     async def test_kept_ordering(self) -> None:
         """Ordering quiz matches -> kept."""
         main_llm = make_fake_main_llm([build_ordering_quiz()])
-        cheap_llm = make_fake_cheap_llm([make_solver_answer(order=["a", "b", "c", "d"])])
+        cheap_llm = make_fake_cheap_llm([ordering_answer(["a", "b", "c", "d"])])
         metrics = make_recording_metrics()
         decision_log = DecisionLog(metrics=metrics)
         verifier = QuizVerifier(llm=cheap_llm)
@@ -477,6 +486,37 @@ class TestQuizGeneratorNumericRecompute:
         assert "recompute_failed:" in repair_message
         counters = metrics.counters_named("quiz.generated")
         assert counters[0].labels == {"type": "numeric", "outcome": "dropped"}
+
+
+@pytest.mark.parametrize("repair_succeeds", [True, False])
+async def test_language_mismatch_uses_only_one_repair(repair_succeeds: bool) -> None:
+    correct = build_single_choice_quiz()
+    wrong_language = correct.model_copy(
+        update={"explanation": "Париж является столицей Франции и находится в северной части страны."}
+    )
+    main_llm = make_fake_main_llm([wrong_language, correct if repair_succeeds else wrong_language])
+    cheap_llm = make_fake_cheap_llm([make_solver_answer(choice_ids=["b"])] if repair_succeeds else [])
+    metrics = make_recording_metrics()
+    generator = QuizGenerator(
+        llm=main_llm, verifier=QuizVerifier(llm=cheap_llm), decision_log=DecisionLog(metrics=metrics)
+    )
+    context = replace(
+        make_context(),
+        source_fragment="Paris is the capital of France. The capital of the United Kingdom is London.",
+    )
+
+    result = await generator.generate(make_directive("single_choice"), context)
+
+    assert result.outcome == ("rewritten" if repair_succeeds else "dropped")
+    assert result.reason == ("matched_after_repair" if repair_succeeds else "source_language_mismatch")
+    assert len(main_llm.requests) == 2
+    assert len(cheap_llm.requests) == int(repair_succeeds)
+    message = main_llm.requests[1].messages[-1].content
+    assert isinstance(message, str)
+    assert "Rewrite these fields in the language of the source fragment: explanation." in message
+    assert wrong_language.explanation not in message
+    (counter,) = metrics.counters_named("quiz.generated")
+    assert counter.labels == {"type": "single_choice", "outcome": result.outcome}
 
 
 if __name__ == "__main__":

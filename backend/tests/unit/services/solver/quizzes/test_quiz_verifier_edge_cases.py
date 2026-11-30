@@ -4,7 +4,13 @@ from collections.abc import Sequence
 
 import pytest
 
-from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizCheck, QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import (
+    NumericSolverAnswer,
+    OrderingSolverAnswer,
+    QuizCheck,
+    QuizVerifier,
+    SolverAnswer,
+)
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -15,6 +21,7 @@ from src.app.services.solver.quizzes.schemas import (
     Step,
 )
 from tests.support.fakes.llm.llm_client import FakeLLMClient
+from tests.support.fixtures.quiz_solver import ordering_answer
 
 pytestmark = pytest.mark.unit
 
@@ -109,7 +116,7 @@ def make_solver_answer(
 
 
 def make_fake_llm(
-    answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException],
+    answers: Sequence[NumericSolverAnswer | OrderingSolverAnswer | SolverAnswer | BaseException],
 ) -> FakeLLMClient:
     """Create a FakeLLMClient with scripted structured answers."""
     from src.app.contracts.llm.token_usage import TokenUsage
@@ -223,7 +230,7 @@ class TestEdgeCases:
     async def test_ordering_empty_solver_answer(self) -> None:
         """Empty order -> mismatch."""
         quiz = build_ordering_quiz()
-        fake = make_fake_llm([make_solver_answer(order=[])])
+        fake = make_fake_llm([ordering_answer([])])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")

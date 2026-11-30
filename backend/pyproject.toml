@@ -49,6 +49,7 @@ dependencies = [
     "torch",
     "torchvision",
     "markdown-it-py>=4,<5",
+    "langdetect>=1.0.9,<2",
 
     # Validation for production codegen (story 2.5)
     "jsonschema>=4.23.0",

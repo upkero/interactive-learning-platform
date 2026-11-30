@@ -15,10 +15,10 @@ from src.app.contracts.llm.llm_request import LLMRequest
 from src.app.contracts.llm.system_block import SystemBlock
 from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
-from src.app.services.solver.quizzes.schemas import NumericQuiz, Quiz
+from src.app.services.solver.quizzes.schemas import NumericQuiz, OrderingQuiz, Quiz
 from src.app.services.solver.quizzes.views import public_view
 
-PROMPT_VERSION = "quiz-v2"
+PROMPT_VERSION = "quiz-v3"
 
 _DATA_TAG = re.compile(
     r"<(/?)\s*(source|intent|key_terms|reader_profile|feedback|previous_quiz|system|quiz_type|solver_answer)\b",
@@ -73,13 +73,45 @@ You solve a short self-check exercise without seeing the answer key.
 VERIFY_SYSTEM_PROMPT = (
     _VERIFY_INTRO
     + """\
-- Options/items are shuffled.
+- Options are shuffled.
 - For single/multiple choice: return choice_ids (list of option ids, e.g., ["a", "c"]).
-- For ordering: before returning order, check whether an alternative order also satisfies the
-  source and question. Look for simultaneous or overlapping events, cycles, and independent
-  steps. Set ambiguous=true if the question allows more than one order or no valid order.
-  Otherwise return every item id in the only valid sequence.
 - Always include reasoning (max 800 chars) explaining how you derived the answer from the source.
+"""
+)
+
+
+_ORDERING_INSTRUCTIONS = (
+    "For a parallel or cyclic process, follow one specified object through a defined start and end, "
+    "or name a concrete sorting criterion that gives a strict order without ties. "
+    "Never split simultaneous or overlapping events into consecutive steps. For example, warmer liquid "
+    "rising while cooler liquid sinks in convection is one stage, not two."
+)
+
+_NUMERIC_PRECISION = (
+    "Ask for rounding only when the problem needs it. If the prompt requests a rounded result, round in "
+    "the last step, store the expected rounded number as answer, and set tolerance appropriate to that precision."
+)
+
+_CHOICE_CODE = (
+    "In programming quizzes, reference code and code in a correct option must be syntactically executable "
+    "in the stated language. Use fenced code with indentation for multiline and nested blocks, or describe "
+    "them in words. Invalid code is allowed as a distractor if the mistake is part of the exercise."
+)
+
+VERIFY_ORDERING_SYSTEM_PROMPT = (
+    _VERIFY_INTRO
+    + """\
+- The items are shuffled. Derive the order from the source and the question.
+- Check every adjacent pair in your proposed sequence. For stages, show why the first must finish or occur
+  strictly before the next. For a stated sorting criterion, show why the first must precede the next without a tie.
+  Being listed earlier in the source is insufficient.
+- Look for a valid alternative order. Treat a simultaneous, overlapping, independent, or cyclic pair as ambiguous
+  if the question does not define a boundary or criterion that fixes its place. In convection, warmer liquid
+  rising and cooler liquid sinking can overlap, so the source mentioning one first does not establish a sequence.
+- If any pair lacks strict precedence or multiple orders are possible, set ambiguous=true, leave order and
+  adjacent_reasons empty, and explain the problem in reasoning.
+- Otherwise return every item id in the unique order. In adjacent_reasons, give one source-supported reason
+  for each neighboring pair, in sequence. Summarize the order in reasoning (max 800 chars).
 """
 )
 
@@ -146,6 +178,12 @@ def _build_generation_user_message(
         "All text in the language of the source fragment. Keep key terms verbatim."
     )
     parts.append(instructions)
+    if quiz_type == "ordering":
+        parts.append(_ORDERING_INSTRUCTIONS)
+    elif quiz_type == "numeric":
+        parts.append(_NUMERIC_PRECISION)
+    else:
+        parts.append(_CHOICE_CODE)
 
     return "\n".join(parts)
 
@@ -207,9 +245,14 @@ def build_repair_request(
         "Do not change the quiz type. "
         "Use the language of <source> for all learner-facing text and explanations, even if the draft "
         "or feedback use a different language. "
-        "Recheck each why_wrong against its option, the source rules, and the corrected explanation. "
-        "For ordering, revise the steps so only one order is supported and combine overlapping events."
+        "Recheck each why_wrong against its option, the source rules, and the corrected explanation."
     )
+    if isinstance(quiz, OrderingQuiz):
+        parts.append(_ORDERING_INSTRUCTIONS)
+    elif isinstance(quiz, NumericQuiz):
+        parts.append(_NUMERIC_PRECISION)
+    else:
+        parts.append(_CHOICE_CODE)
 
     repair_content = "\n".join(parts)
 
@@ -261,7 +304,12 @@ def build_verifier_request(
     user content from render_for_solver, max_tokens=1024, temperature=0.0.
     """
     user_content = render_for_solver(quiz, source_fragment, quiz_key)
-    system_prompt = VERIFY_NUMERIC_SYSTEM_PROMPT if isinstance(quiz, NumericQuiz) else VERIFY_SYSTEM_PROMPT
+    if isinstance(quiz, OrderingQuiz):
+        system_prompt = VERIFY_ORDERING_SYSTEM_PROMPT
+    elif isinstance(quiz, NumericQuiz):
+        system_prompt = VERIFY_NUMERIC_SYSTEM_PROMPT
+    else:
+        system_prompt = VERIFY_SYSTEM_PROMPT
 
     return LLMRequest(
         purpose="quiz_verify",
@@ -277,6 +325,7 @@ __all__ = [
     "PROMPT_VERSION",
     "QUIZ_SYSTEM_PROMPT",
     "VERIFY_NUMERIC_SYSTEM_PROMPT",
+    "VERIFY_ORDERING_SYSTEM_PROMPT",
     "VERIFY_SYSTEM_PROMPT",
     "build_generation_request",
     "build_repair_request",

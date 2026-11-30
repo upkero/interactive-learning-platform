@@ -10,7 +10,12 @@ from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
 from src.app.observability.decision_log import DecisionLog
 from src.app.services.solver.quizzes.quiz_generator import QuizGenerator
-from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import (
+    NumericSolverAnswer,
+    OrderingSolverAnswer,
+    QuizVerifier,
+    SolverAnswer,
+)
 from src.app.services.solver.quizzes.schemas import (
     MultipleChoiceQuiz,
     NumericQuiz,
@@ -21,6 +26,7 @@ from src.app.services.solver.quizzes.schemas import (
 )
 from tests.support.fakes.llm.llm_client import FakeLLMClient
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
+from tests.support.fixtures.quiz_solver import ordering_answer
 
 pytestmark = pytest.mark.unit
 
@@ -120,7 +126,9 @@ def make_fake_main_llm(answers: Sequence[Quiz | BaseException]) -> FakeLLMClient
     )
 
 
-def make_fake_cheap_llm(answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException]) -> FakeLLMClient:
+def make_fake_cheap_llm(
+    answers: Sequence[NumericSolverAnswer | OrderingSolverAnswer | SolverAnswer | BaseException],
+) -> FakeLLMClient:
     """Create a FakeLLMClient for cheap_llm (quiz_verify) with scripted solver answers."""
     return FakeLLMClient(
         structured=list(answers),
@@ -194,7 +202,7 @@ class TestQuizGeneratorTypeSelection:
     async def test_params_hint_ordering(self) -> None:
         """params_hint='ordering' -> uses OrderingQuiz schema."""
         main_llm = make_fake_main_llm([build_ordering_quiz()])
-        cheap_llm = make_fake_cheap_llm([make_solver_answer(order=["a", "b", "c", "d"])])
+        cheap_llm = make_fake_cheap_llm([ordering_answer(["a", "b", "c", "d"])])
         metrics = make_recording_metrics()
         decision_log = DecisionLog(metrics=metrics)
         verifier = QuizVerifier(llm=cheap_llm)

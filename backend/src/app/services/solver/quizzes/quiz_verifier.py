@@ -7,9 +7,9 @@ recomputed locally before any LLM call.
 
 import math
 from dataclasses import dataclass
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StringConstraints, model_validator
 
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
@@ -56,6 +56,19 @@ class NumericSolverAnswer(BaseModel):
         if not self.ambiguous and self.numeric_answer is None:
             raise ValueError("numeric_answer must contain a number when ambiguous is false")
         return self
+
+
+class OrderingSolverAnswer(BaseModel):
+    """Independent ordering with one explanation for each strict adjacency."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    order: list[str] = Field(max_length=7, description="Every item id in the unique order, empty if ambiguous")
+    adjacent_reasons: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]] = (
+        Field(max_length=6, description="Why each neighboring pair must be in this order, empty if ambiguous")
+    )
+    ambiguous: bool
+    reasoning: str = Field(max_length=800)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +128,11 @@ class QuizVerifier:
             solved = SolverAnswer(
                 value=numeric.numeric_answer, ambiguous=numeric.ambiguous, reasoning=numeric.reasoning
             )
+        elif isinstance(quiz, OrderingQuiz):
+            ordered = await call_structured(self._llm, request, OrderingSolverAnswer)
+            solved = SolverAnswer(order=ordered.order, ambiguous=ordered.ambiguous, reasoning=ordered.reasoning)
+            if not ordered.ambiguous and len(ordered.adjacent_reasons) != max(0, len(ordered.order) - 1):
+                return QuizCheck(ok=False, reason="order_not_proven", solver=solved)
         else:
             solved = await call_structured(self._llm, request, SolverAnswer)
 

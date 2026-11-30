@@ -6,7 +6,12 @@ from collections.abc import Sequence
 import pytest
 
 from src.app.services.solver.quizzes.prompts import VERIFY_SYSTEM_PROMPT, render_for_solver
-from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import (
+    NumericSolverAnswer,
+    OrderingSolverAnswer,
+    QuizVerifier,
+    SolverAnswer,
+)
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -18,6 +23,7 @@ from src.app.services.solver.quizzes.schemas import (
     Step,
 )
 from tests.support.fakes.llm.llm_client import FakeLLMClient
+from tests.support.fixtures.quiz_solver import ordering_answer
 
 pytestmark = pytest.mark.unit
 
@@ -112,7 +118,7 @@ def make_solver_answer(
 
 
 def make_fake_llm(
-    answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException],
+    answers: Sequence[NumericSolverAnswer | OrderingSolverAnswer | SolverAnswer | BaseException],
 ) -> FakeLLMClient:
     """Create a FakeLLMClient with scripted structured answers."""
     from src.app.contracts.llm.token_usage import TokenUsage
@@ -241,7 +247,7 @@ class TestVerifierRequestContent:
     async def test_ordering_request_no_key_fields_in_payload(self) -> None:
         """Verifier request for ordering must not contain key fields."""
         quiz = build_ordering_quiz()
-        fake = make_fake_llm([make_solver_answer(order=["a", "b", "c", "d"])])
+        fake = make_fake_llm([ordering_answer(["a", "b", "c", "d"])])
         verifier = QuizVerifier(llm=fake)
 
         await verifier.check(quiz, source_fragment="src", quiz_key="key1")
@@ -303,6 +309,8 @@ class TestVerifierRequestContent:
                 fake._structured = [
                     NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")
                 ]
+            elif isinstance(quiz, OrderingQuiz):
+                fake._structured = [ordering_answer(["a", "b", "c", "d"])]
 
             await verifier.check(quiz, source_fragment="src", quiz_key="key1")
 
@@ -335,6 +343,8 @@ class TestSchemaCompliance:
                 fake._structured = [
                     NumericSolverAnswer(numeric_answer=28.27, ambiguous=False, reasoning="Calculated from the source.")
                 ]
+            elif isinstance(quiz, OrderingQuiz):
+                fake._structured = [ordering_answer(["a", "b", "c", "d"])]
 
             await verifier.check(quiz, source_fragment="source", quiz_key="key1")
 

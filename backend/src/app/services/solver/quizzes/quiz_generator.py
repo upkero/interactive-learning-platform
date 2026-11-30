@@ -17,8 +17,9 @@ from src.app.exceptions.llm import LLMOutputTruncatedError, LLMSchemaError
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
 from src.app.observability.decision_log import DecisionLog
+from src.app.services.solver.quizzes.language import SourceLanguage, mismatched_language_fields, source_language
 from src.app.services.solver.quizzes.prompts import PROMPT_VERSION, build_generation_request, build_repair_request
-from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier
+from src.app.services.solver.quizzes.quiz_verifier import QuizCheck, QuizVerifier
 from src.app.services.solver.quizzes.schemas import (
     QUIZ_SCHEMAS,
     Quiz,
@@ -131,31 +132,33 @@ class QuizGenerator:
         # checker that the value is one of the four quiz models.
         quiz = cast("Quiz", await call_structured(self._llm, request, schema))
 
-        check = await self._verifier.check(
-            quiz,
-            source_fragment=context.source_fragment,
-            quiz_key=context.quiz_key,
-        )
+        language = source_language(context.source_fragment)
+        check, feedback = await self._check(quiz, context, language)
         if check.ok:
             return QuizGenerationResult(quiz=quiz, outcome="kept", reason="matched")
 
         repair_request = build_repair_request(
             request,
             quiz,
-            feedback=check.reason,
+            feedback=feedback,
             solver_answer=check.solver,
         )
         repaired_quiz = cast("Quiz", await call_structured(self._llm, repair_request, schema))
 
-        repaired_check = await self._verifier.check(
-            repaired_quiz,
-            source_fragment=context.source_fragment,
-            quiz_key=context.quiz_key,
-        )
+        repaired_check, _ = await self._check(repaired_quiz, context, language)
 
         if repaired_check.ok:
             return QuizGenerationResult(quiz=repaired_quiz, outcome="rewritten", reason="matched_after_repair")
         return QuizGenerationResult(quiz=None, outcome="dropped", reason=repaired_check.reason)
+
+    async def _check(
+        self, quiz: Quiz, context: QuizGenerationContext, language: SourceLanguage | None
+    ) -> tuple[QuizCheck, str]:
+        if language is not None and (fields := mismatched_language_fields(quiz, language)):
+            feedback = f"Rewrite these fields in the language of the source fragment: {', '.join(fields)}."
+            return QuizCheck(ok=False, reason="source_language_mismatch"), feedback
+        check = await self._verifier.check(quiz, source_fragment=context.source_fragment, quiz_key=context.quiz_key)
+        return check, check.reason
 
     def _resolve_quiz_type(self, params_hint: str | None) -> str:
         """Resolve quiz type from directive params_hint.

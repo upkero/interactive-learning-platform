@@ -4,7 +4,12 @@ from collections.abc import Sequence
 
 import pytest
 
-from src.app.services.solver.quizzes.quiz_verifier import NumericSolverAnswer, QuizVerifier, SolverAnswer
+from src.app.services.solver.quizzes.quiz_verifier import (
+    NumericSolverAnswer,
+    OrderingSolverAnswer,
+    QuizVerifier,
+    SolverAnswer,
+)
 from src.app.services.solver.quizzes.schemas import (
     Given,
     MultipleChoiceQuiz,
@@ -15,6 +20,7 @@ from src.app.services.solver.quizzes.schemas import (
     Step,
 )
 from tests.support.fakes.llm.llm_client import FakeLLMClient
+from tests.support.fixtures.quiz_solver import ordering_answer
 
 pytestmark = pytest.mark.unit
 
@@ -123,7 +129,7 @@ def make_solver_answer(
 
 
 def make_fake_llm(
-    answers: Sequence[NumericSolverAnswer | SolverAnswer | BaseException],
+    answers: Sequence[NumericSolverAnswer | OrderingSolverAnswer | SolverAnswer | BaseException],
 ) -> FakeLLMClient:
     """Create a FakeLLMClient with scripted structured answers."""
     from src.app.contracts.llm.token_usage import TokenUsage
@@ -259,7 +265,7 @@ class TestOrderingVerification:
     async def test_match_exact_sequence(self) -> None:
         """Solver returns exact correct order -> matched."""
         quiz = build_ordering_quiz()
-        fake = make_fake_llm([make_solver_answer(order=["a", "b", "c", "d"])])
+        fake = make_fake_llm([ordering_answer(["a", "b", "c", "d"])])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -271,7 +277,7 @@ class TestOrderingVerification:
     async def test_mismatch_different_order(self) -> None:
         """Solver returns different permutation -> mismatch."""
         quiz = build_ordering_quiz()
-        fake = make_fake_llm([make_solver_answer(order=["a", "c", "b", "d"])])
+        fake = make_fake_llm([ordering_answer(["a", "c", "b", "d"])])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -283,7 +289,7 @@ class TestOrderingVerification:
     async def test_partial_order_rejected(self) -> None:
         """Solver returns incomplete order -> mismatch."""
         quiz = build_ordering_quiz()
-        fake = make_fake_llm([make_solver_answer(order=["a", "b"])])
+        fake = make_fake_llm([ordering_answer(["a", "b"])])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -294,7 +300,7 @@ class TestOrderingVerification:
     @pytest.mark.asyncio
     async def test_ambiguous_returns_false(self) -> None:
         quiz = build_ordering_quiz()
-        fake = make_fake_llm([make_solver_answer(order=["a", "b", "c", "d"], ambiguous=True)])
+        fake = make_fake_llm([ordering_answer(["a", "b", "c", "d"], ambiguous=True)])
         verifier = QuizVerifier(llm=fake)
 
         result = await verifier.check(quiz, source_fragment="source", quiz_key="key1")
@@ -306,6 +312,39 @@ class TestOrderingVerification:
 # ==============================================================================
 # NUMERIC VERIFICATION TESTS (solver matching, not recompute)
 # ==============================================================================
+
+
+@pytest.mark.parametrize("ambiguous", [True, False])
+async def test_convection_ordering_cannot_pass_without_strict_adjacency(ambiguous: bool) -> None:
+    quiz = OrderingQuiz(
+        prompt="Arrange the stages of heating water until convection starts.",
+        explanation="The warmer and cooler water move in opposite directions.",
+        items=[
+            Option(id="a", text="The stove heats the bottom of the pot."),
+            Option(id="b", text="Warmer water rises."),
+            Option(id="c", text="Cooler water sinks."),
+        ],
+        correct_order=["a", "b", "c"],
+        common_mistakes=["The two currents can overlap."],
+    )
+    solver_answer = OrderingSolverAnswer(
+        order=[] if ambiguous else ["a", "b", "c"],
+        adjacent_reasons=[] if ambiguous else ["The heating starts before the water moves."],
+        ambiguous=ambiguous,
+        reasoning="Warmer water rising and cooler water sinking can happen simultaneously.",
+    )
+    fake = make_fake_llm([solver_answer])
+
+    result = await QuizVerifier(llm=fake).check(
+        quiz,
+        source_fragment="Heating from below causes warm water to rise while cooler water sinks.",
+        quiz_key="ordering-key",
+    )
+
+    assert result.ok is False
+    assert result.reason == ("ambiguous" if ambiguous else "order_not_proven")
+    assert result.solver is not None and result.solver.reasoning == solver_answer.reasoning
+    assert len(fake.requests) == 1
 
 
 class TestNumericVerification:

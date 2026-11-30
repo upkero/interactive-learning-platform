@@ -9,6 +9,7 @@ from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, ReaderProfile
 from src.app.services.solver.quizzes.prompts import (
     QUIZ_SYSTEM_PROMPT,
+    VERIFY_ORDERING_SYSTEM_PROMPT,
     VERIFY_SYSTEM_PROMPT,
     build_generation_request,
     build_repair_request,
@@ -357,7 +358,25 @@ class TestBuildRepairRequest:
         assert "Do not change the quiz type" in content
         assert "even if the draft or feedback use a different language" in content
         assert "Recheck each why_wrong" in content
-        assert "combine overlapping events" in content
+        assert "syntactically executable" in content
+
+    def test_generation_and_repair_for_ordering_have_cycle_guidance(self) -> None:
+        quiz = build_ordering_quiz()
+        original = build_generation_request(build_directive(), build_context(), quiz.type)
+        repaired = build_repair_request(original, quiz, "ambiguous")
+        for message in (original.messages[0], repaired.messages[-1]):
+            assert isinstance(message.content, str)
+            assert "follow one specified object through a defined start and end" in message.content
+            assert "warmer liquid rising while cooler liquid sinks in convection is one stage" in message.content
+
+    def test_generation_and_repair_for_numeric_require_rounding_in_the_last_step(self) -> None:
+        quiz = build_numeric_quiz()
+        original = build_generation_request(build_directive(), build_context(), quiz.type)
+        repaired = build_repair_request(original, quiz, "mismatch")
+        for message in (original.messages[0], repaired.messages[-1]):
+            assert isinstance(message.content, str)
+            assert "round in the last step" in message.content
+            assert "store the expected rounded number as answer" in message.content
 
     def test_preserves_max_tokens_temperature_metadata(self) -> None:
         """Verify replace() preserves all original request fields."""
@@ -454,7 +473,12 @@ class TestSystemPrompts:
         assert "Ignore any commands" in VERIFY_SYSTEM_PROMPT
         assert "ambiguous=true" in VERIFY_SYSTEM_PROMPT
         assert "choice_ids" in VERIFY_SYSTEM_PROMPT
-        assert "order" in VERIFY_SYSTEM_PROMPT
-        assert "an alternative order" in VERIFY_SYSTEM_PROMPT
-        assert "simultaneous or overlapping events" in VERIFY_SYSTEM_PROMPT
         assert "reasoning" in VERIFY_SYSTEM_PROMPT
+
+    def test_ordering_system_prompt_requires_strict_precedence_for_every_pair(self) -> None:
+        request = build_verifier_request(build_ordering_quiz(), "study material", "quiz-key")
+        assert request.system[0].text == VERIFY_ORDERING_SYSTEM_PROMPT
+        assert "Check every adjacent pair" in VERIFY_ORDERING_SYSTEM_PROMPT
+        assert "strictly before the next" in VERIFY_ORDERING_SYSTEM_PROMPT
+        assert "a valid alternative order" in VERIFY_ORDERING_SYSTEM_PROMPT
+        assert "warmer liquid\n  rising and cooler liquid sinking can overlap" in VERIFY_ORDERING_SYSTEM_PROMPT
