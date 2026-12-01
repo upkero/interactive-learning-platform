@@ -9,15 +9,10 @@ export default function Widget({params, onEvent}) {
   return React.createElement('div', {id: 'widget', style: {height: '125px', color: 'var(--g-color-text)'}}, 'Hello widget');
 }`;
 
-async function openFrame(page: Page) {
+async function openFrame(page: Page, connect = true) {
   await page.goto("/");
   await page.evaluate(async (src) => {
     Object.assign(window, { messages: [] });
-    window.addEventListener("message", (event) => {
-      if (event.source === document.querySelector("iframe")?.contentWindow) {
-        (window as unknown as { messages: unknown[] }).messages.push(event.data);
-      }
-    });
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.src = src;
@@ -27,13 +22,30 @@ async function openFrame(page: Page) {
     await loaded;
   }, host);
   await page.frameLocator("iframe").locator("#root").waitFor({ state: "attached" });
+  if (connect) await connectFrame(page);
+}
+
+async function connectFrame(page: Page) {
+  await page.evaluate(async () => {
+    const channel = new MessageChannel();
+    const state = window as unknown as { messages: unknown[]; port: MessagePort };
+    state.port = channel.port1;
+    const connected = new Promise<void>((resolve) => {
+      channel.port1.onmessage = (event) => {
+        state.messages.push(event.data);
+        if (event.data?.type === "grasp:connected") resolve();
+      };
+    });
+    document.querySelector("iframe")?.contentWindow?.postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
+    await connected;
+  });
 }
 
 async function init(page: Page, code: string, theme = "light") {
   await page.evaluate(({ code, theme }) => {
-    document.querySelector("iframe")?.contentWindow?.postMessage({
+    (window as unknown as { port: MessagePort }).port.postMessage({
       type: "grasp:init", code, params: { value: 42 }, mode: "watch", labels: {}, theme, locale: "en",
-    }, "*");
+    });
   }, { code, theme });
 }
 
@@ -86,7 +98,7 @@ test("render, state, resize and theme update use the same frame", async ({ page 
   });
   const frame = page.frames().find((frame) => frame.url().startsWith(host));
   await page.evaluate(() => {
-    document.querySelector("iframe")?.contentWindow?.postMessage({ type: "grasp:theme", theme: "dark" }, "*");
+    (window as unknown as { port: MessagePort }).port.postMessage({ type: "grasp:theme", theme: "dark" });
   });
   await expect(page.frameLocator("iframe").locator("html")).toHaveAttribute("data-theme", "dark");
   expect(page.frames().find((item) => item.url().startsWith(host))).toBe(frame);
@@ -95,7 +107,7 @@ test("render, state, resize and theme update use the same frame", async ({ page 
 });
 
 test("render errors are reported and foreign messages are ignored", async ({ page }) => {
-  await openFrame(page);
+  await openFrame(page, false);
   await page.evaluate(() => {
     const rogue = document.createElement("iframe");
     rogue.id = "rogue";
@@ -103,13 +115,14 @@ test("render errors are reported and foreign messages are ignored", async ({ pag
   });
   const rogue = await page.locator("#rogue").contentFrame();
   await rogue.locator("body").evaluate(() => {
-    window.parent.frames[0].postMessage({
-      type: "grasp:init", code: "throw new Error('spoof')", params: {}, mode: "watch", labels: {}, theme: "light", locale: "en",
-    }, "*");
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { document.body.dataset.connected = "yes"; };
+    window.parent.frames[0].postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
   });
+  await connectFrame(page);
   await init(page, "export default function Broken() { throw new Error('render failure'); }");
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:error" && String(message.message).includes("render failure"))).toBe(true);
-  expect((await messages(page)).some((message) => String(message.message).includes("spoof"))).toBe(false);
+  await expect(rogue.locator("body")).not.toHaveAttribute("data-connected", "yes");
 });
 
 test("top-level harness renders the same widget and reports ready", async ({ page }) => {
