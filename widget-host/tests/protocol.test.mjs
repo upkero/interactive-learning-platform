@@ -22,3 +22,11 @@ test('nginx template is generated from shared CSP', () => {
   assert.match(widgetHostCsp('https://app.example.com'), /frame-ancestors https:\/\/app\.example\.com/);
   assert.throws(() => widgetHostCsp('https://app.example.com; connect-src *'));
 });
+
+test('standalone harness config does not grant parent origins', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const config = readFileSync(new URL('../public/assets/config.js', import.meta.url), 'utf8');
+  const window = {};
+  runInNewContext(config, { window });
+  assert.deepEqual(window, {});
+});
