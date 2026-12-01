@@ -35,7 +35,8 @@ const mockTopics = [
 // Hoisted mocks to ensure they're applied before imports
 const {
   mockUseDocumentStatusGuard,
-  mockUseDocumentTopics,
+  mockUseTopics,
+  mockUsePlan,
   mockUseRouter,
   mockUseSearchParams,
   mockUseQuota,
@@ -45,12 +46,19 @@ const {
     error: null,
     hasRedirected: false,
   })),
-  mockUseDocumentTopics: vi.fn(() => ({
+  mockUseTopics: vi.fn(() => ({
     data: mockTopics,
     isLoading: false,
     isError: false,
     error: null,
     refetch: vi.fn(),
+  })),
+  mockUsePlan: vi.fn(() => ({
+    data: { cost: 0, available: 10, parts: [] },
+    isLoading: false,
+    isError: false,
+    error: null,
+    isPending: false,
   })),
   mockUseRouter: vi.fn(() => ({ replace: vi.fn(), push: vi.fn() })),
   mockUseSearchParams: vi.fn(() => new URLSearchParams()),
@@ -66,9 +74,11 @@ const {
 // Mock modules
 vi.mock("@/entities/document", () => ({
   useDocumentStatusGuard: mockUseDocumentStatusGuard,
-  useDocumentTopics: mockUseDocumentTopics,
-  useRouter: mockUseRouter,
-  useSearchParams: mockUseSearchParams,
+}));
+
+vi.mock("@/features/topics/api", () => ({
+  useTopics: mockUseTopics,
+  usePlan: mockUsePlan,
 }));
 
 vi.mock("@/entities/user", () => ({
@@ -168,12 +178,19 @@ describe("TopicsFeature", () => {
       error: null,
       hasRedirected: false,
     });
-    mockUseDocumentTopics.mockReturnValue({
+    mockUseTopics.mockReturnValue({
       data: mockTopics,
       isLoading: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
+    });
+    mockUsePlan.mockReturnValue({
+      data: { cost: 0, available: 10, parts: [] },
+      isLoading: false,
+      isError: false,
+      error: null,
+      isPending: false,
     });
     mockUseQuota.mockReturnValue({
       data: { available: 10, total: 20, resets_at: "2024-12-31" },
@@ -282,7 +299,7 @@ describe("TopicsFeature", () => {
 
   describe("Empty topics", () => {
     it("should block proceeding to questions and show emptyBlocked message when topics array is empty", async () => {
-      mockUseDocumentTopics.mockReturnValue({
+      mockUseTopics.mockReturnValue({
         data: [],
         isLoading: false,
         isError: false,
@@ -340,15 +357,27 @@ describe("TopicsFeature", () => {
       expect(parentCheckbox).toBeDefined();
       fireEvent.click(parentCheckbox!);
 
-      // Wait for selection to update and Next button to be enabled
-      await waitFor(() => {
-        const nextButton = screen.getByRole("link", { name: /next/i });
-        expect(nextButton).toBeInTheDocument();
-        // Check the actual href (next-intl adds locale prefix)
-        const href = nextButton.getAttribute("href");
-        expect(href).toContain("/en/documents/doc-123/questions");
-        // Note: topics are passed via sessionStorage, not query params
+      // Update usePlan mock to return cost > 0 after selection (debounced)
+      mockUsePlan.mockReturnValue({
+        data: { cost: 100, available: 300, parts: [] },
+        isLoading: false,
+        isError: false,
+        error: null,
+        isPending: false,
       });
+
+      // Wait for debounce (300ms) and selection to update, Next button to be enabled
+      await waitFor(
+        () => {
+          const nextButton = screen.getByRole("link", { name: /next/i });
+          expect(nextButton).toBeInTheDocument();
+          // Check the actual href (next-intl adds locale prefix)
+          const href = nextButton.getAttribute("href");
+          expect(href).toContain("/en/documents/doc-123/questions");
+          // Note: topics are passed via sessionStorage, not query params
+        },
+        { timeout: 1000 }
+      );
     });
   });
 });

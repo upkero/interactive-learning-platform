@@ -61,6 +61,7 @@ const messages = {
     numericPlaceholder: "Enter a number",
     emptyQuiz: "This section has no quiz questions yet.",
     navigationLabel: "Quiz navigation",
+    loadError: "Failed to load quiz",
   },
   common: {
     loading: "Loading...",
