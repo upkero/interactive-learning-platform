@@ -107,3 +107,15 @@ for (const id of ["array-ops", "graph-messages"])
     });
     expect(Math.max(...durations)).toBeLessThan(16);
   });
+
+test("active automaton edges remain unfilled curves", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    "/iframe.html?id=primitives-state-machine--process-states&viewMode=story&args=mode:steps"
+  );
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("img").locator("path").first()).toHaveCSS(
+    "fill",
+    "none"
+  );
+});

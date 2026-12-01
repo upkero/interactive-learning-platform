@@ -4,7 +4,7 @@
 .done { stroke: var(--g-color-success); }
 .label { stroke: none; fill: var(--g-color-text); text-anchor: middle; dominant-baseline: middle; font-size: 15px; }
 .edge { fill: none; stroke: var(--g-color-border); stroke-width: 2; }
-.highlight { stroke: var(--g-viz-active); stroke-width: 4; }
+.highlight { fill: none; stroke: var(--g-viz-active); stroke-width: 4; }
 .danger { stroke: var(--g-color-danger); stroke-dasharray: 4 3; }
 .curve0 { stroke: var(--g-viz-1); }
 .curve1 { stroke: var(--g-viz-2); stroke-dasharray: 6 3; }
