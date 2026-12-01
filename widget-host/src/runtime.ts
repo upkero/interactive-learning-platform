@@ -22,8 +22,9 @@ let parentPort: MessagePort | null = null;
 let initialized = false;
 let revision = 0;
 let moduleUrl: string | null = null;
-const container = document.getElementById("root");
-if (!container) throw new Error("Missing widget root");
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error("Missing widget root");
+const container: HTMLElement = rootElement;
 const root = createRoot(container);
 
 function post(message: WidgetToHost): void {
@@ -34,7 +35,12 @@ function fail(error: unknown): void {
   post({ type: "grasp:error", message: error instanceof Error ? error.message : String(error) });
 }
 function Ready({ generation }: { generation: number }): null {
-  React.useEffect(() => { if (generation === revision) post({ type: "grasp:ready" }); }, [generation]);
+  React.useEffect(() => {
+    if (generation === revision) {
+      scheduleResize();
+      post({ type: "grasp:ready" });
+    }
+  }, [generation]);
   return null;
 }
 async function init(message: InitMessage): Promise<void> {
@@ -76,14 +82,15 @@ window.addEventListener("error", (event) => fail(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => fail(event.reason));
 let lastHeight = -1;
 let resizeFrame = 0;
-new ResizeObserver(() => {
+function scheduleResize(): void {
   if (resizeFrame) return;
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0;
     const height = Math.ceil(container.getBoundingClientRect().height);
-    if (height !== lastHeight) { lastHeight = height; post({ type: "grasp:resize", height }); }
+    if ((harness || parentPort) && height !== lastHeight) { lastHeight = height; post({ type: "grasp:resize", height }); }
   });
-}).observe(container);
+}
+new ResizeObserver(scheduleResize).observe(container);
 if (harness) {
   Object.assign(window, { __graspHarness: { init: (message: unknown) => {
     if (isHostToWidget(message) && message.type === "grasp:init") return init(message);
