@@ -7,12 +7,14 @@ export default function Widget() {
   return React.createElement('div', { id: 'widget', style: { height: '125px', color: 'var(--g-color-text)' } }, 'Visible widget');
 }`;
 const stuck = "await new Promise(() => {}); export default function Widget() {}";
+const empty = "export default function Widget() { return null; }";
 const params = {};
 const labels = {};
 
 function App() {
   const [theme, setTheme] = React.useState<"light" | "dark">("light");
-  const code = new URLSearchParams(location.search).has("stuck") ? stuck : good;
+  const search = new URLSearchParams(location.search);
+  const code = search.has("stuck") ? stuck : search.has("empty") ? empty : good;
   return <>
     <button onClick={() => setTheme("dark")}>Dark theme</button>
     <WidgetFrame widgetId="test-widget" code={code} params={params} mode="watch" labels={labels}

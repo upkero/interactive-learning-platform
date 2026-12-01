@@ -30,3 +30,9 @@ test("WidgetFrame replaces a module that never becomes ready", async ({ page }) 
   await expect(page.getByTitle("Test widget")).toHaveCount(0);
   expect(logs.some((entry) => entry.includes("widget.error"))).toBe(true);
 });
+
+test("WidgetFrame clamps an empty widget to its minimum height", async ({ page }) => {
+  await page.goto("/widget-host/frame-e2e/?empty=1");
+  await expect(page.getByTitle("Test widget")).toHaveCSS("height", "80px");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

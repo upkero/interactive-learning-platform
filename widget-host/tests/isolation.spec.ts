@@ -143,3 +143,13 @@ test("top-level harness renders the same widget and reports ready", async ({ pag
   expect(harnessScreenshot.equals(iframeScreenshot)).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __graspHarness: { outbox: Array<{ type: string }> } }).__graspHarness.outbox.some((message) => message.type === "grasp:ready"))).toBe(true);
 });
+
+test("empty content reports its initial height after a delayed connection", async ({ page }) => {
+  await openFrame(page, false);
+  // Allow the initial ResizeObserver delivery to occur before connecting the port.
+  await page.waitForTimeout(250);
+  await connectFrame(page);
+  await init(page, "export default function Empty() { return null; }");
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:ready")).toBe(true);
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:resize" && message.height === 0)).toBe(true);
+});
