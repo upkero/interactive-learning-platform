@@ -22,14 +22,23 @@ export function TopicTree({
 
   if (topics.length === 0) {
     return (
-      <div className={styles.empty} role="status">
+      <div
+        data-testid="topic-tree-empty"
+        className={styles.empty}
+        role="status"
+      >
         <p>{t("empty")}</p>
       </div>
     );
   }
 
   return (
-    <ul className={styles.tree} role="tree" aria-label={t("title")}>
+    <ul
+      data-testid="topic-tree"
+      className={styles.tree}
+      role="tree"
+      aria-label={t("title")}
+    >
       {topics.map((topic) => (
         <TopicNodeItem
           key={topic.id}
