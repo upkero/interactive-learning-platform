@@ -107,8 +107,12 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
           labels: current.labels, theme: current.theme, locale: current.locale,
         };
         clearTimer();
-        channel.port1.postMessage(message);
-        timer.current = setTimeout(() => fail("Widget ready timeout"), READY_TIMEOUT_MS);
+        try {
+          channel.port1.postMessage(message);
+          timer.current = setTimeout(() => fail("Widget ready timeout"), READY_TIMEOUT_MS);
+        } catch {
+          fail("Widget initialization could not be sent");
+        }
         return;
       }
       if (!isWidgetToHost(event.data)) return;

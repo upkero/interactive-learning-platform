@@ -91,6 +91,18 @@ describe("WidgetFrame", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
+  it("falls back and closes the channel if init cannot be cloned", () => {
+    render(<WidgetFrame {...props} params={{ callback: () => {} }} />);
+    fireEvent.load(screen.getByTitle("Widget"));
+    port().postMessage.mockImplementationOnce(() => { throw new DOMException("Cannot clone", "DataCloneError"); });
+    connect();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(port().close).toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith("widget.error", {
+      widgetId: "widget-1", message: "Widget initialization could not be sent",
+    });
+  });
+
   it("gives the widget five full seconds after a delayed handshake", () => {
     render(<WidgetFrame {...props} />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
