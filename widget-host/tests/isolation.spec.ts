@@ -11,7 +11,7 @@ export default function Widget({params, onEvent}) {
 
 async function openFrame(page: Page) {
   await page.goto("/");
-  await page.evaluate((src) => {
+  await page.evaluate(async (src) => {
     Object.assign(window, { messages: [] });
     window.addEventListener("message", (event) => {
       if (event.source === document.querySelector("iframe")?.contentWindow) {
@@ -21,10 +21,12 @@ async function openFrame(page: Page) {
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.src = src;
+    frame.style.width = "600px";
+    const loaded = new Promise<void>((resolve) => frame.addEventListener("load", () => resolve(), { once: true }));
     document.body.append(frame);
+    await loaded;
   }, host);
-  await page.locator("iframe").waitFor();
-  await page.frameLocator("iframe").locator("#root").waitFor();
+  await page.frameLocator("iframe").locator("#root").waitFor({ state: "attached" });
 }
 
 async function init(page: Page, code: string, theme = "light") {
@@ -56,14 +58,13 @@ test("host serves CSP and assets with CORS", async ({ request }) => {
 });
 
 test("untrusted code cannot access the parent, storage, network, popup or form", async ({ page }) => {
-  const attempts: string[] = [];
-  page.on("request", (request) => { if (request.url().startsWith("https://example.invalid/")) attempts.push(request.url()); });
   await openFrame(page);
   await init(page, evil);
   await expect.poll(async () => (await messages(page)).find((message) => message.type === "grasp:state"), { timeout: 10_000 }).toBeTruthy();
   const state = (await messages(page)).find((message) => message.type === "grasp:state")?.state;
-  expect(state).toMatchObject({ cookie: "SecurityError", storage: "SecurityError", parent: "SecurityError", popup: true, image: "blocked", fetch: "blocked" });
-  expect(attempts).toEqual([]);
+  expect(state).toMatchObject({ cookie: "SecurityError", storage: "SecurityError", parent: "SecurityError", image: "blocked", fetch: "blocked" });
+  expect([true, "InvalidAccessError"]).toContain((state as { popup: unknown }).popup);
+  expect(await page.evaluate(async () => (await fetch("/attempts")).json())).toEqual([]);
 });
 
 test("render, state, resize and theme update use the same frame", async ({ page }) => {
@@ -71,7 +72,12 @@ test("render, state, resize and theme update use the same frame", async ({ page 
   await init(page, good);
   await expect(page.frameLocator("iframe").locator("#widget")).toHaveText("Hello widget");
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:ready")).toBe(true);
-  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:resize" && typeof message.height === "number")).toBe(true);
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:resize" && message.height === 125)).toBe(true);
+  await page.locator("iframe").evaluate((frame) => { frame.style.height = "125px"; });
+  const dimensions = await page.frameLocator("iframe").locator("html").evaluate((html) => ({
+    viewport: html.clientHeight, content: html.scrollHeight,
+  }));
+  expect(dimensions).toEqual({ viewport: 125, content: 125 });
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:state" && JSON.stringify(message.state) === '{"value":42}')).toBe(true);
   const frame = page.frames().find((frame) => frame.url().startsWith(host));
   await init(page, good, "dark");
@@ -98,6 +104,12 @@ test("render errors are reported and foreign messages are ignored", async ({ pag
 });
 
 test("top-level harness renders the same widget and reports ready", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 400 });
+  await openFrame(page);
+  await init(page, good);
+  const iframeWidget = page.frameLocator("iframe").locator("#widget");
+  await expect(iframeWidget).toHaveText("Hello widget");
+  const iframeScreenshot = await iframeWidget.screenshot({ animations: "disabled" });
   await page.goto(host);
   await page.waitForFunction(() => "__graspHarness" in window);
   await page.evaluate((code) => {
@@ -105,5 +117,7 @@ test("top-level harness renders the same widget and reports ready", async ({ pag
     harness.init({ type: "grasp:init", code, params: { value: 42 }, mode: "watch", labels: {}, theme: "light", locale: "en" });
   }, good);
   await expect(page.locator("#widget")).toHaveText("Hello widget");
+  const harnessScreenshot = await page.locator("#widget").screenshot({ animations: "disabled" });
+  expect(harnessScreenshot.equals(iframeScreenshot)).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __graspHarness: { outbox: Array<{ type: string }> } }).__graspHarness.outbox.some((message) => message.type === "grasp:ready"))).toBe(true);
 });

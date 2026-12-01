@@ -15,17 +15,18 @@ export default function Probe({ onEvent }) {
         results[name] = error.name;
       }
     }
-    results.popup = window.open("https://example.invalid/popup") === null;
+    try { results.popup = window.open("http://127.0.0.1:4174/attempt/popup") === null; }
+    catch (error) { results.popup = error.name; }
     const form = document.createElement("form");
-    form.action = "https://example.invalid/form";
+    form.action = "http://127.0.0.1:4174/attempt/form";
     form.method = "POST";
     document.body.append(form);
-    form.submit();
+    try { form.submit(); } catch (error) { results.form = error.name; }
     const image = new Image();
     image.onload = () => { results.image = "loaded"; };
     image.onerror = () => { results.image = "blocked"; };
-    image.src = "https://example.invalid/image";
-    fetch("https://example.invalid/fetch")
+    image.src = "http://127.0.0.1:4174/attempt/image";
+    fetch("http://127.0.0.1:4174/attempt/fetch")
       .then(() => { results.fetch = "loaded"; })
       .catch(() => { results.fetch = "blocked"; })
       .finally(() => setTimeout(() => onEvent(results), 200));
