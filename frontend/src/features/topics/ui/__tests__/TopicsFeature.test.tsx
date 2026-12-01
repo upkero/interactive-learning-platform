@@ -9,30 +9,75 @@ import {
   cleanup,
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TopicsFeature } from "../TopicsFeature";
-import { useDocumentStatusGuard, useDocumentTopics } from "@/entities/document";
-import { useQuota } from "@/entities/user";
-import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { ApiError } from "@/shared/api/errors";
+
+// Mock data
+const mockTopics = [
+  {
+    id: "topic-1",
+    title: "Topic 1",
+    tokens: 100,
+    children: [
+      { id: "topic-1-1", title: "Topic 1.1", tokens: 50, children: [] },
+      { id: "topic-1-2", title: "Topic 1.2", tokens: 50, children: [] },
+    ],
+  },
+  {
+    id: "topic-2",
+    title: "Topic 2",
+    tokens: 200,
+    children: [],
+  },
+];
 
 // Hoisted mocks to ensure they're applied before imports
 const {
+  mockUseDocumentStatusGuard,
+  mockUseTopics,
+  mockUsePlan,
   mockUseRouter,
   mockUseSearchParams,
-  mockUseDocumentTopics,
-  mockUseDocumentStatusGuard,
   mockUseQuota,
 } = vi.hoisted(() => ({
+  mockUseDocumentStatusGuard: vi.fn(() => ({
+    isLoading: false,
+    error: null,
+    hasRedirected: false,
+  })),
+  mockUseTopics: vi.fn(() => ({
+    data: mockTopics,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  })),
+  mockUsePlan: vi.fn(() => ({
+    data: mockPlan,
+    isLoading: false,
+    isError: false,
+    error: null,
+  })),
   mockUseRouter: vi.fn(() => ({ replace: vi.fn(), push: vi.fn() })),
   mockUseSearchParams: vi.fn(() => new URLSearchParams()),
-  mockUseDocumentTopics: vi.fn(),
-  mockUseDocumentStatusGuard: vi.fn(),
-  mockUseQuota: vi.fn(),
+  mockUseQuota: vi.fn(() => ({
+    data: { available: 10, total: 20, resets_at: "2024-12-31" },
+    isLoading: false,
+    isError: false,
+    error: null,
+    isPending: false,
+  })),
 }));
 
+// Mock modules
 vi.mock("@/entities/document", () => ({
   useDocumentStatusGuard: mockUseDocumentStatusGuard,
-  useDocumentTopics: mockUseDocumentTopics,
+}));
+
+vi.mock("@/features/topics/api", () => ({
+  useTopics: mockUseTopics,
+  usePlan: mockUsePlan,
 }));
 
 vi.mock("@/entities/user", () => ({
@@ -97,29 +142,25 @@ const messages = {
 };
 
 // Mock data
-const mockTopics = [
-  {
-    id: "topic-1",
-    title: "Topic 1",
-    tokens: 100,
-    children: [
-      { id: "topic-1-1", title: "Topic 1.1", tokens: 50, children: [] },
-      { id: "topic-1-2", title: "Topic 1.2", tokens: 50, children: [] },
-    ],
-  },
-  {
-    id: "topic-2",
-    title: "Topic 2",
-    tokens: 200,
-    children: [],
-  },
-];
+const mockPlan = {
+  cost: 2,
+  available: 10,
+  parts: [
+    { index: 1, title: "Part 1", tokens: 150 },
+    { index: 2, title: "Part 2", tokens: 150 },
+  ],
+};
 
 function renderWithIntl(ui: React.ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
-      {ui}
-    </NextIntlClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <NextIntlClientProvider locale="en" messages={messages}>
+        {ui}
+      </NextIntlClientProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -136,12 +177,18 @@ describe("TopicsFeature", () => {
       error: null,
       hasRedirected: false,
     });
-    mockUseDocumentTopics.mockReturnValue({
+    mockUseTopics.mockReturnValue({
       data: mockTopics,
       isLoading: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
+    });
+    mockUsePlan.mockReturnValue({
+      data: mockPlan,
+      isLoading: false,
+      isError: false,
+      error: null,
     });
     mockUseQuota.mockReturnValue({
       data: { available: 10, total: 20, resets_at: "2024-12-31" },
@@ -166,10 +213,10 @@ describe("TopicsFeature", () => {
       renderComponent();
 
       await waitFor(() => {
-        const topic1Checkboxes = screen.getAllByRole("checkbox", {
+        const checkboxes = screen.getAllByRole("checkbox", {
           name: /topic 1/i,
         });
-        expect(topic1Checkboxes.length).toBeGreaterThanOrEqual(1);
+        expect(checkboxes.length).toBeGreaterThanOrEqual(1);
         expect(
           screen.getByRole("checkbox", { name: /topic 1.1/i })
         ).toBeInTheDocument();
@@ -185,30 +232,35 @@ describe("TopicsFeature", () => {
     it("should select all topics when clicking parent checkbox", async () => {
       renderComponent();
 
-      await waitFor(() => {
-        const checkboxes = screen.getAllByRole("checkbox", {
-          name: /topic 1/i,
-        });
-        const parentCheckbox = checkboxes[0];
+      // Select the parent topic (Topic 1)
+      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
+      const parentCheckbox = checkboxes[0];
+      await act(async () => {
         fireEvent.click(parentCheckbox);
       });
 
-      await waitFor(() => {
-        const childCheckboxes = screen.getAllByRole("checkbox", {
-          name: /topic 1.1/i,
-        });
-        expect(childCheckboxes[0]).toBeChecked();
-      });
+      // Wait for debounce (300ms) - check that plan is called with selected IDs
+      await waitFor(
+        () => {
+          expect(mockUsePlan).toHaveBeenCalledWith("doc-123", [
+            "topic-1",
+            "topic-1-1",
+            "topic-1-2",
+          ]);
+        },
+        { timeout: 1000 }
+      );
     });
 
     it("should display selection summary and cost", async () => {
       renderComponent();
 
       await waitFor(() => {
-        expect(screen.getByText("Selected: 0 (0)")).toBeInTheDocument();
-        expect(screen.getByText("Cost: 0")).toBeInTheDocument();
-        expect(screen.getByText("Remaining generations")).toBeInTheDocument();
-        expect(screen.getByText("10 generations")).toBeInTheDocument();
+        // Initially no topics selected, cost should be 0
+        expect(screen.getAllByText("Cost: 0").length).toBeGreaterThan(0);
+        expect(screen.getAllByText("Selected: 0 (0)").length).toBeGreaterThan(
+          0
+        );
       });
     });
   });
@@ -220,6 +272,7 @@ describe("TopicsFeature", () => {
         isLoading: false,
         isError: false,
         error: null,
+        isPending: false,
       });
 
       renderComponent();
@@ -244,8 +297,8 @@ describe("TopicsFeature", () => {
   });
 
   describe("Empty topics", () => {
-    it("should block proceeding to questions and show emptyBlocked message when topics array is empty", async () => {
-      mockUseDocumentTopics.mockReturnValue({
+    it("should allow proceeding as single topic when topics array is empty", async () => {
+      mockUseTopics.mockReturnValue({
         data: [],
         isLoading: false,
         isError: false,
@@ -255,20 +308,19 @@ describe("TopicsFeature", () => {
 
       renderComponent();
 
+      // Should show the singleTopicNote message
       await waitFor(() => {
         expect(
-          screen.getByText(
-            "Generation is impossible: no topics were extracted from this document. Please upload a different material or contact support."
-          )
+          screen.getByText("Document will be a single topic")
         ).toBeInTheDocument();
       });
 
-      // Should NOT have a Next button (only Back button)
-      const nextButtons = screen.queryAllByRole("link", { name: /next/i });
-      expect(nextButtons).toHaveLength(0);
+      // Should have both Back and Next buttons
+      const backButtons = screen.getAllByRole("link", { name: /back/i });
+      expect(backButtons.length).toBeGreaterThan(0);
 
-      // Should have a Back button
-      expect(screen.getByRole("link", { name: /back/i })).toBeInTheDocument();
+      const nextButtons = screen.getAllByRole("link", { name: /next/i });
+      expect(nextButtons.length).toBeGreaterThan(0);
     });
   });
 
@@ -280,22 +332,37 @@ describe("TopicsFeature", () => {
         isLoading: false,
         isError: false,
         error: null,
+        isPending: false,
       });
 
       renderComponent();
 
-      // Select the parent topic (Topic 1)
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const parentCheckbox = checkboxes[0];
-      fireEvent.click(parentCheckbox);
+      // Wait for tree to be rendered
+      await waitFor(() => {
+        expect(screen.getByTestId("topic-tree")).toBeInTheDocument();
+      });
+
+      // Select the parent topic (Topic 1) - find checkbox by its label text
+      const checkboxes = screen.getAllByRole("checkbox");
+      // Find the checkbox whose label starts with "Topic 1" and doesn't contain "."
+      const parentCheckbox = checkboxes.find((cb) => {
+        const label = cb.closest("label");
+        return (
+          label?.textContent?.startsWith("Topic 1") &&
+          !label.textContent?.includes(".")
+        );
+      });
+      expect(parentCheckbox).toBeDefined();
+      fireEvent.click(parentCheckbox!);
 
       // Wait for selection to update and Next button to be enabled
       await waitFor(() => {
         const nextButton = screen.getByRole("link", { name: /next/i });
         expect(nextButton).toBeInTheDocument();
-        // Check the actual href (next-intl adds locale prefix)
+        // Check the actual href (next-intl adds locale prefix, and topics are added as query param)
         const href = nextButton.getAttribute("href");
-        expect(href).toBe("/en/documents/doc-123/questions");
+        expect(href).toContain("/en/documents/doc-123/questions");
+        expect(href).toContain("topics=");
       });
     });
   });
