@@ -110,6 +110,8 @@ describe("WidgetFrame", () => {
     fireEvent.load(oldFrame); const oldPort = port();
     view.rerender(<WidgetFrame {...props} params={{ confidential: "new" }} />);
     expect(oldPort.close).toHaveBeenCalled();
+    oldPort.receive({ type: "grasp:connected" });
+    expect(oldPort.postMessage).not.toHaveBeenCalled();
     const newFrame = screen.getByTitle("Widget") as HTMLIFrameElement;
     expect(newFrame).not.toBe(oldFrame);
     fireEvent.load(newFrame); connect();

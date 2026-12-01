@@ -97,7 +97,7 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     const channel = new MessageChannel();
     port.current = channel.port1;
     channel.port1.onmessage = (event: MessageEvent<unknown>) => {
-      if (failed.current) return;
+      if (failed.current || port.current !== channel.port1) return;
       if (!connected.current) {
         if (!isConnectedMessage(event.data)) return;
         connected.current = true;
