@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isWidgetToHost, type InitMessage } from "@grasp/primitives/widget-protocol";
 
 export interface WidgetFrameProps {
@@ -19,8 +19,18 @@ export interface WidgetFrameProps {
 
 const READY_TIMEOUT_MS = 5000;
 
+let frameSequence = 0;
+
 export function WidgetFrame(props: WidgetFrameProps) {
-  const { widgetId, code, params, mode, labels, theme, locale, widgetsOrigin, title, fallback, onState } = props;
+  // New content gets a fresh browsing context; no init is sent to an existing one.
+  const instance = useMemo(() => ++frameSequence, [
+    props.widgetId, props.code, props.params, props.mode, props.labels, props.locale, props.widgetsOrigin,
+  ]);
+  return <WidgetFrameInstance key={instance} {...props} />;
+}
+
+function WidgetFrameInstance(props: WidgetFrameProps) {
+  const { theme, widgetsOrigin, title, fallback } = props;
   const frame = useRef<HTMLIFrameElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loaded = useRef(false);
@@ -75,18 +85,13 @@ export function WidgetFrame(props: WidgetFrameProps) {
     return () => { window.removeEventListener("message", onMessage); clearTimer(); };
   }, [clearTimer]);
 
-  // Reinitialize for content changes, but never reload the iframe for a theme change.
-  const previous = useRef({ code, params, mode, labels, locale, theme });
+  const previousTheme = useRef(theme);
   useEffect(() => {
-    const old = previous.current;
-    previous.current = { code, params, mode, labels, locale, theme };
-    if (!loaded.current || failed.current) return;
-    if (old.code !== code || old.params !== params || old.mode !== mode || old.labels !== labels || old.locale !== locale) {
-      sendInit();
-    } else if (old.theme !== theme) {
+    if (loaded.current && !failed.current && previousTheme.current !== theme) {
       frame.current?.contentWindow?.postMessage({ type: "grasp:theme", theme }, "*");
     }
-  }, [code, params, mode, labels, locale, theme, sendInit]);
+    previousTheme.current = theme;
+  }, [theme]);
 
   if (status === "error") return <>{fallback}</>;
 
@@ -97,6 +102,15 @@ export function WidgetFrame(props: WidgetFrameProps) {
     referrerPolicy="no-referrer"
     title={title}
     style={{ display: "block", border: 0, width: "100%", height }}
-    onLoad={() => { loaded.current = true; sendInit(); }}
+    onLoad={() => {
+      if (loaded.current) {
+        failed.current = true;
+        clearTimer();
+        setStatus("error");
+        return;
+      }
+      loaded.current = true;
+      sendInit();
+    }}
   />;
 }

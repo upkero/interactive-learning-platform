@@ -73,6 +73,37 @@ describe("WidgetFrame", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
+  it("fails closed on a second load and ignores messages from the old window", () => {
+    const onState = vi.fn();
+    render(<WidgetFrame {...props} onState={onState} />);
+    const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, "postMessage");
+    const oldWindow = frame.contentWindow;
+    fireEvent.load(frame);
+    send(frame, { type: "grasp:ready" });
+    post.mockClear();
+    fireEvent.load(frame);
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+    send(frame, { type: "grasp:state", state: "injected" }, oldWindow);
+    expect(onState).not.toHaveBeenCalled();
+  });
+
+  it("uses a fresh iframe for changed content even before a navigation completes", () => {
+    const view = render(<WidgetFrame {...props} />);
+    const oldFrame = screen.getByTitle("Widget") as HTMLIFrameElement;
+    const oldPost = vi.spyOn(oldFrame.contentWindow!, "postMessage");
+    fireEvent.load(oldFrame);
+    oldPost.mockClear();
+    view.rerender(<WidgetFrame {...props} params={{ confidential: "new" }} />);
+    const newFrame = screen.getByTitle("Widget") as HTMLIFrameElement;
+    expect(newFrame).not.toBe(oldFrame);
+    expect(oldPost).not.toHaveBeenCalled();
+    const newPost = vi.spyOn(newFrame.contentWindow!, "postMessage");
+    fireEvent.load(newFrame);
+    expect(newPost).toHaveBeenCalledWith(expect.objectContaining({ params: { confidential: "new" } }), "*");
+  });
+
   it("renders the primitive supplied by the application", () => {
     render(<WidgetBlock kind="primitive" primitive={<span>Primitive</span>} />);
     expect(screen.getByText("Primitive")).toBeTruthy();
