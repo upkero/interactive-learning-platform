@@ -19,12 +19,43 @@ export interface WidgetFrameProps {
 
 const READY_TIMEOUT_MS = 5000;
 
+// A canonical JSON representation lets ordinary reconstructed data preserve widget state.
+// Unsupported values use reference equality and therefore are not silently conflated.
+function jsonKey(value: unknown): string | undefined {
+  const active = new Set<object>();
+  function encode(item: unknown): string | undefined {
+    if (item === null || typeof item === "string" || typeof item === "boolean") return JSON.stringify(item);
+    if (typeof item === "number") return Number.isFinite(item) ? JSON.stringify(item) : undefined;
+    if (typeof item !== "object" || active.has(item)) return undefined;
+    if (!Array.isArray(item) && Object.getPrototypeOf(item) !== Object.prototype && Object.getPrototypeOf(item) !== null) return undefined;
+    active.add(item);
+    const keys = Object.keys(item);
+    if (Array.isArray(item) && (keys.length !== item.length || keys.some((key, index) => key !== String(index)))) {
+      active.delete(item);
+      return undefined;
+    }
+    const parts: string[] = [];
+    for (const key of Array.isArray(item) ? keys : keys.sort()) {
+      const descriptor = Object.getOwnPropertyDescriptor(item, key);
+      if (!descriptor || !("value" in descriptor)) { active.delete(item); return undefined; }
+      const encoded = encode(descriptor.value);
+      if (encoded === undefined) { active.delete(item); return undefined; }
+      parts.push(Array.isArray(item) ? encoded : `${JSON.stringify(key)}:${encoded}`);
+    }
+    active.delete(item);
+    return Array.isArray(item) ? `[${parts.join(",")}]` : `{${parts.join(",")}}`;
+  }
+  return encode(value);
+}
+
 let frameSequence = 0;
 
 export function WidgetFrame(props: WidgetFrameProps) {
   // New content gets a fresh browsing context; no init is sent to an existing one.
+  const paramsKey = jsonKey(props.params) ?? props.params;
+  const labelsKey = jsonKey(props.labels) ?? props.labels;
   const instance = useMemo(() => ++frameSequence, [
-    props.widgetId, props.code, props.params, props.mode, props.labels, props.locale, props.widgetsOrigin,
+    props.widgetId, props.code, paramsKey, props.mode, labelsKey, props.locale, props.widgetsOrigin,
   ]);
   return <WidgetFrameInstance key={instance} {...props} />;
 }

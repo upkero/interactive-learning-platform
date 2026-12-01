@@ -104,6 +104,19 @@ describe("WidgetFrame", () => {
     expect(newPost).toHaveBeenCalledWith(expect.objectContaining({ params: { confidential: "new" } }), "*");
   });
 
+  it("preserves the iframe for equivalent data and replaces it for nested changes", () => {
+    const view = render(<WidgetFrame {...props} params={{ group: { value: 1 }, items: [1, 2] }} labels={{ b: "B", a: "A" }} />);
+    const first = screen.getByTitle("Widget") as HTMLIFrameElement;
+    fireEvent.load(first);
+    send(first, { type: "grasp:ready" });
+    const post = vi.spyOn(first.contentWindow!, "postMessage");
+    view.rerender(<WidgetFrame {...props} params={{ items: [1, 2], group: { value: 1 } }} labels={{ a: "A", b: "B" }} />);
+    expect(screen.getByTitle("Widget")).toBe(first);
+    expect(post).not.toHaveBeenCalled();
+    view.rerender(<WidgetFrame {...props} params={{ items: [1, 2], group: { value: 2 } }} labels={{ a: "A", b: "B" }} />);
+    expect(screen.getByTitle("Widget")).not.toBe(first);
+  });
+
   it("renders the primitive supplied by the application", () => {
     render(<WidgetBlock kind="primitive" primitive={<span>Primitive</span>} />);
     expect(screen.getByText("Primitive")).toBeTruthy();
