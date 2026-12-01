@@ -1,0 +1,109 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+
+const host = "http://127.0.0.1:4173/host.html";
+const evil = readFileSync(new URL("./fixtures/evil/probe.js", import.meta.url), "utf8");
+const good = `const React = globalThis.__GRASP_DEPS__.react;
+export default function Widget({params, onEvent}) {
+  React.useEffect(() => { onEvent(params); }, []);
+  return React.createElement('div', {id: 'widget', style: {height: '125px'}}, 'Hello widget');
+}`;
+
+async function openFrame(page: Page) {
+  await page.goto("/");
+  await page.evaluate((src) => {
+    Object.assign(window, { messages: [] });
+    window.addEventListener("message", (event) => {
+      if (event.source === document.querySelector("iframe")?.contentWindow) {
+        (window as unknown as { messages: unknown[] }).messages.push(event.data);
+      }
+    });
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.src = src;
+    document.body.append(frame);
+  }, host);
+  await page.locator("iframe").waitFor();
+  await page.frameLocator("iframe").locator("#root").waitFor();
+}
+
+async function init(page: Page, code: string, theme = "light") {
+  await page.evaluate(({ code, theme }) => {
+    document.querySelector("iframe")?.contentWindow?.postMessage({
+      type: "grasp:init", code, params: { value: 42 }, mode: "watch", labels: {}, theme, locale: "en",
+    }, "*");
+  }, { code, theme });
+}
+
+async function messages(page: Page) {
+  return page.evaluate(() => (window as unknown as { messages: Array<Record<string, unknown>> }).messages);
+}
+
+test("host serves CSP and assets with CORS", async ({ request }) => {
+  const response = await request.get(host);
+  expect(response.ok()).toBeTruthy();
+  const csp = response.headers()["content-security-policy"];
+  expect(csp).toContain("default-src 'none'");
+  expect(csp).toContain("connect-src 'none'");
+  expect(csp).toContain("img-src data: blob:");
+  expect(csp).toContain("frame-ancestors http://127.0.0.1:4174");
+  expect(csp).toContain("form-action 'none'");
+  const html = await response.text();
+  const asset = html.match(/(?:src|href)="(\/assets\/[^\"]+)"/);
+  expect(asset).not.toBeNull();
+  const assetResponse = await request.get(new URL(asset![1], host).href);
+  expect(assetResponse.headers()["access-control-allow-origin"]).toBe("*");
+});
+
+test("untrusted code cannot access the parent, storage, network, popup or form", async ({ page }) => {
+  const attempts: string[] = [];
+  page.on("request", (request) => { if (request.url().startsWith("https://example.invalid/")) attempts.push(request.url()); });
+  await openFrame(page);
+  await init(page, evil);
+  await expect.poll(async () => (await messages(page)).find((message) => message.type === "grasp:state"), { timeout: 10_000 }).toBeTruthy();
+  const state = (await messages(page)).find((message) => message.type === "grasp:state")?.state;
+  expect(state).toMatchObject({ cookie: "SecurityError", storage: "SecurityError", parent: "SecurityError", popup: true, image: "blocked", fetch: "blocked" });
+  expect(attempts).toEqual([]);
+});
+
+test("render, state, resize and theme update use the same frame", async ({ page }) => {
+  await openFrame(page);
+  await init(page, good);
+  await expect(page.frameLocator("iframe").locator("#widget")).toHaveText("Hello widget");
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:ready")).toBe(true);
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:resize" && typeof message.height === "number")).toBe(true);
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:state" && JSON.stringify(message.state) === '{"value":42}')).toBe(true);
+  const frame = page.frames().find((frame) => frame.url().startsWith(host));
+  await init(page, good, "dark");
+  await expect(page.frameLocator("iframe").locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(page.frames().find((item) => item.url().startsWith(host))).toBe(frame);
+});
+
+test("render errors are reported and foreign messages are ignored", async ({ page }) => {
+  await openFrame(page);
+  await page.evaluate(() => {
+    const rogue = document.createElement("iframe");
+    rogue.id = "rogue";
+    document.body.append(rogue);
+  });
+  const rogue = await page.locator("#rogue").contentFrame();
+  await rogue.locator("body").evaluate(() => {
+    window.parent.frames[0].postMessage({
+      type: "grasp:init", code: "throw new Error('spoof')", params: {}, mode: "watch", labels: {}, theme: "light", locale: "en",
+    }, "*");
+  });
+  await init(page, "export default function Broken() { throw new Error('render failure'); }");
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:error" && String(message.message).includes("render failure"))).toBe(true);
+  expect((await messages(page)).some((message) => String(message.message).includes("spoof"))).toBe(false);
+});
+
+test("top-level harness renders the same widget and reports ready", async ({ page }) => {
+  await page.goto(host);
+  await page.waitForFunction(() => "__graspHarness" in window);
+  await page.evaluate((code) => {
+    const harness = (window as unknown as { __graspHarness: { init: (message: unknown) => void } }).__graspHarness;
+    harness.init({ type: "grasp:init", code, params: { value: 42 }, mode: "watch", labels: {}, theme: "light", locale: "en" });
+  }, good);
+  await expect(page.locator("#widget")).toHaveText("Hello widget");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __graspHarness: { outbox: Array<{ type: string }> } }).__graspHarness.outbox.some((message) => message.type === "grasp:ready"))).toBe(true);
+});
