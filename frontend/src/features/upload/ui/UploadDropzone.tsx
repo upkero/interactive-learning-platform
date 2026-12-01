@@ -13,7 +13,26 @@ const ALLOWED_TYPES = [
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "text/markdown",
 ];
+const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".md"];
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+
+function getFileExtension(filename: string): string {
+  const lastDot = filename.lastIndexOf(".");
+  if (lastDot === -1) return "";
+  return filename.slice(lastDot).toLowerCase();
+}
+
+function isValidGdocsUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.hostname === "docs.google.com" &&
+      parsed.pathname.startsWith("/document/d/")
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function UploadDropzone() {
   const t = useTranslations("upload");
@@ -34,8 +53,13 @@ export function UploadDropzone() {
 
   const validateFile = useCallback(
     (file: File): string | null => {
+      // Check MIME type first
       if (!ALLOWED_TYPES.includes(file.type)) {
-        return tErrors("unsupported_file_type");
+        // Fallback: check file extension if MIME type is empty or not recognized
+        const ext = getFileExtension(file.name);
+        if (!ALLOWED_EXTENSIONS.includes(ext)) {
+          return tErrors("unsupported_file_type");
+        }
       }
       if (file.size > MAX_FILE_SIZE) {
         return tErrors("file_too_large");
@@ -125,6 +149,10 @@ export function UploadDropzone() {
         setUrlError(t("noUrlEntered"));
         return;
       }
+      if (!isValidGdocsUrl(googleDocUrl.trim())) {
+        setUrlError(tErrors("invalid_gdocs_url"));
+        return;
+      }
       setIsSubmitting(true);
       try {
         const formData = new FormData();
@@ -190,6 +218,7 @@ export function UploadDropzone() {
       {activeTab === "file" && (
         <div className={styles.fileTab}>
           <div
+            data-testid="dropzone-area"
             className={`${styles.dropzone} ${selectedFile ? styles.hasFile : ""} ${isSubmitting ? styles.submitting : ""}`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
@@ -282,7 +311,11 @@ export function UploadDropzone() {
       </div>
 
       {uploadMutation.isError && (
-        <div className={styles.mutationError} role="alert">
+        <div
+          data-testid="mutation-error"
+          className={styles.mutationError}
+          role="alert"
+        >
           {uploadMutation.error instanceof ApiError
             ? tErrors(uploadMutation.error.code)
             : tErrors("unknown_error")}

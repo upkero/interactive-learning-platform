@@ -55,21 +55,16 @@ const messages = {
 };
 
 // Hoisted mocks to ensure they're applied before any imports
-const {
-  mockUseUploadDocument,
-  mockUseImportGdocs,
-  mockRouter,
-  mockSearchParams,
-} = vi.hoisted(() => ({
-  mockUseUploadDocument: vi.fn(),
-  mockUseImportGdocs: vi.fn(),
-  mockRouter: { replace: vi.fn(), push: vi.fn() },
-  mockSearchParams: new URLSearchParams(),
-}));
+const { mockUseUploadDocument, mockRouter, mockSearchParams } = vi.hoisted(
+  () => ({
+    mockUseUploadDocument: vi.fn(),
+    mockRouter: { replace: vi.fn(), push: vi.fn() },
+    mockSearchParams: new URLSearchParams(),
+  })
+);
 
 vi.mock("@/features/upload/api", () => ({
   useUploadDocument: mockUseUploadDocument,
-  useImportGdocs: mockUseImportGdocs,
 }));
 
 // Mock the navigation-client to return our controlled router/searchParams
@@ -89,7 +84,6 @@ function renderWithIntl(ui: React.ReactElement) {
 describe("UploadDropzone", () => {
   const mockRouter = { replace: vi.fn(), push: vi.fn() };
   const mockMutateAsync = vi.fn();
-  const mockMutateAsyncGdocs = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -97,12 +91,6 @@ describe("UploadDropzone", () => {
     (useSearchParams as vi.Mock).mockReturnValue(new URLSearchParams());
     (useUploadDocument as vi.Mock).mockReturnValue({
       mutateAsync: mockMutateAsync,
-      isPending: false,
-      isError: false,
-      error: null,
-    });
-    (useImportGdocs as vi.Mock).mockReturnValue({
-      mutateAsync: mockMutateAsyncGdocs,
       isPending: false,
       isError: false,
       error: null,
@@ -174,12 +162,12 @@ describe("UploadDropzone", () => {
       });
 
       // Should not call mutateAsync
-      expect(mockMutateAsyncGdocs).not.toHaveBeenCalled();
+      expect(mockMutateAsync).not.toHaveBeenCalled();
     });
 
     it("should send request for valid Google Docs URL", async () => {
       const mockDocument = { id: "doc-123", status: "uploaded" as const };
-      mockMutateAsyncGdocs.mockResolvedValue(mockDocument);
+      mockMutateAsync.mockResolvedValue(mockDocument);
 
       renderComponent();
 
@@ -193,26 +181,36 @@ describe("UploadDropzone", () => {
       const urlInput = screen.getByPlaceholderText(
         "https://docs.google.com/document/d/..."
       );
-      fireEvent.change(urlInput, {
-        target: { value: "https://docs.google.com/document/d/abc123/edit" },
+      await act(async () => {
+        fireEvent.change(urlInput, {
+          target: { value: "https://docs.google.com/document/d/abc123/edit" },
+        });
+      });
+
+      // Wait for URL input to have the value
+      await waitFor(() => {
+        expect(urlInput).toHaveValue(
+          "https://docs.google.com/document/d/abc123/edit"
+        );
       });
 
       // Click import button
       const importButtons = screen.getAllByRole("button", { name: "Import" });
       fireEvent.click(importButtons[0]);
 
-      // Should call mutateAsync with the URL
+      // Should call mutateAsync with FormData containing the URL
       await waitFor(() => {
-        expect(mockMutateAsyncGdocs).toHaveBeenCalledWith(
+        expect(mockMutateAsync).toHaveBeenCalled();
+        const callArgs = mockMutateAsync.mock.calls[0][0];
+        expect(callArgs).toBeInstanceOf(FormData);
+        expect(callArgs.get("google_doc_url")).toBe(
           "https://docs.google.com/document/d/abc123/edit"
         );
       });
 
-      // Should redirect
+      // Should redirect using push (not replace)
       await waitFor(() => {
-        expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/upload?document=doc-123"
-        );
+        expect(mockRouter.push).toHaveBeenCalledWith("/upload?doc=doc-123");
       });
     });
 
@@ -255,27 +253,52 @@ describe("UploadDropzone", () => {
         expect(elements.length).toBeGreaterThan(0);
       });
 
-      expect(mockMutateAsyncGdocs).not.toHaveBeenCalled();
+      expect(mockMutateAsync).not.toHaveBeenCalled();
     });
 
     it("should handle import errors with correct error codes", async () => {
-      const errorCodes = [
-        "invalid_gdocs_url",
+      // Test client-side validation for invalid_gdocs_url
+      renderComponent();
+
+      const tabs = screen.getAllByRole("tab", {
+        name: "Or paste a Google Docs link",
+      });
+      fireEvent.click(tabs[0]);
+
+      const urlInput = screen.getByPlaceholderText(
+        "https://docs.google.com/document/d/..."
+      );
+      fireEvent.change(urlInput, {
+        target: { value: "https://invalid-url.com" },
+      });
+
+      const importButtons = screen.getAllByRole("button", { name: "Import" });
+      fireEvent.click(importButtons[0]);
+
+      await waitFor(() => {
+        expect(screen.getByText("Invalid Google Docs URL")).toBeInTheDocument();
+      });
+
+      // Should not call mutateAsync for invalid URL
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+
+      // Test API errors for valid URLs
+      const apiErrorCodes = [
         "gdocs_not_public",
         "gdocs_import_failed",
         "queue_unavailable",
       ];
 
-      for (const errorCode of errorCodes) {
+      for (const errorCode of apiErrorCodes) {
         vi.clearAllMocks();
         const error = new ApiError(
           400,
           errorCode as import("@/shared/api/errors").ClientErrorCode,
           "Error"
         );
-        mockMutateAsyncGdocs.mockRejectedValue(error);
-        (useImportGdocs as vi.Mock).mockReturnValue({
-          mutateAsync: mockMutateAsyncGdocs,
+        mockMutateAsync.mockRejectedValue(error);
+        (useUploadDocument as vi.Mock).mockReturnValue({
+          mutateAsync: mockMutateAsync,
           isPending: false,
           isError: true,
           error: error,
@@ -283,33 +306,48 @@ describe("UploadDropzone", () => {
 
         renderComponent();
 
-        const tabs = screen.getAllByRole("tab", {
+        const tabs2 = screen.getAllByRole("tab", {
           name: "Or paste a Google Docs link",
         });
-        fireEvent.click(tabs[0]);
+        fireEvent.click(tabs2[0]);
 
-        const urlInput = screen.getByPlaceholderText(
+        const urlInput2 = screen.getByPlaceholderText(
           "https://docs.google.com/document/d/..."
         );
-        fireEvent.change(urlInput, {
-          target: { value: "https://docs.google.com/document/d/abc123/edit" },
+        await act(async () => {
+          fireEvent.change(urlInput2, {
+            target: { value: "https://docs.google.com/document/d/abc123/edit" },
+          });
         });
 
-        const importButtons = screen.getAllByRole("button", { name: "Import" });
-        fireEvent.click(importButtons[0]);
+        // Wait for URL input to have the value
+        await waitFor(() => {
+          const urlInput2 = screen.getByPlaceholderText(
+            "https://docs.google.com/document/d/..."
+          );
+          expect(urlInput2).toHaveValue(
+            "https://docs.google.com/document/d/abc123/edit"
+          );
+        });
+
+        const importButtons2 = screen.getAllByRole("button", {
+          name: "Import",
+        });
+        fireEvent.click(importButtons2[0]);
 
         await waitFor(() => {
-          // The component uses tErrors which translates the error code
-          // Our test messages have capitalized translations
           const expectedText =
-            errorCode === "invalid_gdocs_url"
-              ? "Invalid Google Docs URL"
-              : errorCode === "gdocs_not_public"
-                ? "Google Docs not public"
-                : errorCode === "gdocs_import_failed"
-                  ? "Google Docs import failed"
-                  : "Queue unavailable";
-          expect(screen.getByText(expectedText)).toBeInTheDocument();
+            errorCode === "gdocs_not_public"
+              ? "Google Docs not public"
+              : errorCode === "gdocs_import_failed"
+                ? "Google Docs import failed"
+                : "Queue unavailable";
+          // The error is displayed in the mutation error section
+          const errorElement = document.querySelector(
+            '[data-testid="mutation-error"]'
+          );
+          expect(errorElement).toBeInTheDocument();
+          expect(errorElement).toHaveTextContent(expectedText);
         });
       }
     });
