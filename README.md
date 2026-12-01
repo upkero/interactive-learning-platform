@@ -68,6 +68,12 @@ http://localhost:8000/docs
 `grafana.<домен>` (Grafana). Удалите старую
 DNS-запись отдельного домена API. Например, список имён сертификата:
 
+В `backend/.env` задайте `WIDGET_APP_ORIGIN=https://app.<домен>` для
+CSP `frame-ancestors` и `WIDGET_PARENT_ORIGINS=https://app.<домен>` для
+проверки отправителя сообщений виджета. Значения должны совпадать с
+реальным origin приложения, без пути и завершающего слэша. В локальном
+Compose host доступен на `http://localhost:8081/host.html`.
+
 ```bash
 certbot certonly --webroot -w /var/www/certbot --cert-name grasp.example \
   -d app.grasp.example -d widgets.grasp.example -d files.grasp.example -d grafana.grasp.example
