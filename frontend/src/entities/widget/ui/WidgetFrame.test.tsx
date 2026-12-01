@@ -91,6 +91,19 @@ describe("WidgetFrame", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
+  it("gives the widget five full seconds after a delayed handshake", () => {
+    render(<WidgetFrame {...props} />);
+    const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
+    fireEvent.load(frame);
+    act(() => vi.advanceTimersByTime(4000));
+    connect();
+    act(() => vi.advanceTimersByTime(4000));
+    expect(screen.getByTitle("Widget")).toBe(frame);
+    port().receive({ type: "grasp:ready" });
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.getByTitle("Widget")).toBe(frame);
+  });
+
   it("closes the port on a second load and ignores late handshake and state", () => {
     const onState = vi.fn();
     render(<WidgetFrame {...props} onState={onState} />);

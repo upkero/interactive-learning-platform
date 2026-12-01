@@ -106,7 +106,9 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
           type: "grasp:init", code: current.code, params: current.params, mode: current.mode,
           labels: current.labels, theme: current.theme, locale: current.locale,
         };
+        clearTimer();
         channel.port1.postMessage(message);
+        timer.current = setTimeout(() => fail("Widget ready timeout"), READY_TIMEOUT_MS);
         return;
       }
       if (!isWidgetToHost(event.data)) return;
@@ -122,7 +124,7 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
         fail(message.message);
       }
     };
-    timer.current = setTimeout(() => fail("Widget ready timeout"), READY_TIMEOUT_MS);
+    timer.current = setTimeout(() => fail("Widget connection timeout"), READY_TIMEOUT_MS);
     target.postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
   }, [clearTimer, fail]);
 
