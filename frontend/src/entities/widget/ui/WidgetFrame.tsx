@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isWidgetToHost, type InitMessage } from "@grasp/primitives/widget-protocol";
+import { isConnectedMessage, isWidgetToHost, type InitMessage } from "@grasp/primitives/widget-protocol";
 
 export interface WidgetFrameProps {
   widgetId: string;
@@ -65,6 +65,8 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loaded = useRef(false);
+  const connected = useRef(false);
+  const port = useRef<MessagePort | null>(null);
   const failed = useRef(false);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [height, setHeight] = useState(240);
@@ -76,27 +78,38 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     timer.current = null;
   }, []);
 
-  const sendInit = useCallback(() => {
+  const closePort = useCallback(() => {
+    port.current?.close();
+    port.current = null;
+  }, []);
+  const fail = useCallback((message: string) => {
+    if (failed.current) return;
+    failed.current = true;
+    clearTimer();
+    closePort();
+    console.error("widget.error", { widgetId: latest.current.widgetId, message });
+    setStatus("error");
+  }, [clearTimer, closePort]);
+
+  const connect = useCallback(() => {
     const target = frame.current?.contentWindow;
     if (!target || failed.current) return;
-    const current = latest.current;
-    const message: InitMessage = {
-      type: "grasp:init", code: current.code, params: current.params, mode: current.mode,
-      labels: current.labels, theme: current.theme, locale: current.locale,
-    };
-    clearTimer();
-    setStatus("loading");
-    target.postMessage(message, "*");
-    timer.current = setTimeout(() => {
-      failed.current = true;
-      setStatus("error");
-      console.error("widget.error", { widgetId: latest.current.widgetId, message: "Widget ready timeout" });
-    }, READY_TIMEOUT_MS);
-  }, [clearTimer]);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent<unknown>) => {
-      if (!loaded.current || failed.current || event.source !== frame.current?.contentWindow || !isWidgetToHost(event.data)) return;
+    const channel = new MessageChannel();
+    port.current = channel.port1;
+    channel.port1.onmessage = (event: MessageEvent<unknown>) => {
+      if (failed.current) return;
+      if (!connected.current) {
+        if (!isConnectedMessage(event.data)) return;
+        connected.current = true;
+        const current = latest.current;
+        const message: InitMessage = {
+          type: "grasp:init", code: current.code, params: current.params, mode: current.mode,
+          labels: current.labels, theme: current.theme, locale: current.locale,
+        };
+        channel.port1.postMessage(message);
+        return;
+      }
+      if (!isWidgetToHost(event.data)) return;
       const message = event.data;
       if (message.type === "grasp:ready") {
         clearTimer();
@@ -106,20 +119,19 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
       } else if (message.type === "grasp:state") {
         latest.current.onState?.(message.state);
       } else if (message.type === "grasp:error") {
-        clearTimer();
-        failed.current = true;
-        console.error("widget.error", { widgetId: latest.current.widgetId, message: message.message });
-        setStatus("error");
+        fail(message.message);
       }
     };
-    window.addEventListener("message", onMessage);
-    return () => { window.removeEventListener("message", onMessage); clearTimer(); };
-  }, [clearTimer]);
+    timer.current = setTimeout(() => fail("Widget ready timeout"), READY_TIMEOUT_MS);
+    target.postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
+  }, [clearTimer, fail]);
+
+  useEffect(() => () => { clearTimer(); closePort(); }, [clearTimer, closePort]);
 
   const previousTheme = useRef(theme);
   useEffect(() => {
-    if (loaded.current && !failed.current && previousTheme.current !== theme) {
-      frame.current?.contentWindow?.postMessage({ type: "grasp:theme", theme }, "*");
+    if (connected.current && !failed.current && previousTheme.current !== theme) {
+      port.current?.postMessage({ type: "grasp:theme", theme });
     }
     previousTheme.current = theme;
   }, [theme]);
@@ -135,13 +147,11 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     style={{ display: "block", border: 0, width: "100%", height }}
     onLoad={() => {
       if (loaded.current) {
-        failed.current = true;
-        clearTimer();
-        setStatus("error");
+        fail("Widget navigated");
         return;
       }
       loaded.current = true;
-      sendInit();
+      connect();
     }}
   />;
 }

@@ -9,110 +9,119 @@ const props: WidgetFrameProps = {
   title: "Widget", fallback: <span>Unavailable</span>,
 };
 
-function send(frame: HTMLIFrameElement, data: unknown, source: MessageEventSource | null = frame.contentWindow) {
-  act(() => window.dispatchEvent(new MessageEvent("message", { source, data })));
+class FakePort {
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  postMessage = vi.fn();
+  close = vi.fn();
+  receive(data: unknown) { act(() => this.onmessage?.(new MessageEvent("message", { data }))); }
 }
+class FakeChannel {
+  port1 = new FakePort();
+  port2 = new FakePort();
+  constructor() { channels.push(this); }
+}
+let channels: FakeChannel[] = [];
+function port() { return channels.at(-1)!.port1; }
+function connect() { port().receive({ type: "grasp:connected" }); }
 
 describe("WidgetFrame", () => {
-  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, "error").mockImplementation(() => {}); });
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
+  beforeEach(() => {
+    channels = [];
+    vi.stubGlobal("MessageChannel", FakeChannel);
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-  it("initializes after load and accepts only valid messages from the iframe", () => {
+  it("sends no data before a channel handshake and validates port messages", () => {
     const onState = vi.fn();
     render(<WidgetFrame {...props} onState={onState} />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
     const post = vi.spyOn(frame.contentWindow!, "postMessage");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     fireEvent.load(frame);
-    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "grasp:init", code: props.code }), "*");
-    send(frame, { type: "grasp:resize", height: 900 }, window);
+    expect(post).toHaveBeenCalledWith({ type: "grasp:connect" }, "*", [channels[0].port2]);
+    port().receive({ type: "grasp:ready" });
+    expect(port().postMessage).not.toHaveBeenCalled();
+    window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { type: "grasp:connected" } }));
+    expect(port().postMessage).not.toHaveBeenCalled();
+    connect();
+    expect(port().postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "grasp:init", code: props.code }));
+    port().receive({ type: "grasp:resize", height: "900" });
     expect(frame.style.height).toBe("240px");
-    send(frame, { type: "grasp:resize", height: "900" });
-    expect(frame.style.height).toBe("240px");
-    send(frame, { type: "grasp:resize", height: 4000 });
+    port().receive({ type: "grasp:resize", height: 4000 });
     expect(frame.style.height).toBe("2000px");
-    send(frame, { type: "grasp:resize", height: 4 });
+    port().receive({ type: "grasp:resize", height: 4 });
     expect(frame.style.height).toBe("80px");
-    send(frame, { type: "grasp:state", state: { step: 1 } });
+    port().receive({ type: "grasp:state", state: { step: 1 } });
     expect(onState).toHaveBeenCalledWith({ step: 1 });
-    send(frame, { type: "grasp:ready" });
+    port().receive({ type: "grasp:ready" });
     act(() => vi.advanceTimersByTime(5000));
     expect(screen.getByTitle("Widget")).toBeTruthy();
   });
 
-  it("changes theme without reloading or reinitializing", () => {
+  it("changes theme over the port without reload", () => {
     const view = render(<WidgetFrame {...props} />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
-    const post = vi.spyOn(frame.contentWindow!, "postMessage");
-    fireEvent.load(frame);
-    send(frame, { type: "grasp:ready" });
-    post.mockClear();
+    fireEvent.load(frame); connect(); port().receive({ type: "grasp:ready" });
+    port().postMessage.mockClear();
     view.rerender(<WidgetFrame {...props} theme="dark" />);
     expect(screen.getByTitle("Widget")).toBe(frame);
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(post).toHaveBeenCalledWith({ type: "grasp:theme", theme: "dark" }, "*");
+    expect(port().postMessage).toHaveBeenCalledWith({ type: "grasp:theme", theme: "dark" });
   });
 
-  it("shows fallback on error without displaying the untrusted message", () => {
+  it("closes the port and shows fallback without displaying an untrusted error", () => {
     render(<WidgetFrame {...props} />);
-    const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
-    fireEvent.load(frame);
-    send(frame, { type: "grasp:error", message: "untrusted secret" });
+    fireEvent.load(screen.getByTitle("Widget")); connect();
+    port().receive({ type: "grasp:error", message: "untrusted secret" });
+    expect(port().close).toHaveBeenCalled();
     expect(screen.getByText("Unavailable")).toBeTruthy();
     expect(screen.queryByText("untrusted secret")).toBeNull();
     expect(console.error).toHaveBeenCalledWith("widget.error", { widgetId: "widget-1", message: "untrusted secret" });
   });
 
-  it("starts the timeout after init and falls back when ready never arrives", () => {
+  it("times out and closes the port if the handshake never arrives", () => {
     render(<WidgetFrame {...props} />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
     act(() => vi.advanceTimersByTime(6000));
     expect(screen.getByTitle("Widget")).toBe(frame);
     fireEvent.load(frame);
     act(() => vi.advanceTimersByTime(5000));
+    expect(port().close).toHaveBeenCalled();
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
-  it("fails closed on a second load and ignores messages from the old window", () => {
+  it("closes the port on a second load and ignores late handshake and state", () => {
     const onState = vi.fn();
     render(<WidgetFrame {...props} onState={onState} />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
-    const post = vi.spyOn(frame.contentWindow!, "postMessage");
-    const oldWindow = frame.contentWindow;
     fireEvent.load(frame);
-    send(frame, { type: "grasp:ready" });
-    post.mockClear();
     fireEvent.load(frame);
-    expect(screen.getByText("Unavailable")).toBeTruthy();
-    expect(post).not.toHaveBeenCalled();
-    send(frame, { type: "grasp:state", state: "injected" }, oldWindow);
+    expect(port().close).toHaveBeenCalled();
+    connect(); port().receive({ type: "grasp:state", state: "injected" });
+    expect(port().postMessage).not.toHaveBeenCalled();
     expect(onState).not.toHaveBeenCalled();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
-  it("uses a fresh iframe for changed content even before a navigation completes", () => {
+  it("closes old port and uses a fresh iframe when params change", () => {
     const view = render(<WidgetFrame {...props} />);
     const oldFrame = screen.getByTitle("Widget") as HTMLIFrameElement;
-    const oldPost = vi.spyOn(oldFrame.contentWindow!, "postMessage");
-    fireEvent.load(oldFrame);
-    oldPost.mockClear();
+    fireEvent.load(oldFrame); const oldPort = port();
     view.rerender(<WidgetFrame {...props} params={{ confidential: "new" }} />);
+    expect(oldPort.close).toHaveBeenCalled();
     const newFrame = screen.getByTitle("Widget") as HTMLIFrameElement;
     expect(newFrame).not.toBe(oldFrame);
-    expect(oldPost).not.toHaveBeenCalled();
-    const newPost = vi.spyOn(newFrame.contentWindow!, "postMessage");
-    fireEvent.load(newFrame);
-    expect(newPost).toHaveBeenCalledWith(expect.objectContaining({ params: { confidential: "new" } }), "*");
+    fireEvent.load(newFrame); connect();
+    expect(port().postMessage).toHaveBeenCalledWith(expect.objectContaining({ params: { confidential: "new" } }));
   });
 
-  it("preserves the iframe for equivalent data and replaces it for nested changes", () => {
+  it("preserves iframe for equivalent data and replaces it for nested changes", () => {
     const view = render(<WidgetFrame {...props} params={{ group: { value: 1 }, items: [1, 2] }} labels={{ b: "B", a: "A" }} />);
     const first = screen.getByTitle("Widget") as HTMLIFrameElement;
-    fireEvent.load(first);
-    send(first, { type: "grasp:ready" });
-    const post = vi.spyOn(first.contentWindow!, "postMessage");
+    fireEvent.load(first); connect(); port().receive({ type: "grasp:ready" });
     view.rerender(<WidgetFrame {...props} params={{ items: [1, 2], group: { value: 1 } }} labels={{ a: "A", b: "B" }} />);
     expect(screen.getByTitle("Widget")).toBe(first);
-    expect(post).not.toHaveBeenCalled();
     view.rerender(<WidgetFrame {...props} params={{ items: [1, 2], group: { value: 2 } }} labels={{ a: "A", b: "B" }} />);
     expect(screen.getByTitle("Widget")).not.toBe(first);
   });

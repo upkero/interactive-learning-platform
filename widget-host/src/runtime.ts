@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import * as d3 from "d3";
 import * as ui from "@grasp/primitives/ui";
 import "@grasp/primitives/tokens.css";
-import { isHostToWidget, type InitMessage, type WidgetToHost } from "@grasp/primitives/widget-protocol";
+import { isConnectMessage, isHostToWidget, type InitMessage, type WidgetToHost } from "@grasp/primitives/widget-protocol";
 import { ErrorBoundary } from "./ErrorBoundary";
 import "./style.css";
 
@@ -18,7 +18,8 @@ const runtimeConfig = (window as Window & { __GRASP_PARENT_ORIGINS__?: string })
 const parentOrigins = new Set((runtimeConfig ?? import.meta.env.VITE_PARENT_ORIGINS ?? "").split(",").map((origin: string) => origin.trim()).filter(Boolean));
 const harness = window.parent === window;
 const outbox: WidgetToHost[] = [];
-let parentOrigin: string | null = null;
+let parentPort: MessagePort | null = null;
+let initialized = false;
 let revision = 0;
 let moduleUrl: string | null = null;
 const container = document.getElementById("root");
@@ -27,7 +28,7 @@ const root = createRoot(container);
 
 function post(message: WidgetToHost): void {
   if (harness) outbox.push(message);
-  else if (parentOrigin) window.parent.postMessage(message, parentOrigin);
+  else parentPort?.postMessage(message);
 }
 function fail(error: unknown): void {
   post({ type: "grasp:error", message: error instanceof Error ? error.message : String(error) });
@@ -55,13 +56,22 @@ async function init(message: InitMessage): Promise<void> {
   } catch (error) { if (generation === revision) fail(error); }
 }
 window.addEventListener("message", (event: MessageEvent<unknown>) => {
-  if (harness || event.source !== window.parent || !parentOrigins.has(event.origin) || !isHostToWidget(event.data)) return;
-  if (event.data.type === "grasp:init") {
-    if (parentOrigin !== null && parentOrigin !== event.origin) return;
-    parentOrigin = event.origin;
-    void init(event.data);
-  } else if (parentOrigin === event.origin) document.documentElement.dataset.theme = event.data.theme;
+  if (harness || parentPort || event.source !== window.parent || !parentOrigins.has(event.origin) ||
+      !isConnectMessage(event.data) || event.ports.length !== 1) return;
+  const port = event.ports[0];
+  parentPort = port;
+  port.onmessage = (incoming: MessageEvent<unknown>) => {
+    if (!isHostToWidget(incoming.data)) return;
+    if (incoming.data.type === "grasp:init" && !initialized) {
+      initialized = true;
+      void init(incoming.data);
+    } else if (incoming.data.type === "grasp:theme" && initialized) {
+      document.documentElement.dataset.theme = incoming.data.theme;
+    }
+  };
+  port.postMessage({ type: "grasp:connected" });
 });
+window.addEventListener("pagehide", () => { parentPort?.close(); parentPort = null; });
 window.addEventListener("error", (event) => fail(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => fail(event.reason));
 let lastHeight = -1;

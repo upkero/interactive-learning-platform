@@ -9,6 +9,16 @@ export const ALLOWED_WIDGET_IMPORTS = [
 
 export type WidgetMode = "watch" | "steps" | "predict";
 export type WidgetTheme = "light" | "dark";
+export type ConnectMessage = { type: "grasp:connect" };
+export type ConnectedMessage = { type: "grasp:connected" };
+
+export function isConnectMessage(value: unknown): value is ConnectMessage {
+  return record(value) && value.type === "grasp:connect";
+}
+export function isConnectedMessage(value: unknown): value is ConnectedMessage {
+  return record(value) && value.type === "grasp:connected";
+}
+
 export interface InitMessage {
   type: "grasp:init";
   code: string;
