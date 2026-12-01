@@ -6,7 +6,7 @@ const evil = readFileSync(new URL("./fixtures/evil/probe.js", import.meta.url), 
 const good = `const React = globalThis.__GRASP_DEPS__.react;
 export default function Widget({params, onEvent}) {
   React.useEffect(() => { onEvent(params); }, []);
-  return React.createElement('div', {id: 'widget', style: {height: '125px'}}, 'Hello widget');
+  return React.createElement('div', {id: 'widget', style: {height: '125px', color: 'var(--g-color-text)'}}, 'Hello widget');
 }`;
 
 async function openFrame(page: Page) {
@@ -79,10 +79,19 @@ test("render, state, resize and theme update use the same frame", async ({ page 
   }));
   expect(dimensions).toEqual({ viewport: 125, content: 125 });
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:state" && JSON.stringify(message.state) === '{"value":42}')).toBe(true);
+  const widget = page.frameLocator("iframe").locator("#widget");
+  const lightColor = await widget.evaluate((element) => {
+    element.dataset.identity = "original";
+    return getComputedStyle(element).color;
+  });
   const frame = page.frames().find((frame) => frame.url().startsWith(host));
-  await init(page, good, "dark");
+  await page.evaluate(() => {
+    document.querySelector("iframe")?.contentWindow?.postMessage({ type: "grasp:theme", theme: "dark" }, "*");
+  });
   await expect(page.frameLocator("iframe").locator("html")).toHaveAttribute("data-theme", "dark");
   expect(page.frames().find((item) => item.url().startsWith(host))).toBe(frame);
+  await expect(widget).toHaveAttribute("data-identity", "original");
+  await expect.poll(() => widget.evaluate((element) => getComputedStyle(element).color)).not.toBe(lightColor);
 });
 
 test("render errors are reported and foreign messages are ignored", async ({ page }) => {
