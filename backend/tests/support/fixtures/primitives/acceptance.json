@@ -1,0 +1,543 @@
+{
+  "provenance": "Authored acceptance scenarios from the primitive story and its examples; not a MainPass corpus export.",
+  "cases": [
+    {
+      "id": "array-ops-bubble-sort",
+      "primitive_id": "array-ops",
+      "intent": "Show bubble sorting [6, 2, 4, 1].",
+      "reference_params": {
+        "operation": "bubble",
+        "values": [
+          6,
+          2,
+          4,
+          1
+        ]
+      },
+      "mode": "watch"
+    },
+    {
+      "id": "array-ops-insertion-sort",
+      "primitive_id": "array-ops",
+      "intent": "Explain insertion sort step by step.",
+      "reference_params": {
+        "operation": "insertion",
+        "values": [
+          4,
+          2,
+          3,
+          1
+        ]
+      },
+      "mode": "steps"
+    },
+    {
+      "id": "array-ops-selection-sort",
+      "primitive_id": "array-ops",
+      "intent": "Predict whether a smaller element is found during selection sort.",
+      "reference_params": {
+        "operation": "selection",
+        "values": [
+          5,
+          3,
+          4,
+          1
+        ]
+      },
+      "mode": "predict"
+    },
+    {
+      "id": "graph-messages-tcp-handshake",
+      "primitive_id": "graph-messages",
+      "intent": "Show the TCP three-way handshake.",
+      "reference_params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S"
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "mode": "watch"
+    },
+    {
+      "id": "graph-messages-lost-retry",
+      "primitive_id": "graph-messages",
+      "intent": "Show a lost segment followed by an explicit retry.",
+      "reference_params": {
+        "edges": [
+          {
+            "from": "A",
+            "to": "B"
+          }
+        ],
+        "messages": [
+          {
+            "from": "A",
+            "label": "DATA",
+            "lost": true,
+            "to": "B"
+          },
+          {
+            "from": "A",
+            "label": "DATA retry",
+            "to": "B"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "A",
+            "label": "Sender"
+          },
+          {
+            "id": "B",
+            "label": "Receiver"
+          }
+        ]
+      },
+      "mode": "predict"
+    },
+    {
+      "id": "graph-messages-three-routers",
+      "primitive_id": "graph-messages",
+      "intent": "Explain delivery through three routers.",
+      "reference_params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "R1"
+          },
+          {
+            "from": "R1",
+            "to": "R2"
+          },
+          {
+            "from": "R2",
+            "to": "R3"
+          },
+          {
+            "from": "R3",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "DATA",
+            "to": "R1"
+          },
+          {
+            "from": "R1",
+            "label": "DATA",
+            "to": "R2"
+          },
+          {
+            "from": "R2",
+            "label": "DATA",
+            "to": "R3"
+          },
+          {
+            "from": "R3",
+            "label": "DATA",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "R1",
+            "label": "R1",
+            "role": "router"
+          },
+          {
+            "id": "R2",
+            "label": "R2",
+            "role": "router"
+          },
+          {
+            "id": "R3",
+            "label": "R3",
+            "role": "router"
+          },
+          {
+            "id": "C",
+            "label": "Client"
+          },
+          {
+            "id": "S",
+            "label": "Server"
+          }
+        ]
+      },
+      "mode": "steps"
+    },
+    {
+      "id": "lane-timeline-fcfs",
+      "primitive_id": "lane-timeline",
+      "intent": "Show first-come first-served scheduling.",
+      "reference_params": {
+        "algorithm": "fcfs",
+        "processes": [
+          {
+            "arrival": 0,
+            "duration": 4,
+            "id": "P1"
+          },
+          {
+            "arrival": 1,
+            "duration": 2,
+            "id": "P2"
+          }
+        ],
+        "variant": "schedule"
+      },
+      "mode": "watch"
+    },
+    {
+      "id": "lane-timeline-sjf",
+      "primitive_id": "lane-timeline",
+      "intent": "Compare shortest-job-first after simultaneous arrivals.",
+      "reference_params": {
+        "algorithm": "sjf",
+        "processes": [
+          {
+            "arrival": 0,
+            "duration": 6,
+            "id": "P1"
+          },
+          {
+            "arrival": 0,
+            "duration": 2,
+            "id": "P2"
+          }
+        ],
+        "variant": "schedule"
+      },
+      "mode": "steps"
+    },
+    {
+      "id": "lane-timeline-round-robin",
+      "primitive_id": "lane-timeline",
+      "intent": "Predict the next process under round robin with quantum 2.",
+      "reference_params": {
+        "algorithm": "rr",
+        "processes": [
+          {
+            "arrival": 0,
+            "duration": 5,
+            "id": "P1"
+          },
+          {
+            "arrival": 1,
+            "duration": 3,
+            "id": "P2"
+          }
+        ],
+        "quantum": 2,
+        "variant": "schedule"
+      },
+      "mode": "predict"
+    },
+    {
+      "id": "param-plot-complexity",
+      "primitive_id": "param-plot",
+      "intent": "Compare O(n), O(n log n) and O(n squared).",
+      "reference_params": {
+        "curves": [
+          {
+            "function": "linear",
+            "id": "A",
+            "label": "O(n)"
+          },
+          {
+            "function": "n-log-n",
+            "id": "B",
+            "label": "O(n log n)"
+          },
+          {
+            "function": "quadratic",
+            "id": "C",
+            "label": "O(n²)"
+          }
+        ],
+        "xMax": 10,
+        "xMin": 1
+      },
+      "mode": "predict"
+    },
+    {
+      "id": "param-plot-cache-hit-rate",
+      "primitive_id": "param-plot",
+      "intent": "Show how cache hit rate grows with capacity in a saturation model.",
+      "reference_params": {
+        "curves": [
+          {
+            "function": "hit-rate",
+            "id": "cache",
+            "label": "Cache hit rate",
+            "scale": 4
+          }
+        ],
+        "points": [
+          {
+            "label": "10",
+            "x": 10
+          }
+        ],
+        "xMax": 20,
+        "xMin": 1
+      },
+      "mode": "watch"
+    },
+    {
+      "id": "param-plot-saturation-comparison",
+      "primitive_id": "param-plot",
+      "intent": "Compare two throughput saturation models with scale 2 and 8 over x from 1 to 20, and predict the larger value.",
+      "reference_params": {
+        "curves": [
+          {
+            "id": "A",
+            "label": "scale 2",
+            "function": "throughput",
+            "scale": 2
+          },
+          {
+            "id": "B",
+            "label": "scale 8",
+            "function": "throughput",
+            "scale": 8
+          }
+        ],
+        "xMin": 1,
+        "xMax": 20
+      },
+      "mode": "predict"
+    },
+    {
+      "id": "state-machine-tcp-lifecycle",
+      "primitive_id": "state-machine",
+      "intent": "Show opening and closing a simplified TCP connection.",
+      "reference_params": {
+        "events": [
+          "open",
+          "SYN-ACK",
+          "close",
+          "ACK"
+        ],
+        "initial": "CLOSED",
+        "states": [
+          {
+            "id": "CLOSED",
+            "label": "CLOSED"
+          },
+          {
+            "id": "SYN-SENT",
+            "label": "SYN-SENT"
+          },
+          {
+            "id": "ESTABLISHED",
+            "label": "ESTABLISHED"
+          },
+          {
+            "id": "FIN-WAIT",
+            "label": "FIN-WAIT"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "SYN-SENT"
+          },
+          {
+            "event": "SYN-ACK",
+            "from": "SYN-SENT",
+            "to": "ESTABLISHED"
+          },
+          {
+            "event": "close",
+            "from": "ESTABLISHED",
+            "to": "FIN-WAIT"
+          },
+          {
+            "event": "ACK",
+            "from": "FIN-WAIT",
+            "to": "CLOSED"
+          }
+        ]
+      },
+      "mode": "watch"
+    },
+    {
+      "id": "state-machine-process-states",
+      "primitive_id": "state-machine",
+      "intent": "Explain ready, running and blocked process states.",
+      "reference_params": {
+        "events": [
+          "dispatch",
+          "io",
+          "done"
+        ],
+        "initial": "ready",
+        "layout": "layers",
+        "states": [
+          {
+            "id": "ready",
+            "label": "ready"
+          },
+          {
+            "id": "running",
+            "label": "running"
+          },
+          {
+            "id": "blocked",
+            "label": "blocked"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "dispatch",
+            "from": "ready",
+            "to": "running"
+          },
+          {
+            "event": "io",
+            "from": "running",
+            "to": "blocked"
+          },
+          {
+            "event": "done",
+            "from": "blocked",
+            "to": "ready"
+          }
+        ]
+      },
+      "mode": "steps"
+    },
+    {
+      "id": "state-machine-invalid-event",
+      "primitive_id": "state-machine",
+      "intent": "Demonstrate an event not permitted by an automaton.",
+      "reference_params": {
+        "events": [
+          "start",
+          "start"
+        ],
+        "initial": "off",
+        "states": [
+          {
+            "id": "off",
+            "label": "off"
+          },
+          {
+            "id": "on",
+            "label": "on"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "start",
+            "from": "off",
+            "to": "on"
+          }
+        ]
+      },
+      "mode": "predict"
+    },
+    {
+      "id": "tree-ops-bst-delete",
+      "primitive_id": "tree-ops",
+      "intent": "Explain deleting a BST root with two children.",
+      "reference_params": {
+        "keys": [
+          5,
+          3,
+          7,
+          2,
+          4,
+          6,
+          8
+        ],
+        "kind": "bst",
+        "operations": [
+          {
+            "key": 5,
+            "type": "delete"
+          }
+        ]
+      },
+      "mode": "watch"
+    },
+    {
+      "id": "tree-ops-avl-rotation",
+      "primitive_id": "tree-ops",
+      "intent": "Predict whether inserting 1 changes the root of this AVL tree.",
+      "reference_params": {
+        "keys": [
+          3,
+          2
+        ],
+        "kind": "avl",
+        "operations": [
+          {
+            "key": 1,
+            "type": "insert"
+          }
+        ]
+      },
+      "mode": "predict"
+    },
+    {
+      "id": "tree-ops-min-heap",
+      "primitive_id": "tree-ops",
+      "intent": "Explain min-heap insertion and deletion.",
+      "reference_params": {
+        "keys": [
+          3,
+          8,
+          5
+        ],
+        "kind": "heap",
+        "operations": [
+          {
+            "key": 1,
+            "type": "insert"
+          },
+          {
+            "key": 3,
+            "type": "delete"
+          }
+        ]
+      },
+      "mode": "steps"
+    }
+  ]
+}

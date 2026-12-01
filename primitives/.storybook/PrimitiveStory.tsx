@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { action } from "@storybook/addon-actions";
 import type { Labels } from "../src/core/labels";
 import type {
@@ -65,12 +66,21 @@ export function PrimitiveStory({
     );
   const Component = definition.component;
   return (
-    <Component
-      key={`${definition.id}:${example}`}
-      params={parsed.data}
-      mode={mode ?? selected.mode}
-      labels={labels}
-      onEvent={onEvent}
-    />
+    <Profiler
+      id={definition.id}
+      onRender={(_id, phase, duration) => {
+        window.dispatchEvent(
+          new CustomEvent("grasp:profile", { detail: { phase, duration } })
+        );
+      }}
+    >
+      <Component
+        key={`${definition.id}:${example}`}
+        params={parsed.data}
+        mode={mode ?? selected.mode}
+        labels={labels}
+        onEvent={onEvent}
+      />
+    </Profiler>
   );
 }

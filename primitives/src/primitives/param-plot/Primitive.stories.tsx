@@ -1,0 +1,22 @@
+import type { Meta, StoryObj } from "@storybook/react";
+import { PrimitiveStory } from "../../../.storybook/PrimitiveStory";
+import { paramPlot } from "./index";
+const meta = {
+  title: "Primitives/param-plot",
+  component: PrimitiveStory,
+  args: { definition: paramPlot, example: paramPlot.examples[0].name },
+  argTypes: {
+    definition: { control: false },
+    example: {
+      control: "select",
+      options: paramPlot.examples.map((e) => e.name),
+    },
+    mode: { control: "inline-radio", options: paramPlot.modes },
+    locale: { control: false },
+    params: { control: "object" },
+  },
+} satisfies Meta<typeof PrimitiveStory>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+export const Complexity: Story = { args: { example: "complexity" } };
+export const CacheHitRate: Story = { args: { example: "cache-hit-rate" } };

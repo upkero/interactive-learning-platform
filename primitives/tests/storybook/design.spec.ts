@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 for (const theme of ["light", "dark"] as const) {
   test(`all stories pass axe in ${theme} theme`, async ({ page, request }) => {
+    test.setTimeout(180000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 320, height: 800 });
     const index = await (await request.get("/index.json")).json();
     const stories = (

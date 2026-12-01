@@ -1,4 +1,4 @@
-# Primitive framework (SCRUM-123)
+# Primitive library (SCRUM-123 / SCRUM-129)
 
 The proposed cross-team contract is documented in [ADR-0010](../docs/adr/0010-primitive-contract.md).
 
@@ -70,7 +70,7 @@ checklist in `dist/catalog.json`. Its object shape is:
 { "catalogVersion": 1, "design": {}, "primitives": [] }
 ```
 
-`primitives` contains registered production entries (currently empty). This is
+`primitives` contains six registered production entries. This is
 the published interface: backend consumes `catalog.primitives`, upserts by `id`,
 and maps each `paramsSchema` to `params_schema`. `backend/resources/catalog.json` is an identical
 generated delivery copy. After changing definitions, regenerate and copy:
@@ -101,6 +101,7 @@ also external to the implementation.
 ```sh
 pnpm --filter @grasp/primitives typecheck
 pnpm --filter @grasp/primitives test
+pnpm --filter @grasp/primitives test:coverage
 pnpm --filter @grasp/primitives lint
 pnpm --filter @grasp/primitives check:contrast
 pnpm --filter @grasp/primitives build-storybook
@@ -112,3 +113,72 @@ The browser suite serves the static artifact on 127.0.0.1:6007, tests all demo
 examples across three modes, two locales and two themes, and checks invalid
 parameters and existing UI stories. CI uploads `design-system-storybook`; extract
 and serve it over HTTP (opening index.html via file:// is not supported).
+
+## Production primitives
+
+| ID | Input and behavior | Modes |
+| --- | --- | --- |
+| `array-ops` | Bubble/insertion/selection sorting (1–12 values), binary search (1–16); search displays a sorted copy first | watch, steps, predict |
+| `graph-messages` | 2–8 participants, linked transmissions, loss and explicit retries, up to 20 messages | watch, steps, predict |
+| `tree-ops` | BST, AVL, min heap or B-tree (order 3–5 = maximum children), up to 15 unique initial keys and six insert/delete operations | watch, steps, predict |
+| `state-machine` | 2–12 states, deterministic transitions and an event sequence; an invalid event produces an error frame and stops | watch, steps, predict |
+| `lane-timeline` | FCFS, non-preemptive SJF, Round Robin, or explicit run/wait/lock intervals | watch, steps, predict |
+| `param-plot` | 1–4 named whitelisted curves, domain 1–20, linear/log **horizontal** axis and linear vertical axis | watch, predict |
+
+Every component has its own schema, pure frame builder, SVG scene and Storybook
+examples. Arrays wrap into indexed rows of four cells to keep maximum inputs
+readable on phones; the accessible name includes the full current array. String captions are bounded to 32 characters. Relational constraints
+(unique ids, existing endpoints, interval ordering and plot domain) are checked
+by the frame builder; JSON Schema validation alone does not establish them.
+Consumers must keep the existing fallback/ErrorBoundary contract.
+
+Scheduling uses input order to break equal priorities. Arrivals at the end of
+a Round Robin slice join the queue before the current process is requeued.
+CPU durations are bounded at 20 per process so all dispatch boundaries fit
+within the frame budget. Explicit concurrent intervals are preserved; prediction
+questions ask for the running process only when exactly one exists.
+
+Trees use set semantics: duplicate insertion and deletion of an absent key are
+no-ops. Min-heap deletion accepts a key. B-tree non-root minimum key count is
+`ceil(order / 2) - 1`. Balancing explanations retain the pre-operation snapshot,
+then atomically publish the valid result, so no frame falsely presents an
+unbalanced AVL or underfilled B-tree as a complete state. Empty trees render
+an explicit empty scene. Stable key identities survive movement.
+
+Plot throughput is `factor*x/(x+scale)`, hit rate is
+`factor*(1-exp(-x/scale))`; these are illustrative saturation models, not measured
+system performance. Other functions are `factor*x`, `factor*x*log2(x)`,
+`factor*x*x`, and `factor*2**x`. Arbitrary expressions are never executed.
+Equal maxima use a dedicated answer option with relative tolerance `1e-9`.
+
+Prediction questions are selected evenly with `pickQuestions`, without mutating
+the frame sequence. Dynamic answer values use optional `labelVars`, an additive
+extension of the existing question-option interface. All interface strings are
+translated; domain labels remain supplied by parameters.
+
+## Acceptance probes
+
+The property tests check every frame against structural invariants, independent
+final results, deterministic output and `MAX_FRAMES`. CI enforces 90% coverage
+per frame-builder file for lines, statements, functions and branches.
+Browser tests exercise every example/mode with both locales, themes and widths
+320/800, reduced motion and keyboard prediction, plus axe and screenshots.
+Maximum-size array and graph stories emit development-only React Profiler
+measurements; the browser suite attaches update durations and checks the 16ms
+budget in its reference environment. Initial mounting is measured separately
+from navigation updates.
+
+`backend/tests/support/fixtures/primitives/acceptance.json` contains three authored
+reference intents per family. Unit tests validate all 18 references against the
+published schemas. They are **not** MainPass-generated corpus measurements.
+To probe the actual ConfigAssembler with the configured model (no DB required):
+
+```sh
+cd backend
+RUN_PRIMITIVES_LIVE=1 uv run pytest -m live tests/live/test_primitives_live.py -v
+```
+
+This explicit live run requires an available provider and can incur model usage.
+It is excluded from normal CI and must not be reported as passed when skipped.
+The current research corpus lives in the separate coverage-research work; repeat
+acceptance with reviewed corpus intents when integrating those results.

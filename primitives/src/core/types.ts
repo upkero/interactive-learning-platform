@@ -27,7 +27,11 @@ export interface PredictQuestion {
   id: string;
   promptKey: string;
   promptVars?: LabelVariables;
-  options: readonly { id: string; labelKey: string }[];
+  options: readonly {
+    id: string;
+    labelKey: string;
+    labelVars?: LabelVariables;
+  }[];
   correctId: string;
   explanationKey?: string;
 }
