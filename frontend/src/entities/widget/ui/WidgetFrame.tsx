@@ -51,11 +51,9 @@ function jsonKey(value: unknown): string | undefined {
 let frameSequence = 0;
 
 export function WidgetFrame(props: WidgetFrameProps) {
-  // New content gets a fresh browsing context; no init is sent to an existing one.
-  const paramsKey = jsonKey(props.params) ?? props.params;
-  const labelsKey = jsonKey(props.labels) ?? props.labels;
+  // Code and origin changes require a fresh browsing context.
   const instance = useMemo(() => ++frameSequence, [
-    props.widgetId, props.code, paramsKey, props.mode, labelsKey, props.locale, props.widgetsOrigin,
+    props.widgetId, props.code, props.widgetsOrigin,
   ]);
   return <WidgetFrameInstance key={instance} {...props} />;
 }
@@ -94,6 +92,7 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
   const connect = useCallback(() => {
     const target = frame.current?.contentWindow;
     if (!target || failed.current) return;
+    clearTimer();
     const channel = new MessageChannel();
     port.current = channel.port1;
     channel.port1.onmessage = (event: MessageEvent<unknown>) => {
@@ -132,7 +131,25 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     target.postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
   }, [clearTimer, fail]);
 
-  useEffect(() => () => { clearTimer(); closePort(); }, [clearTimer, closePort]);
+  useEffect(() => {
+    if (!loaded.current) timer.current = setTimeout(() => fail("Widget load timeout"), READY_TIMEOUT_MS);
+    return () => { clearTimer(); closePort(); };
+  }, [clearTimer, closePort, fail]);
+
+  const paramsKey = jsonKey(props.params) ?? props.params;
+  const labelsKey = jsonKey(props.labels) ?? props.labels;
+  const previousData = useRef({ paramsKey, labelsKey, mode: props.mode, locale: props.locale });
+  useEffect(() => {
+    const old = previousData.current;
+    previousData.current = { paramsKey, labelsKey, mode: props.mode, locale: props.locale };
+    if (!connected.current || failed.current ||
+        (old.paramsKey === paramsKey && old.labelsKey === labelsKey && old.mode === props.mode && old.locale === props.locale)) return;
+    try {
+      port.current?.postMessage({ type: "grasp:update", params: props.params, mode: props.mode, labels: props.labels, locale: props.locale });
+    } catch {
+      fail("Widget update could not be sent");
+    }
+  }, [paramsKey, labelsKey, props.mode, props.locale, fail]);
 
   const previousTheme = useRef(theme);
   useEffect(() => {

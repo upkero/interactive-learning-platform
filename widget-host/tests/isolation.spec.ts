@@ -153,3 +153,18 @@ test("empty content reports its initial height after a delayed connection", asyn
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:ready")).toBe(true);
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:resize" && message.height === 0)).toBe(true);
 });
+
+
+test("updates sent while the module imports reach the initial render", async ({ page }) => {
+  await openFrame(page);
+  await init(page, `await new Promise(resolve => setTimeout(resolve, 500));
+    const React = globalThis.__GRASP_DEPS__.react;
+    export default function Widget({params, labels, mode}) {
+      return React.createElement('span', { id: 'late' }, params.value + ':' + labels.text + ':' + mode);
+    }`);
+  await page.evaluate(() => (window as unknown as { port: MessagePort }).port.postMessage({
+    type: 'grasp:update', params: { value: 'latest' }, mode: 'steps', labels: { text: 'updated' }, locale: 'ru',
+  }));
+  await expect(page.frameLocator('iframe').locator('#late')).toHaveText('latest:updated:steps');
+  await expect(page.frameLocator('iframe').locator('html')).toHaveAttribute('lang', 'ru');
+});

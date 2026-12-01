@@ -83,11 +83,17 @@ describe("WidgetFrame", () => {
   it("times out and closes the port if the handshake never arrives", () => {
     render(<WidgetFrame {...props} />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
-    act(() => vi.advanceTimersByTime(6000));
+    act(() => vi.advanceTimersByTime(4000));
     expect(screen.getByTitle("Widget")).toBe(frame);
     fireEvent.load(frame);
     act(() => vi.advanceTimersByTime(5000));
     expect(port().close).toHaveBeenCalled();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+  });
+
+  it("falls back if the iframe never loads", () => {
+    render(<WidgetFrame {...props} />);
+    act(() => vi.advanceTimersByTime(5000));
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
@@ -129,28 +135,51 @@ describe("WidgetFrame", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
-  it("closes old port and uses a fresh iframe when params change", () => {
+  it("updates data over the same port and replaces the instance for code changes", () => {
     const view = render(<WidgetFrame {...props} />);
-    const oldFrame = screen.getByTitle("Widget") as HTMLIFrameElement;
-    fireEvent.load(oldFrame); const oldPort = port();
-    view.rerender(<WidgetFrame {...props} params={{ confidential: "new" }} />);
-    expect(oldPort.close).toHaveBeenCalled();
-    oldPort.receive({ type: "grasp:connected" });
-    expect(oldPort.postMessage).not.toHaveBeenCalled();
-    const newFrame = screen.getByTitle("Widget") as HTMLIFrameElement;
-    expect(newFrame).not.toBe(oldFrame);
-    fireEvent.load(newFrame); connect();
-    expect(port().postMessage).toHaveBeenCalledWith(expect.objectContaining({ params: { confidential: "new" } }));
+    const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
+    fireEvent.load(frame); connect(); port().receive({ type: "grasp:ready" });
+    const original = port(); original.postMessage.mockClear();
+    view.rerender(<WidgetFrame {...props} params={{ nested: 1 }} mode="steps" labels={{ next: "Next" }} locale="ru" />);
+    expect(screen.getByTitle("Widget")).toBe(frame);
+    expect(original.postMessage).toHaveBeenCalledWith({ type: "grasp:update", params: { nested: 1 }, mode: "steps", labels: { next: "Next" }, locale: "ru" });
+    original.postMessage.mockClear();
+    view.rerender(<WidgetFrame {...props} params={{ nested: 1 }} mode="steps" labels={{ next: "Next" }} locale="ru" />);
+    expect(original.postMessage).not.toHaveBeenCalled();
+    view.rerender(<WidgetFrame {...props} code="export default () => 1" />);
+    expect(original.close).toHaveBeenCalled();
+    expect(screen.getByTitle("Widget")).not.toBe(frame);
   });
 
-  it("preserves iframe for equivalent data and replaces it for nested changes", () => {
-    const view = render(<WidgetFrame {...props} params={{ group: { value: 1 }, items: [1, 2] }} labels={{ b: "B", a: "A" }} />);
-    const first = screen.getByTitle("Widget") as HTMLIFrameElement;
-    fireEvent.load(first); connect(); port().receive({ type: "grasp:ready" });
-    view.rerender(<WidgetFrame {...props} params={{ items: [1, 2], group: { value: 1 } }} labels={{ a: "A", b: "B" }} />);
-    expect(screen.getByTitle("Widget")).toBe(first);
-    view.rerender(<WidgetFrame {...props} params={{ items: [1, 2], group: { value: 2 } }} labels={{ a: "A", b: "B" }} />);
+  it.each([
+    { code: "export default () => 1" },
+    { widgetId: "another" },
+    { widgetsOrigin: "https://other.example.com" },
+  ])("creates a new context for identity changes: %j", (change) => {
+    const view = render(<WidgetFrame {...props} />);
+    const first = screen.getByTitle("Widget");
+    fireEvent.load(first); connect();
+    const oldPort = port();
+    view.rerender(<WidgetFrame {...props} {...change} />);
+    expect(oldPort.close).toHaveBeenCalled();
     expect(screen.getByTitle("Widget")).not.toBe(first);
+  });
+
+  it("uses latest data when props change before handshake", () => {
+    const view = render(<WidgetFrame {...props} />);
+    fireEvent.load(screen.getByTitle("Widget"));
+    view.rerender(<WidgetFrame {...props} params={{ value: "latest" }} locale="ru" />);
+    connect();
+    expect(port().postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "grasp:init", params: { value: "latest" }, locale: "ru" }));
+  });
+
+  it("falls back when updated data cannot be cloned", () => {
+    const view = render(<WidgetFrame {...props} />);
+    fireEvent.load(screen.getByTitle("Widget")); connect();
+    port().postMessage.mockImplementationOnce(() => { throw new DOMException("Cannot clone", "DataCloneError"); });
+    view.rerender(<WidgetFrame {...props} params={{ fn: () => {} }} />);
+    expect(port().close).toHaveBeenCalled();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
   it("renders the primitive supplied by the application", () => {

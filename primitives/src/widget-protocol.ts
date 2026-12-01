@@ -28,11 +28,18 @@ export interface InitMessage {
   theme: WidgetTheme;
   locale: string;
 }
+export interface UpdateMessage {
+  type: "grasp:update";
+  params: unknown;
+  mode: WidgetMode;
+  labels: Labels;
+  locale: string;
+}
 export interface ThemeMessage {
   type: "grasp:theme";
   theme: WidgetTheme;
 }
-export type HostToWidget = InitMessage | ThemeMessage;
+export type HostToWidget = InitMessage | UpdateMessage | ThemeMessage;
 export type WidgetToHost =
   | { type: "grasp:ready" }
   | { type: "grasp:resize"; height: number }
@@ -48,16 +55,15 @@ function theme(value: unknown): value is WidgetTheme {
 export function isHostToWidget(value: unknown): value is HostToWidget {
   if (!record(value)) return false;
   if (value.type === "grasp:theme") return theme(value.theme);
+  if (value.type !== "grasp:init" && value.type !== "grasp:update") return false;
   return (
-    value.type === "grasp:init" &&
-    typeof value.code === "string" &&
+    (value.type === "grasp:update" || (typeof value.code === "string" && theme(value.theme))) &&
     Object.hasOwn(value, "params") &&
     (value.mode === "watch" ||
       value.mode === "steps" ||
       value.mode === "predict") &&
     record(value.labels) &&
     Object.values(value.labels).every((label) => typeof label === "string") &&
-    theme(value.theme) &&
     typeof value.locale === "string" &&
     value.locale.length > 0
   );

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import * as d3 from "d3";
 import * as ui from "@grasp/primitives/ui";
 import "@grasp/primitives/tokens.css";
-import { isConnectMessage, isHostToWidget, type InitMessage, type WidgetToHost } from "@grasp/primitives/widget-protocol";
+import { isConnectMessage, isHostToWidget, type InitMessage, type UpdateMessage, type WidgetToHost } from "@grasp/primitives/widget-protocol";
 import { ErrorBoundary } from "./ErrorBoundary";
 import "./style.css";
 
@@ -22,6 +22,9 @@ let parentPort: MessagePort | null = null;
 let initialized = false;
 let revision = 0;
 let moduleUrl: string | null = null;
+type WidgetComponent = React.ComponentType<{ params: unknown; mode: InitMessage["mode"]; labels: InitMessage["labels"]; onEvent: (state: unknown) => void }>;
+let widget: WidgetComponent | null = null;
+let current: InitMessage | UpdateMessage | null = null;
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing widget root");
 const container: HTMLElement = rootElement;
@@ -43,8 +46,18 @@ function Ready({ generation }: { generation: number }): null {
   }, [generation]);
   return null;
 }
+function renderWidget(): void {
+  if (!widget || !current) return;
+  document.documentElement.lang = current.locale;
+  root.render(React.createElement(ErrorBoundary, { key: revision, onError: fail },
+    React.createElement(React.Fragment, null,
+      React.createElement(widget, { params: current.params, mode: current.mode, labels: current.labels, onEvent: (state: unknown) => post({ type: "grasp:state", state }) }),
+      React.createElement(Ready, { generation: revision }))));
+}
 async function init(message: InitMessage): Promise<void> {
   const generation = ++revision;
+  current = message;
+  widget = null;
   document.documentElement.dataset.theme = message.theme;
   document.documentElement.lang = message.locale;
   if (moduleUrl) URL.revokeObjectURL(moduleUrl);
@@ -54,12 +67,13 @@ async function init(message: InitMessage): Promise<void> {
     const module: { default?: unknown } = await import(/* @vite-ignore */ url);
     if (generation !== revision) return;
     if (typeof module.default !== "function") throw new Error("Widget module has no default component");
-    const Widget = module.default as React.ComponentType<{ params: unknown; mode: InitMessage["mode"]; labels: InitMessage["labels"]; onEvent: (state: unknown) => void }>;
-    root.render(React.createElement(ErrorBoundary, { key: generation, onError: fail },
-      React.createElement(React.Fragment, null,
-        React.createElement(Widget, { params: message.params, mode: message.mode, labels: message.labels, onEvent: (state: unknown) => post({ type: "grasp:state", state }) }),
-        React.createElement(Ready, { generation }))));
+    widget = module.default as WidgetComponent;
+    renderWidget();
   } catch (error) { if (generation === revision) fail(error); }
+}
+function update(message: UpdateMessage): void {
+  current = message;
+  renderWidget();
 }
 window.addEventListener("message", (event: MessageEvent<unknown>) => {
   if (harness || parentPort || event.source !== window.parent || !parentOrigins.has(event.origin) ||
@@ -71,6 +85,8 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
     if (incoming.data.type === "grasp:init" && !initialized) {
       initialized = true;
       void init(incoming.data);
+    } else if (incoming.data.type === "grasp:update" && initialized) {
+      update(incoming.data);
     } else if (incoming.data.type === "grasp:theme" && initialized) {
       document.documentElement.dataset.theme = incoming.data.theme;
     }

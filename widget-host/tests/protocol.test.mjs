@@ -11,6 +11,13 @@ test('validates message fields before accepting messages', () => {
     assert.equal(isHostToWidget({ ...init, ...patch }), false);
   }
   assert.equal(isHostToWidget({ type: 'grasp:theme', theme: 'dark' }), true);
+  const update = { type: 'grasp:update', params: { value: 2 }, mode: 'steps', labels: { hello: 'Hi' }, locale: 'ru' };
+  assert.equal(isHostToWidget(update), true);
+  for (const patch of [{ mode: 'bad' }, { labels: null }, { locale: '' }]) {
+    assert.equal(isHostToWidget({ ...update, ...patch }), false);
+  }
+  const { params, ...missingParams } = update;
+  assert.equal(isHostToWidget(missingParams), false);
   assert.equal(isWidgetToHost({ type: 'grasp:resize', height: Infinity }), false);
   assert.equal(isWidgetToHost({ type: 'grasp:resize', height: 300 }), true);
   assert.equal(isWidgetToHost({ type: 'grasp:state' }), false);
