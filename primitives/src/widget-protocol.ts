@@ -55,9 +55,11 @@ function theme(value: unknown): value is WidgetTheme {
 export function isHostToWidget(value: unknown): value is HostToWidget {
   if (!record(value)) return false;
   if (value.type === "grasp:theme") return theme(value.theme);
-  if (value.type !== "grasp:init" && value.type !== "grasp:update") return false;
+  if (value.type !== "grasp:init" && value.type !== "grasp:update")
+    return false;
   return (
-    (value.type === "grasp:update" || (typeof value.code === "string" && theme(value.theme))) &&
+    (value.type === "grasp:update" ||
+      (typeof value.code === "string" && theme(value.theme))) &&
     Object.hasOwn(value, "params") &&
     (value.mode === "watch" ||
       value.mode === "steps" ||
