@@ -42,20 +42,32 @@ export function isHostToWidget(value: unknown): value is HostToWidget {
     value.type === "grasp:init" &&
     typeof value.code === "string" &&
     Object.hasOwn(value, "params") &&
-    (value.mode === "watch" || value.mode === "steps" || value.mode === "predict") &&
+    (value.mode === "watch" ||
+      value.mode === "steps" ||
+      value.mode === "predict") &&
     record(value.labels) &&
     Object.values(value.labels).every((label) => typeof label === "string") &&
     theme(value.theme) &&
-    typeof value.locale === "string" && value.locale.length > 0
+    typeof value.locale === "string" &&
+    value.locale.length > 0
   );
 }
 export function isWidgetToHost(value: unknown): value is WidgetToHost {
   if (!record(value)) return false;
   switch (value.type) {
-    case "grasp:ready": return true;
-    case "grasp:resize": return typeof value.height === "number" && Number.isFinite(value.height) && value.height >= 0;
-    case "grasp:error": return typeof value.message === "string";
-    case "grasp:state": return Object.hasOwn(value, "state");
-    default: return false;
+    case "grasp:ready":
+      return true;
+    case "grasp:resize":
+      return (
+        typeof value.height === "number" &&
+        Number.isFinite(value.height) &&
+        value.height >= 0
+      );
+    case "grasp:error":
+      return typeof value.message === "string";
+    case "grasp:state":
+      return Object.hasOwn(value, "state");
+    default:
+      return false;
   }
 }
