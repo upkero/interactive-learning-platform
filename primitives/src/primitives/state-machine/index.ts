@@ -9,7 +9,7 @@ export const stateMachine = definePrimitive({
   version: "1.0.0",
   title: "Finite state machine",
   description:
-    "A deterministic automaton with up to twelve named states. Applies an event sequence and explicitly stops on missing transitions. Circular or layered layout; no probabilistic or nondeterministic transitions.",
+    "State transitions of a single protocol endpoint (for example the TCP lifecycle) or operating-system process. A deterministic automaton with up to twelve named states and explicit events; stops on missing transitions. Circular or layered layout. For transmissions between participants use graph-messages; not for probabilistic or nondeterministic transitions.",
   paramsSchema,
   modes,
   labelKeys: [
@@ -24,7 +24,8 @@ export const stateMachine = definePrimitive({
   examples: [
     {
       name: "tcp-lifecycle",
-      intent: "Show opening and closing a simplified TCP connection.",
+      intent:
+        "Show the state transitions of one TCP endpoint: CLOSED -> SYN-SENT -> ESTABLISHED -> FIN-WAIT -> CLOSED, triggered by open, SYN-ACK, close and ACK. Highlight the current state and the transition taken for each event.",
       mode: "watch",
       params: {
         states: [

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
+from evals.primitives_corpus import load_cases
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.widgets import PrimitiveRecord
@@ -24,7 +25,12 @@ from src.app.services.solver.resolver.config_assembler import ConfigAssembler
 
 BACKEND = Path(__file__).resolve().parents[2]
 CATALOG = json.loads((BACKEND / "resources/catalog.json").read_text())
-CASES = json.loads((BACKEND / "tests/support/fixtures/primitives/acceptance.json").read_text())["cases"]
+CORPUS_CASES = os.environ.get("PRIMITIVES_CORPUS_CASES")
+CASES = (
+    load_cases(Path(CORPUS_CASES))
+    if CORPUS_CASES
+    else json.loads((BACKEND / "tests/support/fixtures/primitives/acceptance.json").read_text())["cases"]
+)
 pytestmark = [
     pytest.mark.live,
     pytest.mark.skipif(
@@ -60,8 +66,9 @@ async def test_real_model_builds_valid_published_config(case: dict[str, Any]) ->
             ref="w1",
             kind="widget",
             intent=case["intent"],
-            source_span=case["intent"],
+            source_span=case.get("source_span", case["intent"]),
             mode_hint=case["mode"],
+            params_hint=case.get("params_hint"),
         )
         result = await assembler.build(directive)
         assert isinstance(result, ValidConfig), "model did not produce a configuration"

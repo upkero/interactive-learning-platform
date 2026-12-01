@@ -163,6 +163,12 @@ final results, deterministic output and `MAX_FRAMES`. CI enforces 90% coverage
 per frame-builder file for lines, statements, functions and branches.
 Browser tests exercise every example/mode with both locales, themes and widths
 320/800, reduced motion and keyboard prediction, plus axe and screenshots.
+Each example/mode saves its initial screenshot for every locale/theme/width
+combination, plus the first prediction question when present. SVG text is checked
+against viewport bounds. Files are grouped under
+`test-results/screenshots/primitives/<id>/<example>/<mode>/`; the HTML Playwright
+report includes the same images as attachments. These are review artifacts,
+not approved visual baselines: inspect them for overlaps and legibility.
 Maximum-size array and graph stories emit development-only React Profiler
 measurements; the browser suite attaches update durations and checks the 16ms
 budget in its reference environment. Initial mounting is measured separately
@@ -182,3 +188,69 @@ This explicit live run requires an available provider and can incur model usage.
 It is excluded from normal CI and must not be reported as passed when skipped.
 The current research corpus lives in the separate coverage-research work; repeat
 acceptance with reviewed corpus intents when integrating those results.
+
+### Completing the corpus criterion
+
+The local `feat/SCRUM-114-mvp-proposals` research snapshot contains
+`hypotheses.jsonl`, not a MainPass export. Its README explicitly says SCRUM-116
+has not run. In addition, its existing full-fit labels do not supply three
+suitable intents for every primitive. Do not relabel those hypotheses as real
+model output or copy the authored smoke cases into the corpus.
+
+Once research 3.1 supplies the real export and reviewed fit labels, prepare a
+separate corpus suite without changing the existing smoke scenarios. From
+`backend`, run:
+
+```sh
+uv run python -m evals.primitives_corpus \
+  --intents /path/to/research/intents.jsonl \
+  --labels /path/to/research/labels.csv \
+  --output /tmp/grasp-primitives-corpus-cases.json
+PRIMITIVES_CORPUS_CASES=/tmp/grasp-primitives-corpus-cases.json \
+  RUN_PRIMITIVES_LIVE=1 uv run pytest -m live tests/live/test_primitives_live.py \
+  -v --junitxml=/tmp/grasp-primitives-corpus-live.xml
+```
+
+The JSONL starts with a header containing `provenance: "main_pass"`, `model`
+and `prompt_sha`. Each following row contains `intent_id`, `chapter_id`, `intent`
+and `source_span`, optionally `mode_hint` and `params_hint`. The CSV has
+`intent_id,candidate,fit` columns. Labels must be reviewed against the current
+implementations: e.g. a directory traversal is not a BST insertion/deletion.
+The adapter selects three `full` records per primitive deterministically,
+preserves intent text and quotations, and records input hashes. Missing families,
+duplicate ids, absent provenance or hypothetical records fail before API calls.
+Provenance metadata documents the export; it is not proof of authenticity.
+The assembler still chooses freely from the full catalog, without a primitive
+hint derived from the expected label.
+
+### Final local checks and CI
+
+Use Node 22 and pnpm 9, matching CI. From the repository root:
+
+```sh
+npx --yes pnpm@9.15.9 --filter @grasp/primitives typecheck
+npx --yes pnpm@9.15.9 --filter @grasp/primitives lint
+npx --yes pnpm@9.15.9 --filter @grasp/primitives check:contrast
+npx --yes pnpm@9.15.9 --filter @grasp/primitives test:coverage
+npx --yes pnpm@9.15.9 --filter @grasp/primitives build-storybook
+npx --yes pnpm@9.15.9 --filter @grasp/primitives exec playwright install chromium
+npx --yes pnpm@9.15.9 --filter @grasp/primitives test-storybook
+npx --yes pnpm@9.15.9 --filter @grasp/primitives exec playwright show-report
+```
+
+Review the screenshot attachments at 320px and 800px, including prediction
+questions. `test-storybook` starts its static server itself. Browser tests also
+record maximum-size array/graph timings; these measurements are specific to the
+machine running them. CI uploads coverage, screenshots and the Playwright HTML
+report (browser artifacts are uploaded on test failure too).
+
+The latest local sandbox run on 2026-12-01 passed 123 tests outside
+`src/design/checklist.test.ts`, all frame-builder coverage thresholds, typecheck,
+lint, contrast and ten backend corpus/schema checks. The four design-checklist
+tests were excluded from that isolated rerun after two subprocess checks failed
+with `EPERM`; the full suite must still pass in an ordinary terminal/CI.
+The updated screenshot suite and Storybook build could not run in that sandbox
+(`uv_interface_addresses` permission error). Earlier browser results predate the
+expanded screenshot matrix and do not validate it. The authored live smoke suite
+passed 17 cases, then the remaining TCP case after its request was clarified,
+as reported by the developer from their own terminal.

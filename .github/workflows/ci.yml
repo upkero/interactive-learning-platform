@@ -252,10 +252,18 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: design-system-screenshots
           path: primitives/test-results/screenshots
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: storybook-test-report
+          path: primitives/playwright-report
+          if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
   # 4. Docker image builds

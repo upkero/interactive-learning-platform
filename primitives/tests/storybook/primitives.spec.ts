@@ -1,6 +1,6 @@
 import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 interface Entry {
   id: string;
   modes: string[];
@@ -9,6 +9,41 @@ interface Entry {
 const entries: Entry[] = JSON.parse(
   readFileSync("dist/catalog.json", "utf8")
 ).primitives;
+
+async function capture(page: Page, parts: string[], name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  const clipped = await page
+    .getByRole("img")
+    .locator("text")
+    .evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        const box = node.getBoundingClientRect();
+        return box.left < -1 || box.right > window.innerWidth + 1
+          ? [node.textContent]
+          : [];
+      })
+    );
+  expect(clipped, "SVG labels must stay inside the viewport").toEqual([]);
+  const dir = join(
+    process.cwd(),
+    "test-results",
+    "screenshots",
+    "primitives",
+    ...parts
+  );
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${name}.png`);
+  await page.locator(".primitive-preview").screenshot({
+    path,
+    animations: "disabled",
+    caret: "hide",
+  });
+  await test.info().attach([...parts, name].join("/"), {
+    path,
+    contentType: "image/png",
+  });
+}
+
 for (const entry of entries)
   for (const example of entry.examples)
     for (const mode of entry.modes) {
@@ -39,6 +74,9 @@ for (const entry of entries)
                     document.documentElement.scrollWidth <= window.innerWidth
                 )
               ).toBe(true);
+              const parts = [entry.id, example.name, mode];
+              const variant = `${locale}-${theme}-${width}`;
+              await capture(page, parts, variant);
               if (mode === "predict") {
                 const next = page.getByRole("button", {
                   name: locale === "ru" ? "Далее" : "Next",
@@ -48,6 +86,7 @@ for (const entry of entries)
                 for (let i = 0; i < 200; i++) {
                   if (await page.locator("fieldset").count()) {
                     await expect(next).toBeDisabled();
+                    await capture(page, parts, `${variant}-question`);
                     await page.locator("fieldset button").first().focus();
                     await page.keyboard.press("Enter");
                     await expect(next).toBeEnabled();
@@ -62,24 +101,6 @@ for (const entry of entries)
         expect(errors).toEqual([]);
       });
     }
-for (const entry of entries)
-  for (const theme of ["light", "dark"]) {
-    test(`${entry.id}: capture ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width: 800, height: 900 });
-      await page.goto(
-        `/iframe.html?id=primitives-${entry.id}--${entry.examples[0].name}&viewMode=story&globals=locale:ru;theme:${theme}`
-      );
-      await expect(page.getByRole("img")).toBeVisible();
-      const dir = join(process.cwd(), "test-results", "screenshots");
-      mkdirSync(dir, { recursive: true });
-      await page.screenshot({
-        path: join(dir, `${entry.id}-${theme}.png`),
-        fullPage: true,
-      });
-    });
-  }
-
 for (const id of ["array-ops", "graph-messages"])
   test(`${id}: maximum-size update profiling`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

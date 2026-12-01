@@ -9,7 +9,7 @@ export const graphMessages = definePrimitive({
   version: "1.0.0",
   title: "Network messages",
   description:
-    "Ordered transmissions, delivery, loss and explicit retries between up to eight participants. Two-column view for two peers and deterministic force geometry otherwise. Illustrates TCP handshakes and routing; does not simulate a complete network stack.",
+    "Ordered transmissions, delivery, loss and explicit retries between up to eight participants. Two-column view for two peers and deterministic force geometry otherwise. Illustrates TCP message exchanges and routing between participants. For state transitions within one endpoint use state-machine; does not simulate a complete network stack.",
   paramsSchema,
   modes,
   labelKeys: [

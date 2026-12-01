@@ -275,7 +275,7 @@
       "version": "1.0.0"
     },
     {
-      "description": "Ordered transmissions, delivery, loss and explicit retries between up to eight participants. Two-column view for two peers and deterministic force geometry otherwise. Illustrates TCP handshakes and routing; does not simulate a complete network stack.",
+      "description": "Ordered transmissions, delivery, loss and explicit retries between up to eight participants. Two-column view for two peers and deterministic force geometry otherwise. Illustrates TCP message exchanges and routing between participants. For state transitions within one endpoint use state-machine; does not simulate a complete network stack.",
       "examples": [
         {
           "intent": "Show the TCP three-way handshake.",
@@ -1034,10 +1034,10 @@
       "version": "1.0.0"
     },
     {
-      "description": "A deterministic automaton with up to twelve named states. Applies an event sequence and explicitly stops on missing transitions. Circular or layered layout; no probabilistic or nondeterministic transitions.",
+      "description": "State transitions of a single protocol endpoint (for example the TCP lifecycle) or operating-system process. A deterministic automaton with up to twelve named states and explicit events; stops on missing transitions. Circular or layered layout. For transmissions between participants use graph-messages; not for probabilistic or nondeterministic transitions.",
       "examples": [
         {
-          "intent": "Show opening and closing a simplified TCP connection.",
+          "intent": "Show the state transitions of one TCP endpoint: CLOSED -> SYN-SENT -> ESTABLISHED -> FIN-WAIT -> CLOSED, triggered by open, SYN-ACK, close and ACK. Highlight the current state and the transition taken for each event.",
           "mode": "watch",
           "name": "tcp-lifecycle",
           "params": {

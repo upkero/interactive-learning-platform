@@ -344,7 +344,7 @@
     {
       "id": "state-machine-tcp-lifecycle",
       "primitive_id": "state-machine",
-      "intent": "Show opening and closing a simplified TCP connection.",
+      "intent": "Show the state transitions of one TCP endpoint: CLOSED -> SYN-SENT -> ESTABLISHED -> FIN-WAIT -> CLOSED, triggered by open, SYN-ACK, close and ACK. Highlight the current state and the transition taken for each event.",
       "reference_params": {
         "events": [
           "open",
