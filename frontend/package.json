@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "lint": "echo ok",
-    "typecheck": "echo ok",
-    "test": "node --test",
+    "lint": "eslint src/entities/widget/ui/WidgetFrame.tsx",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs && vitest run",
     "build": "echo ok"
   },
   "devDependencies": {
@@ -13,6 +13,20 @@
     "remark-directive": "4.0.0",
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
-    "unified": "11.0.5"
+    "unified": "11.0.5",
+    "@testing-library/react": "^16.2.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9",
+    "@typescript-eslint/parser": "^8.50.0",
+    "eslint": "^9.39.0"
+  },
+  "dependencies": {
+    "@grasp/primitives": "workspace:*",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   }
 }
