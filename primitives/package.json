@@ -10,7 +10,8 @@
     "./registry": "./src/registry.ts",
     "./core/labels": "./src/core/labels.ts",
     "./i18n/en.json": "./src/i18n/en.json",
-    "./i18n/ru.json": "./src/i18n/ru.json"
+    "./i18n/ru.json": "./src/i18n/ru.json",
+    "./widget-protocol": "./src/widget-protocol.ts"
   },
   "scripts": {
     "lint": "pnpm lint:styles && pnpm lint:code && pnpm format:check",

@@ -1,0 +1,61 @@
+import type { Labels } from "./core/labels";
+
+export const ALLOWED_WIDGET_IMPORTS = [
+  "react",
+  "react/jsx-runtime",
+  "d3",
+  "@grasp/primitives/ui",
+] as const;
+
+export type WidgetMode = "watch" | "steps" | "predict";
+export type WidgetTheme = "light" | "dark";
+export interface InitMessage {
+  type: "grasp:init";
+  code: string;
+  params: unknown;
+  mode: WidgetMode;
+  labels: Labels;
+  theme: WidgetTheme;
+  locale: string;
+}
+export interface ThemeMessage {
+  type: "grasp:theme";
+  theme: WidgetTheme;
+}
+export type HostToWidget = InitMessage | ThemeMessage;
+export type WidgetToHost =
+  | { type: "grasp:ready" }
+  | { type: "grasp:resize"; height: number }
+  | { type: "grasp:error"; message: string }
+  | { type: "grasp:state"; state: unknown };
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function theme(value: unknown): value is WidgetTheme {
+  return value === "light" || value === "dark";
+}
+export function isHostToWidget(value: unknown): value is HostToWidget {
+  if (!record(value)) return false;
+  if (value.type === "grasp:theme") return theme(value.theme);
+  return (
+    value.type === "grasp:init" &&
+    typeof value.code === "string" &&
+    Object.hasOwn(value, "params") &&
+    (value.mode === "watch" || value.mode === "steps" || value.mode === "predict") &&
+    record(value.labels) &&
+    Object.values(value.labels).every((label) => typeof label === "string") &&
+    theme(value.theme) &&
+    typeof value.locale === "string" && value.locale.length > 0
+  );
+}
+export function isWidgetToHost(value: unknown): value is WidgetToHost {
+  if (!record(value)) return false;
+  switch (value.type) {
+    case "grasp:ready": return true;
+    case "grasp:resize": return typeof value.height === "number" && Number.isFinite(value.height) && value.height >= 0;
+    case "grasp:error": return typeof value.message === "string";
+    case "grasp:state": return Object.hasOwn(value, "state");
+    default: return false;
+  }
+}
