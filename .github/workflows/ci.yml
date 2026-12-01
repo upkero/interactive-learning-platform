@@ -279,6 +279,7 @@ jobs:
           docker logs grasp-widget-host-test
           exit 1
       - run: pnpm --filter @grasp/widget-host test:e2e
+      - run: pnpm --filter @grasp/widget-host exec playwright test -c parent-csp.config.ts
       - run: pnpm --filter @grasp/widget-host exec playwright test -c frame-e2e.spec.config.ts
 
   # ---------------------------------------------------------------------------
