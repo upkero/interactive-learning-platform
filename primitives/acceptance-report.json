@@ -1,0 +1,358 @@
+{
+  "schema_version": 1,
+  "story": "SCRUM-129",
+  "subtasks": [
+    "SCRUM-130",
+    "SCRUM-131",
+    "SCRUM-132",
+    "SCRUM-133",
+    "SCRUM-134",
+    "SCRUM-135",
+    "SCRUM-136"
+  ],
+  "tested_implementation_commit": "6e9b686",
+  "date": "2026-12-01",
+  "unit_suite": {
+    "tests": 127,
+    "status": "passed_reported_by_developer",
+    "evidence": "Developer reported completion of test:coverage in their terminal; coverage-summary.json was inspected. The agent sandbox rerun passed 123 tests outside the four-test design-checklist file; two subprocess checks in that file failed with EPERM inside the sandbox."
+  },
+  "coverage": {
+    "array-ops": {
+      "lines": {
+        "total": 110,
+        "covered": 110,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 4,
+        "covered": 4,
+        "skipped": 0,
+        "pct": 100
+      },
+      "statements": {
+        "total": 110,
+        "covered": 110,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 38,
+        "covered": 38,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "graph-messages": {
+      "lines": {
+        "total": 89,
+        "covered": 89,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 1,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 100
+      },
+      "statements": {
+        "total": 89,
+        "covered": 89,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 32,
+        "covered": 32,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "lane-timeline": {
+      "lines": {
+        "total": 95,
+        "covered": 94,
+        "skipped": 0,
+        "pct": 98.94
+      },
+      "functions": {
+        "total": 2,
+        "covered": 2,
+        "skipped": 0,
+        "pct": 100
+      },
+      "statements": {
+        "total": 95,
+        "covered": 94,
+        "skipped": 0,
+        "pct": 98.94
+      },
+      "branches": {
+        "total": 45,
+        "covered": 43,
+        "skipped": 0,
+        "pct": 95.55
+      }
+    },
+    "param-plot": {
+      "lines": {
+        "total": 61,
+        "covered": 61,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 8,
+        "covered": 8,
+        "skipped": 0,
+        "pct": 100
+      },
+      "statements": {
+        "total": 61,
+        "covered": 61,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 31,
+        "covered": 31,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "state-machine": {
+      "lines": {
+        "total": 61,
+        "covered": 61,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 1,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 100
+      },
+      "statements": {
+        "total": 61,
+        "covered": 61,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 16,
+        "covered": 16,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "tree-ops": {
+      "lines": {
+        "total": 293,
+        "covered": 293,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 19,
+        "covered": 19,
+        "skipped": 0,
+        "pct": 100
+      },
+      "statements": {
+        "total": 293,
+        "covered": 293,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 145,
+        "covered": 143,
+        "skipped": 0,
+        "pct": 98.62
+      }
+    }
+  },
+  "coverage_total": {
+    "lines": {
+      "total": 709,
+      "covered": 708,
+      "skipped": 0,
+      "pct": 99.85
+    },
+    "statements": {
+      "total": 709,
+      "covered": 708,
+      "skipped": 0,
+      "pct": 99.85
+    },
+    "functions": {
+      "total": 35,
+      "covered": 35,
+      "skipped": 0,
+      "pct": 100
+    },
+    "branches": {
+      "total": 307,
+      "covered": 303,
+      "skipped": 0,
+      "pct": 98.69
+    },
+    "branchesTrue": {
+      "total": 0,
+      "covered": 0,
+      "skipped": 0,
+      "pct": 100
+    }
+  },
+  "browser": {
+    "status": "passed",
+    "stats": {
+      "total": 110,
+      "expected": 110,
+      "unexpected": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "ok": true
+    },
+    "duration_ms": 190601.398,
+    "started_at": "2026-12-01T11:06:51.938000+00:00",
+    "files": [
+      {
+        "file": "design.spec.ts",
+        "stats": {
+          "total": 8,
+          "expected": 8,
+          "unexpected": 0,
+          "flaky": 0,
+          "skipped": 0,
+          "ok": true
+        }
+      },
+      {
+        "file": "primitives.spec.ts",
+        "stats": {
+          "total": 61,
+          "expected": 61,
+          "unexpected": 0,
+          "flaky": 0,
+          "skipped": 0,
+          "ok": true
+        }
+      },
+      {
+        "file": "showcase.spec.ts",
+        "stats": {
+          "total": 41,
+          "expected": 41,
+          "unexpected": 0,
+          "flaky": 0,
+          "skipped": 0,
+          "ok": true
+        }
+      }
+    ],
+    "evidence": "primitives/playwright-report/index.html (embedded report.json)",
+    "sha256": "605e1f66a721d6d5d6bea8ebc7e1d0c15d3981c9063002dd26de46a5860cded1"
+  },
+  "screenshots": {
+    "initial": 464,
+    "prediction_questions": 152,
+    "total": 616,
+    "dimensions": [
+      320,
+      800
+    ],
+    "locales": [
+      "ru",
+      "en"
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "root": "primitives/test-results/screenshots/primitives",
+    "review": "Developer reported the report available; the agent inspected one Russian dark 320px prediction screenshot per family. Captures are review artifacts, not approved regression baselines."
+  },
+  "performance": {
+    "metric": "React Profiler actualDuration for updates (mounts excluded)",
+    "budget_ms": 16,
+    "measurements": [
+      {
+        "id": "array-ops",
+        "viewport": 800,
+        "durations": [
+          0.2999999988824129,
+          0,
+          0.2000000011175871,
+          0.2000000011175871,
+          0.19999999925494194,
+          0.2000000011175871,
+          0.19999999925494194,
+          0.30000000074505806,
+          0.09999999962747097,
+          0.30000000074505806,
+          0.2000000011175871
+        ],
+        "max_ms": 0.30000000074505806
+      },
+      {
+        "id": "graph-messages",
+        "viewport": 800,
+        "durations": [
+          0.5,
+          0,
+          0.19999999925494194,
+          0.09999999962747097,
+          0.09999999962747097,
+          0.09999999962747097,
+          0.30000000074505806,
+          0.10000000149011612,
+          0.2000000011175871,
+          0.30000000074505806,
+          0.09999999962747097
+        ],
+        "max_ms": 0.5
+      }
+    ],
+    "scope": "Local Chromium run at 800px, reduced motion, one worker; not a universal timing guarantee."
+  },
+  "backend_offline": {
+    "status": "passed",
+    "tests": 10,
+    "scope": "Six corpus-adapter checks plus four synchronous published-schema/reference checks; five unrelated asynchronous catalog-seeding checks excluded in sandbox."
+  },
+  "live_authored_smoke": {
+    "status": "passed_across_two_runs",
+    "cases": 18,
+    "evidence": "User-provided pytest terminal output",
+    "initial_run": {
+      "passed": 17,
+      "failed": 1
+    },
+    "focused_retry": {
+      "passed": 1,
+      "case": "state-machine-tcp-lifecycle",
+      "duration_seconds": 7.47
+    },
+    "note": "The retry followed an explicit one-endpoint state-transition request and updated catalog descriptions. These authored scenarios are not the research corpus."
+  },
+  "static_checks": {
+    "typecheck": "passed",
+    "lint": "passed",
+    "contrast": "passed",
+    "python_ruff": "passed",
+    "corpus_adapter_mypy": "passed"
+  },
+  "remote_ci": "Check the PR for the current GitHub Actions result; this file records local evidence.",
+  "outstanding": [
+    {
+      "criterion": "Three reviewed research-corpus 3.1 intents per primitive",
+      "status": "not_met",
+      "reason": "Available research snapshot contains hypothetical intents, not a MainPass export; full-fit labels do not cover three applicable intents per implemented family. SCRUM-116 output and reviewed labels are required.",
+      "runner": "evals.primitives_corpus + PRIMITIVES_CORPUS_CASES live suite"
+    }
+  ]
+}

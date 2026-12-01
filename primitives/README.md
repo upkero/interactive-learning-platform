@@ -228,14 +228,14 @@ hint derived from the expected label.
 Use Node 22 and pnpm 9, matching CI. From the repository root:
 
 ```sh
-npx --yes pnpm@9.15.9 --filter @grasp/primitives typecheck
-npx --yes pnpm@9.15.9 --filter @grasp/primitives lint
-npx --yes pnpm@9.15.9 --filter @grasp/primitives check:contrast
-npx --yes pnpm@9.15.9 --filter @grasp/primitives test:coverage
-npx --yes pnpm@9.15.9 --filter @grasp/primitives build-storybook
-npx --yes pnpm@9.15.9 --filter @grasp/primitives exec playwright install chromium
-npx --yes pnpm@9.15.9 --filter @grasp/primitives test-storybook
-npx --yes pnpm@9.15.9 --filter @grasp/primitives exec playwright show-report
+pnpm --filter @grasp/primitives typecheck
+pnpm --filter @grasp/primitives lint
+pnpm --filter @grasp/primitives check:contrast
+pnpm --filter @grasp/primitives test:coverage
+pnpm --filter @grasp/primitives build-storybook
+pnpm --filter @grasp/primitives exec playwright install chromium
+pnpm --filter @grasp/primitives test-storybook
+pnpm --filter @grasp/primitives exec playwright show-report
 ```
 
 Review the screenshot attachments at 320px and 800px, including prediction
@@ -244,13 +244,22 @@ record maximum-size array/graph timings; these measurements are specific to the
 machine running them. CI uploads coverage, screenshots and the Playwright HTML
 report (browser artifacts are uploaded on test failure too).
 
-The latest local sandbox run on 2026-12-01 passed 123 tests outside
-`src/design/checklist.test.ts`, all frame-builder coverage thresholds, typecheck,
-lint, contrast and ten backend corpus/schema checks. The four design-checklist
-tests were excluded from that isolated rerun after two subprocess checks failed
-with `EPERM`; the full suite must still pass in an ordinary terminal/CI.
-The updated screenshot suite and Storybook build could not run in that sandbox
-(`uv_interface_addresses` permission error). Earlier browser results predate the
-expanded screenshot matrix and do not validate it. The authored live smoke suite
-passed 17 cases, then the remaining TCP case after its request was clarified,
-as reported by the developer from their own terminal.
+The updated developer-terminal browser run on 2026-12-01 passed **110/110**
+tests without failures, skips or flaky outcomes (190.60 seconds). Its embedded
+Playwright report was inspected and **616** primitive capture files were counted:
+464 initial views and 152 prediction questions. One Russian dark 320px prediction image per
+family was also visually reviewed by the agent. Maximum measured React Profiler
+update durations were 0.30ms for the array and 0.50ms for the graph in that run.
+The inspected coverage artifact reports 99.85% lines overall and at least 98.94%
+lines / 95.55% branches in each frame builder. The developer reported completion
+of the full 127-test unit suite; the agent's isolated sandbox rerun passed 123
+outside the four-test design-checklist file, where subprocess restrictions had
+blocked the full sandbox run. Typecheck, lint, contrast and ten backend
+corpus/schema checks passed locally.
+
+The authored live smoke suite passed 17 cases, then the remaining TCP case after
+its request was clarified, as shown in the developer's terminal output. These
+results do not satisfy the separate research-corpus criterion above. The
+machine-readable evidence and remaining dependency are recorded in
+[`acceptance-report.json`](acceptance-report.json). Current remote CI status is
+shown on the pull request; local results do not establish that status.
