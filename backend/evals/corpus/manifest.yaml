@@ -1,5 +1,12 @@
-# Корпус и кандидаты для предварительного выбора примитивов.
+# Корпус, согласованный набор MVP и кандидаты для расчёта покрытия.
 version: 1
+approved_mvp:
+  - graph-messages
+  - tree-ops
+  - array-ops
+  - lane-timeline
+  - state-machine
+  - param-plot
 candidates:
   graph-messages:
     effort: L

@@ -57,6 +57,7 @@ class Manifest:
     chapters: tuple[Chapter, ...]
     candidates: dict[str, Candidate]
     root: Path
+    approved_mvp: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +125,13 @@ def read_manifest(path: Path) -> Manifest:
         if effort not in EFFORT:
             raise CorpusError(f"{name}: effort must be S, M or L")
         candidates[name] = Candidate(effort, _required(row, "summary", name))
+    approved_mvp = data.get("approved_mvp", [])
+    if not isinstance(approved_mvp, list) or not all(
+        isinstance(name, str) and name in candidates for name in approved_mvp
+    ):
+        raise CorpusError("approved_mvp must be a list of candidate IDs")
+    if len(set(approved_mvp)) != len(approved_mvp):
+        raise CorpusError("approved_mvp must not contain duplicate candidate IDs")
     chapters = []
     for index, row in enumerate(data["chapters"], 1):
         if not isinstance(row, dict):
@@ -145,7 +153,7 @@ def read_manifest(path: Path) -> Manifest:
                 str(row.get("sha256") or ""),
             )
         )
-    return Manifest(tuple(chapters), candidates, path.parent.resolve())
+    return Manifest(tuple(chapters), candidates, path.parent.resolve(), tuple(approved_mvp))
 
 
 def _validate_chapter(chapter: Chapter, root: Path) -> list[str]:
@@ -195,28 +203,39 @@ def read_intents(path: Path, manifest: Manifest) -> IntentSet:
     chapters = {c.id: c for c in manifest.chapters}
     cache: dict[str, list[str]] = {}
     result: dict[str, Intent] = {}
-    metadata: dict[str, str] = {}
-    origin: str | None = None
+    header_provenance: Provenance | None = None
+    prompt_sha = ""
+    model = ""
     for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
         if not line.strip():
             continue
+        context = f"{path}:{number}"
         try:
             row = json.loads(line)
         except json.JSONDecodeError as exc:
-            raise CorpusError(f"{path}:{number}: invalid JSON") from exc
+            raise CorpusError(f"{context}: invalid JSON") from exc
         if not isinstance(row, dict):
-            raise CorpusError(f"{path}:{number}: expected object")
-        if not result and not metadata and "intent_id" not in row:
-            metadata = {key: str(row[key]) for key in ("prompt_sha", "model", "provenance") if key in row}
+            raise CorpusError(f"{context}: expected object")
+        if not result and header_provenance is None and "intent_id" not in row:
+            provenance_value = row.get("provenance")
+            if provenance_value not in ("main_pass", "hypothetical"):
+                raise CorpusError(f"{context}: header provenance must be 'main_pass' or 'hypothetical'")
+            header_provenance = cast(Provenance, provenance_value)
+            if header_provenance == "main_pass":
+                prompt_sha = _required(row, "prompt_sha", context)
+                model = _required(row, "model", context)
             continue
-        context = f"{path}:{number}"
         iid, cid = _required(row, "intent_id", context), _required(row, "chapter_id", context)
         if iid in result or cid not in chapters:
             raise CorpusError(f"{context}: duplicate intent or unknown chapter: {iid}")
-        provenance = row.get("provenance", metadata.get("provenance", "main_pass"))
-        if provenance not in {"main_pass", "hypothetical"} or (origin and provenance != origin):
-            raise CorpusError(f"{context}: invalid or mixed provenance")
-        origin = provenance
+        provenance: Provenance = header_provenance or "hypothetical"
+        if row.get("provenance", header_provenance) != provenance:
+            if header_provenance is None:
+                raise CorpusError(
+                    f"{context}: MainPass requires a provenance='main_pass' header. "
+                    "Each row in a headerless file must declare provenance='hypothetical'."
+                )
+            raise CorpusError(f"{context}: row provenance conflicts with the '{header_provenance}' header")
         description = _required(row, "intent", context)
         span = _required(row, "source_span", context)
         if "source_line" in row:
@@ -226,13 +245,13 @@ def read_intents(path: Path, manifest: Manifest) -> IntentSet:
             lines = cache[cid]
             if not raw_line.isdigit() or not 1 <= int(raw_line) <= len(lines) or span not in lines[int(raw_line) - 1]:
                 raise CorpusError(f"{iid}: source_span not found at source_line")
-        result[iid] = Intent(iid, cid, chapters[cid].discipline, description, span, cast(Provenance, provenance))
+        result[iid] = Intent(iid, cid, chapters[cid].discipline, description, span, provenance)
     if not result:
         raise CorpusError("intent dataset is empty")
     missing = set(chapters) - {row.chapter_id for row in result.values()}
     if missing:
         raise CorpusError(f"chapters without intents: {', '.join(sorted(missing))}")
-    return IntentSet(result, cast(Provenance, origin), metadata.get("prompt_sha", ""), metadata.get("model", ""))
+    return IntentSet(result, header_provenance or "hypothetical", prompt_sha, model)
 
 
 def read_labels(
@@ -326,6 +345,11 @@ def top_other(labels: dict[str, Label]) -> list[tuple[str, int]]:
     return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:5]
 
 
+def _format_coverage(stats: CoverageStats) -> str:
+    values = (stats.cov, stats.cov_plus, *(stats.cov_d[d] for d in sorted(ALLOWED_DISCIPLINES)))
+    return " | ".join("—" if value is None else f"{value:.1%}" for value in values)
+
+
 def render_report(
     manifest: Manifest,
     intents: IntentSet,
@@ -341,24 +365,34 @@ def render_report(
         lines += ["> Это искусственная выборка, не результат MainPass и не измерение реального покрытия.", ""]
     else:
         lines += [
-            f"Источник: MainPass; prompt_sha: {intents.prompt_sha or 'не указан'}; "
-            f"модель: {intents.model or 'не указана'}.",
+            f"Источник: MainPass · prompt_sha: {intents.prompt_sha} · модель: {intents.model}.",
             "",
         ]
     relevant_count = sum(x.candidate != "not_needed" for x in labels.values())
+    columns = " | ".join(("cov", "cov⁺", *sorted(ALLOWED_DISCIPLINES)))
+    alignment = " | ".join(["---:"] * (2 + len(ALLOWED_DISCIPLINES)))
+    lines += [f"Всего намерений: {len(intents.items)}; в расчёте: {relevant_count}.", ""]  # noqa: RUF001
+    if manifest.approved_mvp:
+        approved = coverage(labels, set(manifest.approved_mvp), intents)
+        approved_ids = ", ".join(f"`{name}`" for name in manifest.approved_mvp)
+        lines += [
+            "## Согласованный набор MVP",
+            "",
+            approved_ids,
+            "",
+            f"| {columns} |",
+            f"| {alignment} |",
+            f"| {_format_coverage(approved)} |",
+            "",
+        ]
     lines += [
-        f"Всего намерений: {len(intents.items)}; в расчёте: {relevant_count}.",  # noqa: RUF001
+        "## Шаги жадного выбора",
         "",
-        "| Шаг | Добавлен | cov | cov⁺ | algorithms | databases | networks | os |",
-        "|---:|---|---:|---:|---:|---:|---:|---:|",
+        f"| Шаг | Добавлен | {columns} |",
+        f"| ---: | --- | {alignment} |",
     ]
     for index, step in enumerate(greedy(labels, intents, manifest.candidates), 1):
-        values = [step.stats.cov_d[d] for d in sorted(ALLOWED_DISCIPLINES)]
-        formatted = ["—" if value is None else f"{value:.1%}" for value in values]
-        lines.append(
-            f"| {index} | `{step.candidate}` | {step.stats.cov:.1%} | "
-            f"{step.stats.cov_plus:.1%} | {' | '.join(formatted)} |"
-        )
+        lines.append(f"| {index} | `{step.candidate}` | {_format_coverage(step.stats)} |")
     lines += ["", "## Прочие кандидаты", ""] + (
         [f"- `{name}`: {count}" for name, count in top_other(labels)] or ["Нет."]
     )
