@@ -22,7 +22,13 @@ function configure(t, APP_ORIGIN, VITE_PARENT_ORIGINS) {
   return { configPath, ...result };
 }
 
-for (const value of ["https://app.example:443", "http://app.example:80", "https://APP.example", "https://app.example:65536"]) {
+for (const value of [
+  "https://app.example:443",
+  "http://app.example:80",
+  "https://APP.example",
+  "https://app.example:65536",
+  "https://app..example",
+]) {
   test(`startup rejects ${value} as an app or parent origin`, (t) => {
     const app = configure(t, value, value);
     assert.equal(app.status, 1);

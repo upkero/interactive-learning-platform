@@ -1,9 +1,12 @@
 /** @param {string} value */
 export function isCanonicalHttpOrigin(value) {
-  // Restrict the host to DNS names and IPv4 before substituting it into nginx.
+  if (!URL.canParse(value)) return false;
+
+  const { hostname, origin, protocol } = new URL(value);
+  // CSP host-source syntax requires nonempty host labels.
   return (
-    /^https?:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?$/.test(value) &&
-    URL.canParse(value) &&
-    new URL(value).origin === value
+    (protocol === "http:" || protocol === "https:") &&
+    origin === value &&
+    hostname.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label))
   );
 }
