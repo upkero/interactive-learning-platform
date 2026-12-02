@@ -66,13 +66,15 @@ http://localhost:8000/docs
 Настройте DNS для четырёх имён: `app.<домен>` (приложение и API на `/api/`),
 `widgets.<домен>` (iframe-виджеты), `files.<домен>` (MinIO) и
 `grafana.<домен>` (Grafana). Удалите старую
-DNS-запись отдельного домена API. Например, список имён сертификата:
+DNS-запись отдельного домена API.
 
-В `backend/.env` задайте `WIDGET_APP_ORIGIN=https://app.<домен>` для
-CSP `frame-ancestors` и `WIDGET_PARENT_ORIGINS=https://app.<домен>` для
-проверки отправителя сообщений виджета. Значения должны совпадать с
-реальным origin приложения, без пути и завершающего слэша. В локальном
-Compose host доступен на `http://localhost:8081/host.html`.
+Перед запуском `infra/deploy.sh` добавьте `WIDGET_APP_ORIGIN` и
+`WIDGET_PARENT_ORIGINS` в действующий `backend/.env` и проверьте объединённую
+конфигурацию через `docker compose … config --quiet`. Значения, команда
+проверки и порядок обновления описаны в [инструкции для VPS](infra/README.md).
+В локальном Compose host доступен на `http://localhost:8081/host.html`.
+
+Список имён для TLS-сертификата:
 
 ```bash
 certbot certonly --webroot -w /var/www/certbot --cert-name grasp.example \

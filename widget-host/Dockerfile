@@ -12,6 +12,9 @@ COPY widget-host widget-host
 RUN pnpm --filter @grasp/widget-host build
 
 FROM nginx:1.27-alpine
+RUN apk add --no-cache nodejs
 COPY --from=build /app/widget-host/dist/ /usr/share/nginx/html/
 COPY --from=build /app/widget-host/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY widget-host/src/origin.mjs /usr/local/lib/grasp/src/
+COPY widget-host/scripts/configure-widget-host.mjs /usr/local/lib/grasp/scripts/
 COPY widget-host/nginx/10-configure-widget-host.sh /docker-entrypoint.d/10-configure-widget-host.sh
