@@ -34,20 +34,9 @@ it("preserves every transmission, loss and deterministic layout at all supported
           expect(f[2 + i * 2].stage).toBe(m.lost ? "lost" : "delivered");
           expect(f[1 + i * 2].question).toBeUndefined();
           expect(f[1 + i * 2].captionVars).not.toHaveProperty("loss");
-          const q = f[2 + i * 2].question;
-          if (q) {
-            const nextSender = f[3 + i * 2].message!.from;
-            if (m.lost)
-              expect(q.correctId).toBe(nextSender === m.from ? "yes" : "no");
-            else
-              expect(
-                q.options.find((o) => o.id === q.correctId)!.labelVars!.value
-              ).toBe(nextSender);
-          }
+          expect(f[2 + i * 2].question).toBeUndefined();
         });
-        expect(f.filter((v) => v.question)).toHaveLength(
-          Math.min(10, messages.length - 1)
-        );
+        expect(f.filter((v) => v.question)).toHaveLength(0);
         for (const node of f[0].nodes)
           expect(Number.isFinite(node.x) && Number.isFinite(node.y)).toBe(true);
       }
@@ -103,5 +92,32 @@ it("asks delivery only when a public channel condition determines it", () => {
       channelState === "open" ? "yes" : "no"
     );
     expect(f[2].stage).toBe(channelState === "open" ? "delivered" : "lost");
+  }
+});
+it("does not turn a hidden suffix into a sender/retry question", () => {
+  for (const lost of [false, true]) {
+    const base = {
+      nodes: [
+        { id: "a", label: "A" },
+        { id: "b", label: "B" },
+      ],
+      edges: [{ from: "a", to: "b" }],
+    };
+    const prefix = { from: "a", to: "b", label: "DATA", lost };
+    const same = buildFrames(
+      paramsSchema.parse({
+        ...base,
+        messages: [prefix, { from: "a", to: "b", label: "retry" }],
+      })
+    );
+    const other = buildFrames(
+      paramsSchema.parse({
+        ...base,
+        messages: [prefix, { from: "b", to: "a", label: "anything" }],
+      })
+    );
+    expect(same.slice(0, 3)).toEqual(other.slice(0, 3));
+    expect(same.every((f) => !f.question)).toBe(true);
+    expect(other.every((f) => !f.question)).toBe(true);
   }
 });

@@ -14,7 +14,7 @@ afterEach(cleanup);
 const next = () =>
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-it("keeps future loss out of the sending caption and checks the next sender after the outcome", () => {
+it("asks only when a visible channel condition determines delivery", () => {
   const C = component(graphMessages.id);
   render(
     <C params={graphMessages.examples[1].params} mode="predict" labels={en} />
@@ -29,11 +29,7 @@ it("keeps future loss out of the sending caption and checks the next sender afte
   fireEvent.click(screen.getByRole("button", { name: "No" }));
   expect(screen.getByText("Correct", { exact: true })).toBeInTheDocument();
   next();
-  expect(screen.getByRole("group")).toHaveAccessibleName(
-    "Will the same participant send the next message?"
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-  expect(screen.getByText("Correct", { exact: true })).toBeInTheDocument();
+  expect(screen.queryByRole("group")).not.toBeInTheDocument();
   next();
   expect(screen.getByRole("img")).toHaveAttribute(
     "aria-label",

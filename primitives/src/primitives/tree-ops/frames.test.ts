@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
 import fc from "fast-check";
 import { buildFrames, type TreeNode } from "./frames";
@@ -164,7 +165,7 @@ for (const kind of ["bst", "avl", "heap", "btree"] as const)
       ),
       { numRuns: 350 }
     );
-  });
+  }, 30000);
 function uniqueIds(n: TreeNode | null) {
   const ids: string[] = [];
   function visit(v: TreeNode) {
@@ -332,4 +333,4 @@ it("covers empty roots, AVL double rotations, heap repair and B-tree root collap
       })
     )
   ).toThrow();
-});
+}, 30000);

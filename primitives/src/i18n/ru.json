@@ -56,8 +56,6 @@
   "tree-ops.borrow": "Заимствование ключа через родителя.",
   "tree-ops.merge": "Слияние соседей с разделяющим ключом родителя.",
   "array-ops.target": "Ищем: {target}",
-  "graph-messages.nextSenderQuestion": "Кто отправит следующее сообщение?",
-  "graph-messages.sameSenderQuestion": "Следующее сообщение отправит тот же участник?",
   "lane-timeline.run": "Выполнение",
   "lane-timeline.wait": "Ожидание",
   "lane-timeline.lock": "Блокировка",

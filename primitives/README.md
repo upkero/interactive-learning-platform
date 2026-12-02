@@ -144,8 +144,8 @@ Graph delivery questions require a visible `channelState` (`open` or `blocked`)
 that determines the result; `lost` must agree with this optional condition. The
 condition is shown before the question, and the delivery/loss outcome only on
 the next frame. An arbitrary `lost` flag without a public condition is not a
-prediction question. After a transmission, a question can instead ask who sends
-the next message, rather than asking for the receiver already displayed.
+prediction question. Sender/retry guesses are not generated from hidden future
+messages. Without a visible condition the schedule plays without questions.
 Timeline intervals use solid/diagonal/cross-hatched fills, distinct borders and
 a translated run/wait/lock legend, including while they are active.
 
@@ -182,6 +182,11 @@ extension of the existing question-option interface. All interface strings are
 translated; domain labels remain supplied by parameters.
 
 ## Acceptance probes
+
+ADR-0010 specifies the constraint format/version and validation order. Normative
+frame invariants are in `docs/requirements/primitive-mvp-frames.txt`. Tree models
+are separated into BST, AVL, heap and B-tree modules; the recorder owns snapshots
+and questions, the layout module owns geometry, and `frames.ts` orchestrates them.
 
 The property tests check structural invariants on every frame, complete-operation
 invariants, independent prefix/final results, deterministic output and `MAX_FRAMES`. CI enforces 90% coverage

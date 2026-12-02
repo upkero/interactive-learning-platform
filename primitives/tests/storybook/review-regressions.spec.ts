@@ -28,14 +28,7 @@ test("graph prediction does not disclose delivery or a future sender", async ({
   );
   await next(page).click();
   await expect(page.getByRole("img")).toHaveAttribute("data-stage", "lost");
-  await expect(page.locator("fieldset legend")).toHaveText(
-    "Will the same participant send the next message?"
-  );
-  await expect(next(page)).toBeDisabled();
-  await page.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(page.locator('fieldset [role="status"]')).toContainText(
-    "Correct"
-  );
+  await expect(page.locator("fieldset")).toHaveCount(0);
   await next(page).click();
   await expect(page.getByRole("img")).toHaveAttribute("data-stage", "sending");
   await expect(page.getByRole("img")).toHaveAttribute(
@@ -51,26 +44,20 @@ test("graph prediction does not disclose delivery or a future sender", async ({
   );
 });
 
-test("TCP question predicts the next sender, not the receiver already displayed", async ({
+test("an arbitrary unannotated schedule never asks for an unknown future sender", async ({
   page,
 }) => {
   await page.goto(
-    "/iframe.html?id=primitives-graph-messages--tcp-handshake&viewMode=story&args=mode:predict"
+    "/iframe.html?id=primitives-graph-messages--maximum&viewMode=story&args=mode:predict"
   );
-  await next(page).click();
-  await next(page).click();
-  await expect(page.locator("fieldset legend")).toHaveText(
-    "Who sends the next message?"
-  );
-  await page.getByRole("button", { name: "Value: S", exact: true }).click();
-  await expect(page.locator('fieldset [role="status"]')).toContainText(
-    "Correct"
-  );
-  await next(page).click();
-  await expect(page.getByRole("img")).toHaveAttribute(
-    "aria-label",
-    /Sending SYN-ACK: S → C/
-  );
+  for (let i = 0; i < 41; i++) {
+    await expect(page.locator("fieldset")).toHaveCount(0);
+    if (i < 40) {
+      await expect(next(page)).toBeEnabled();
+      await next(page).click();
+    }
+  }
+  await expect(next(page)).toBeDisabled();
 });
 
 for (const mode of ["watch", "steps", "predict"])

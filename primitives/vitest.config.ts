@@ -7,7 +7,10 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     coverage: {
       provider: "v8",
-      include: ["src/primitives/*/frames.ts"],
+      include: [
+        "src/primitives/*/frames.ts",
+        "src/primitives/tree-ops/{bst,avl,heap,btree,model,trace,layout}.ts",
+      ],
       reporter: ["text", "html", "json-summary"],
       thresholds: {
         perFile: true,

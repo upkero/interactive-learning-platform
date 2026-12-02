@@ -7,7 +7,7 @@ import {
   type SimulationNodeDatum,
 } from "d3-force";
 import type { Frame } from "../../core/types";
-import { ask, binary, finish } from "../shared/model";
+import { binary, finish } from "../shared/model";
 import { paramsSchema, constraints, type Params } from "./schema";
 export interface GraphFrame extends Frame {
   nodes: { id: string; x: number; y: number; label: string }[];
@@ -85,23 +85,6 @@ export function buildFrames(input: Params): GraphFrame[] {
       stage: m.lost ? "lost" : "delivered",
       captionKey: m.lost ? "graph-messages.lost" : "graph-messages.delivered",
       captionVars: { message: m.label, to: m.to },
-      // Ask about the next transmission, never about an outcome or receiver
-      // already shown by the current caption/scene. Arbitrary loss flags are
-      // revealed only as the result, not presented as a guessable future fact.
-      question: p.messages[i + 1]
-        ? m.lost
-          ? binary(
-              `retry-${i}`,
-              "graph-messages.sameSenderQuestion",
-              p.messages[i + 1].from === m.from
-            )
-          : ask(
-              `sender-${i}`,
-              "graph-messages.nextSenderQuestion",
-              p.nodes.map((n) => n.id),
-              p.messages[i + 1].from
-            )
-        : undefined,
     });
   }
   return finish(frames, p.predictQuestions);

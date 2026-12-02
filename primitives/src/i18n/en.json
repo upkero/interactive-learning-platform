@@ -56,8 +56,6 @@
   "tree-ops.borrow": "Borrow a key through the parent.",
   "tree-ops.merge": "Merge siblings with the separating parent key.",
   "array-ops.target": "Target: {target}",
-  "graph-messages.nextSenderQuestion": "Who sends the next message?",
-  "graph-messages.sameSenderQuestion": "Will the same participant send the next message?",
   "lane-timeline.run": "Running",
   "lane-timeline.wait": "Waiting",
   "lane-timeline.lock": "Lock held",
