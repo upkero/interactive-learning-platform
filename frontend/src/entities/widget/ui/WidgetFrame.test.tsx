@@ -135,20 +135,38 @@ describe("WidgetFrame", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
-  it("updates data over the same port and replaces the instance for code changes", () => {
+  it("updates immutable inputs by identity over the same port", () => {
     const view = render(<WidgetFrame {...props} />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
     fireEvent.load(frame); connect(); port().receive({ type: "grasp:ready" });
-    const original = port(); original.postMessage.mockClear();
-    view.rerender(<WidgetFrame {...props} params={{ nested: 1 }} mode="steps" labels={{ next: "Next" }} locale="ru" />);
-    expect(screen.getByTitle("Widget")).toBe(frame);
-    expect(original.postMessage).toHaveBeenCalledWith({ type: "grasp:update", params: { nested: 1 }, mode: "steps", labels: { next: "Next" }, locale: "ru" });
+    const original = port();
     original.postMessage.mockClear();
-    view.rerender(<WidgetFrame {...props} params={{ nested: 1 }} mode="steps" labels={{ next: "Next" }} locale="ru" />);
+    const inputs = { params: { nested: 1 }, mode: "steps", labels: { next: "Next" }, locale: "ru" } as const;
+    view.rerender(<WidgetFrame {...props} {...inputs} />);
+    expect(screen.getByTitle("Widget")).toBe(frame);
+    expect(original.postMessage).toHaveBeenCalledWith({ type: "grasp:update", ...inputs });
+    original.postMessage.mockClear();
+    view.rerender(<WidgetFrame {...props} {...inputs} title="Updated title" />);
     expect(original.postMessage).not.toHaveBeenCalled();
-    view.rerender(<WidgetFrame {...props} code="export default () => 1" />);
-    expect(original.close).toHaveBeenCalled();
-    expect(screen.getByTitle("Widget")).not.toBe(frame);
+    view.rerender(<WidgetFrame {...props} {...inputs} params={{ nested: 1 }} />);
+    expect(original.postMessage).toHaveBeenCalledWith({ type: "grasp:update", ...inputs });
+    expect(screen.getByTitle("Widget")).toBe(frame);
+  });
+
+  it("distinguishes negative and positive zero as params", () => {
+    const view = render(<WidgetFrame {...props} params={-0} />);
+    const frame = screen.getByTitle("Widget");
+    fireEvent.load(frame); connect();
+    const original = port();
+    original.postMessage.mockClear();
+
+    view.rerender(<WidgetFrame {...props} params={0} />);
+
+    expect(screen.getByTitle("Widget")).toBe(frame);
+    expect(original.postMessage).toHaveBeenCalledOnce();
+    const [update] = original.postMessage.mock.calls[0];
+    expect(update.type).toBe("grasp:update");
+    expect(update.params).toBe(0);
   });
 
   it.each([
@@ -156,13 +174,16 @@ describe("WidgetFrame", () => {
     { widgetId: "another" },
     { widgetsOrigin: "https://other.example.com" },
   ])("creates a new context for identity changes: %j", (change) => {
-    const view = render(<WidgetFrame {...props} />);
+    const onState = vi.fn();
+    const view = render(<WidgetFrame {...props} onState={onState} />);
     const first = screen.getByTitle("Widget");
     fireEvent.load(first); connect();
     const oldPort = port();
-    view.rerender(<WidgetFrame {...props} {...change} />);
+    view.rerender(<WidgetFrame {...props} {...change} onState={onState} />);
     expect(oldPort.close).toHaveBeenCalled();
     expect(screen.getByTitle("Widget")).not.toBe(first);
+    oldPort.receive({ type: "grasp:state", state: "stale state" });
+    expect(onState).not.toHaveBeenCalled();
   });
 
   it("uses latest data when props change before handshake", () => {
