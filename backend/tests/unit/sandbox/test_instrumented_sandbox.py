@@ -3,7 +3,7 @@ import logging
 import pytest
 
 from src.app.contracts.sandbox.run import SandboxRunRequest, SandboxRunResult
-from src.app.exceptions.sandbox import SandboxTimeoutError, SandboxUnavailableError
+from src.app.exceptions.sandbox import SandboxInvalidRequestError, SandboxTimeoutError, SandboxUnavailableError
 from src.app.sandbox.instrumented_sandbox import InstrumentedSandbox
 from tests.support.fakes.sandbox import FakeSandbox
 
@@ -17,6 +17,10 @@ def request() -> SandboxRunRequest:
 class CapturedMetrics:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, float]] = []
+        self.counters: list[tuple[str, str, int]] = []
+
+    def increment_counter(self, name: str, *, labels: dict[str, str] | None = None, by: int = 1) -> None:
+        self.counters.append((name, (labels or {})["outcome"], by))
 
     def observe_histogram(
         self,
@@ -35,9 +39,10 @@ class CapturedMetrics:
     ("script", "outcome"),
     [
         (SandboxRunResult(True, "code", (), ("UE5H",), {}), "success"),
-        (SandboxRunResult(False, None, ("error",), (), {}), "rejected"),
+        (SandboxRunResult(False, None, ("error",), (), {}), "render_error"),
         (SandboxTimeoutError(), "timeout"),
-        (SandboxUnavailableError(), "unavailable"),
+        (SandboxUnavailableError(), "unexpected_error"),
+        (SandboxInvalidRequestError(), "invalid_input"),
     ],
 )
 async def test_instrumented_outcome(script: SandboxRunResult | Exception, outcome: str) -> None:
@@ -49,8 +54,9 @@ async def test_instrumented_outcome(script: SandboxRunResult | Exception, outcom
             await instrumented.run(request())
     else:
         assert await instrumented.run(request()) == script
+    assert metrics.counters == [("sandbox.run.requests", outcome, 1)]
     assert len(metrics.calls) == 1
-    assert metrics.calls[0][0:2] == ("sandbox_run_duration_seconds", outcome)
+    assert metrics.calls[0][0:2] == ("sandbox.run.duration_seconds", outcome)
     assert metrics.calls[0][2] >= 0
     await instrumented.close()
     assert fake.closed

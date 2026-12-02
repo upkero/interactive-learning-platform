@@ -11,32 +11,44 @@ declare global {
   }
 }
 
+type RunnerContext = Pick<BrowserContext, 'route' | 'newPage' | 'close'>;
+type RunnerBrowser = Pick<Browser, 'isConnected' | 'close'> & {
+  newContext(options: Parameters<Browser['newContext']>[0]): Promise<RunnerContext>;
+  on(event: 'disconnected', listener: () => void): unknown;
+};
+
 export class WidgetRunner {
-  private browser: Browser | null = null;
+  private browser: RunnerBrowser | null = null;
   private runs = 0;
   private active = 0;
-  private launching: Promise<Browser> | null = null;
+  private launching: Promise<RunnerBrowser> | null = null;
 
-  constructor(private readonly origin: string, private readonly renderTimeoutMs = 5_000) {}
+  constructor(
+    private readonly origin: string,
+    private readonly renderTimeoutMs = 5_000,
+    private readonly launchBrowser: () => Promise<RunnerBrowser> = () => chromium.launch({ chromiumSandbox: true }),
+  ) {}
 
   async run(req: RunRequest, compiledJs: string, signal: AbortSignal): Promise<RunResponse> {
-    const browser = await this.ensureBrowser();
+    signal.throwIfAborted();
+    const browserPending = this.ensureBrowser();
     this.active += 1;
-    let context: BrowserContext;
-    try {
-      context = await browser.newContext({
-      viewport: { width: req.viewport.w, height: req.viewport.h }, serviceWorkers: 'block',
-      });
-    } catch (error) {
-      this.active -= 1;
-      throw error;
-    }
+    let context: RunnerContext | undefined;
+    let closing: Promise<void> | undefined;
+    const abort = () => {
+      if (context) closing ??= context.close().catch(() => undefined);
+    };
     const errors: string[] = [];
     const screenshots: string[] = [];
     const renderMs: number[] = [];
-    const abort = () => { void context.close().catch(() => undefined); };
-    signal.addEventListener('abort', abort, { once: true });
     try {
+      const browser = await browserPending;
+      signal.throwIfAborted();
+      context = await browser.newContext({
+        viewport: { width: req.viewport.w, height: req.viewport.h }, serviceWorkers: 'block',
+      });
+      signal.throwIfAborted();
+      signal.addEventListener('abort', abort, { once: true });
       await context.route('**/*', (route) => {
         const url = route.request().url();
         // Parse the origin, never use startsWith: sandbox.example.attacker is not local.
@@ -79,9 +91,9 @@ export class WidgetRunner {
           screenshots.push(image.toString('base64'));
         } catch (error) {
           ready = false;
-          errors.push(signal.aborted ? 'timeout: sandbox run exceeded 30 s' :
-            renderSignal.aborted ? 'timeout: no grasp:ready' :
-              `render failed: ${error instanceof Error ? error.message : String(error)}`);
+          signal.throwIfAborted();
+          errors.push(renderSignal.aborted ? 'timeout: no grasp:ready' :
+            `render failed: ${error instanceof Error ? error.message : String(error)}`);
           break;
         } finally {
           renderMs.push(Math.round(performance.now() - started));
@@ -91,8 +103,9 @@ export class WidgetRunner {
         console_errors: errors, screenshots, timings: { render_ms: renderMs } };
     } finally {
       signal.removeEventListener('abort', abort);
-      await context.close().catch(() => undefined);
-      this.runs += 1;
+      abort();
+      await closing;
+      if (context) this.runs += 1;
       this.active -= 1;
     }
   }
@@ -114,12 +127,12 @@ export class WidgetRunner {
     }
   }
 
-  private async ensureBrowser(): Promise<Browser> {
-    if (this.browser?.isConnected() && (this.runs < 200 || this.active > 0)) return this.browser;
+  private async ensureBrowser(): Promise<RunnerBrowser> {
     if (this.launching) return this.launching;
+    if (this.browser?.isConnected() && (this.runs < 200 || this.active > 0)) return this.browser;
     this.launching = (async () => {
       await this.browser?.close().catch(() => undefined);
-      this.browser = await chromium.launch({ chromiumSandbox: true });
+      this.browser = await this.launchBrowser();
       const launched = this.browser;
       launched.on('disconnected', () => { if (this.browser === launched) this.browser = null; });
       this.runs = 0;

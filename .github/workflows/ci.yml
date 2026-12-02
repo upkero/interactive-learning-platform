@@ -226,26 +226,38 @@ jobs:
           --security-opt seccomp=infra/playwright-seccomp.json
           --user pwuser -e NODE_ENV=test grasp-sandbox-ci
           node --test sandbox/dist/browser.integration.js
-      - name: Private network, health from a peer and denied egress
+      - name: Worker smoke on the private network and denied sandbox egress
         run: |
           docker network create --internal grasp-sandbox-ci
-          trap 'docker rm -f grasp-sandbox-ci >/dev/null 2>&1 || true; docker network rm grasp-sandbox-ci >/dev/null 2>&1 || true' EXIT
-          docker run -d --name grasp-sandbox-ci --network grasp-sandbox-ci \
-            --network-alias sandbox --memory 1g --cpus 1.5 --pids-limit 512 \
-            --read-only --tmpfs /tmp:size=256m --security-opt no-new-privileges:true \
-            --security-opt seccomp=infra/playwright-seccomp.json \
-            --user pwuser grasp-sandbox-ci
-          ready=0
-          for attempt in $(seq 1 20); do
-            if docker run --rm --network grasp-sandbox-ci \
-              -v "$PWD/backend/src:/app/src:ro" -v "$PWD/backend/tests/support/sandbox_smoke.py:/app/sandbox_smoke.py:ro" \
-              --entrypoint python grasp-backend-sandbox-ci /app/sandbox_smoke.py; then
-              ready=1
-              break
-            fi
-            sleep 1
-          done
-          test "$ready" -eq 1
+          trap 'docker rm -f grasp-sandbox-ci grasp-sandbox-deadline-ci >/dev/null 2>&1 || true; docker network rm grasp-sandbox-ci >/dev/null 2>&1 || true' EXIT
+          start_sandbox() {
+            local name="$1" alias="$2"
+            shift 2
+            docker run -d --name "$name" --network grasp-sandbox-ci \
+              --network-alias "$alias" --memory 1g --cpus 1.5 --pids-limit 512 \
+              --read-only --tmpfs /tmp:size=256m --security-opt no-new-privileges:true \
+              --security-opt seccomp=infra/playwright-seccomp.json \
+              --user pwuser grasp-sandbox-ci "$@"
+          }
+          wait_for_sandbox() {
+            for attempt in $(seq 1 20); do
+              if docker exec "$1" curl -fsS --max-time 1 http://127.0.0.1:3001/health; then
+                return 0
+              fi
+              sleep 1
+            done
+            docker logs "$1"
+            return 1
+          }
+          start_sandbox grasp-sandbox-ci sandbox
+          # Let the total deadline fire before Chromium's per-render timeout.
+          start_sandbox grasp-sandbox-deadline-ci sandbox-deadline node --input-type=module -e \
+            'import { createServer } from "./sandbox/dist/server.js"; await createServer(undefined, 3000).listen({ host: "0.0.0.0", port: 3001 });'
+          wait_for_sandbox grasp-sandbox-ci
+          wait_for_sandbox grasp-sandbox-deadline-ci
+          docker run --rm --network grasp-sandbox-ci \
+            -v "$PWD/backend/tests/support/sandbox_smoke.py:/app/sandbox_smoke.py:ro" \
+            --entrypoint python grasp-backend-sandbox-ci /app/sandbox_smoke.py
           if docker exec grasp-sandbox-ci curl -fsS --max-time 4 https://example.com; then
             echo 'Sandbox unexpectedly reached the public internet'
             exit 1

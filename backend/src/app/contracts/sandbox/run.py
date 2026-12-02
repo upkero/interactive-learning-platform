@@ -24,7 +24,7 @@ class SandboxRunRequest:
     source_tsx: str
     """The TSX source code to compile and render."""
 
-    param_sets: tuple[dict[str, object], ...] = field(default_factory=tuple)
+    param_sets: tuple[dict[str, object], ...] = field(default_factory=lambda: ({},))
     """Parameter sets to render; the service accepts at most three.
 
     The generator sends the usage parameters first and the extra test sets after
@@ -54,12 +54,26 @@ class SandboxRunRequest:
 
     def __post_init__(self) -> None:
         """Freeze the mutable payloads and validate the sandbox limits."""
-        object.__setattr__(self, "param_sets", tuple(self.param_sets))
-        object.__setattr__(self, "labels", dict(self.labels))
-        if len(self.param_sets) > 3:
+        if not isinstance(self.source_tsx, str) or not 1 <= len(self.source_tsx) <= 500_000:
+            raise ValueError("source_tsx must contain 1 to 500000 characters")
+        if self.mode not in ("watch", "steps", "predict"):
+            raise ValueError("mode must be watch, steps or predict")
+        if not isinstance(self.locale, str) or not 2 <= len(self.locale) <= 35:
+            raise ValueError("locale must contain 2 to 35 characters")
+        param_sets = tuple(self.param_sets) or ({},)
+        if len(param_sets) > 3:
             raise ValueError("param_sets: the sandbox renders at most 3 parameter sets")
-        if self.viewport_width <= 0 or self.viewport_height <= 0:
-            raise ValueError("viewport_width and viewport_height must be positive")
+        if any(not isinstance(params, dict) for params in param_sets):
+            raise ValueError("param_sets must contain objects")
+        labels = dict(self.labels)
+        if any(not isinstance(key, str) or not isinstance(value, str) for key, value in labels.items()):
+            raise ValueError("labels must map strings to strings")
+        if type(self.viewport_width) is not int or not 1 <= self.viewport_width <= 1920:
+            raise ValueError("viewport_width must be an integer from 1 to 1920")
+        if type(self.viewport_height) is not int or not 1 <= self.viewport_height <= 1080:
+            raise ValueError("viewport_height must be an integer from 1 to 1080")
+        object.__setattr__(self, "param_sets", tuple(dict(params) for params in param_sets))
+        object.__setattr__(self, "labels", labels)
 
 
 @dataclass(frozen=True, slots=True)

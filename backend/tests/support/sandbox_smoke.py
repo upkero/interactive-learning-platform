@@ -1,33 +1,71 @@
-"""Run from the worker image on sandbox_net; no database or paid API needed."""
+"""Run from the worker image on sandbox_net without a database or paid API."""
 
 import asyncio
 import base64
+import os
 from struct import unpack
+from time import perf_counter
 
 import httpx
 
 from src.app.contracts.sandbox.run import SandboxRunRequest
+from src.app.exceptions.sandbox import SandboxTimeoutError
 from src.app.sandbox.http_sandbox_client import HttpSandboxClient
+
+WIDGET = "export default function Widget({params}) { return <div>{params.value ?? 'ready'}</div> }"
+DEADLINE_SECONDS = 3
+
+
+async def check_pngs(client: HttpSandboxClient, request: SandboxRunRequest, count: int) -> None:
+    result = await client.run(request)
+    assert result.ok, result.console_errors
+    assert not result.console_errors
+    assert len(result.images) == count
+    for image in result.images:
+        png = base64.b64decode(image.data_base64)
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert unpack(">II", png[16:24]) == (request.viewport_width, request.viewport_height)
 
 
 async def main() -> None:
-    async with httpx.AsyncClient(base_url="http://sandbox:3001", timeout=35) as http:
+    url = os.getenv("SANDBOX_SMOKE_URL", "http://sandbox:3001")
+    deadline_url = os.getenv("SANDBOX_SMOKE_DEADLINE_URL", "http://sandbox-deadline:3001")
+    async with httpx.AsyncClient(base_url=url, timeout=35) as http:
         assert (await http.get("/health")).json() == {"status": "ok"}
         client = HttpSandboxClient(client=http)
-        result = await client.run(
-            SandboxRunRequest(
-                source_tsx="export default function Widget({params}) { return <div>{params.value}</div> }",
-                param_sets=({"value": "one"}, {"value": "two"}, {"value": "three"}),
-            )
+        await check_pngs(
+            client,
+            SandboxRunRequest(source_tsx=WIDGET, param_sets=({"value": "one"}, {"value": "two"}, {"value": "three"})),
+            4,
         )
-        assert result.ok, result.console_errors
-        assert not result.console_errors
-        assert len(result.images) == 4
-        for image in result.images:
-            png = base64.b64decode(image.data_base64)
-            assert png[1:4] == b"PNG"
-            assert unpack(">II", png[16:24]) == (800, 500)
-        print("Worker network sandbox smoke: 4 PNG screenshots, no errors")
+        for width, height in ((1, 1), (1920, 1080)):
+            await check_pngs(
+                client, SandboxRunRequest(source_tsx=WIDGET, viewport_width=width, viewport_height=height), 2
+            )
+        result = await client.run(
+            SandboxRunRequest(source_tsx='export default function Widget() { throw Error("boom"); }')
+        )
+        assert not result.ok and result.compiled_js is not None
+        assert any("boom" in error for error in result.console_errors)
+        print("Worker sandbox smoke: 4 PNGs, viewport boundaries, parameterless widgets, runtime error")
+
+    async with httpx.AsyncClient(base_url=deadline_url, timeout=10) as http:
+        client = HttpSandboxClient(client=http)
+        await check_pngs(client, SandboxRunRequest(source_tsx=WIDGET), 2)
+        started = perf_counter()
+        try:
+            await client.run(SandboxRunRequest(source_tsx="export default function Widget() { while (true) {} }"))
+        except SandboxTimeoutError as exc:
+            elapsed = perf_counter() - started
+            assert isinstance(exc.__cause__, httpx.HTTPStatusError)
+            assert exc.__cause__.response.status_code == 504
+            assert exc.__cause__.response.json()["error"] == "timeout"
+            assert DEADLINE_SECONDS - 0.1 <= elapsed < DEADLINE_SECONDS + 1, elapsed
+            print(f"Worker sandbox smoke: HTTP 504 in {elapsed:.3f}s")
+        else:
+            raise AssertionError("The sandbox did not report the HTTP deadline")
+        await check_pngs(client, SandboxRunRequest(source_tsx=WIDGET), 2)
+        print("Worker sandbox smoke: next request rendered successfully")
 
 
 if __name__ == "__main__":

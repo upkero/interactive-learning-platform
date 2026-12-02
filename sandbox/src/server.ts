@@ -1,42 +1,108 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
-import pLimit from 'p-limit';
 import { compileWidget } from './compile.js';
 import { WidgetRunner } from './runner.js';
 import { runRequestSchema, type RunRequest, type RunResponse } from './schema.js';
 import { config, HOST_CSP } from './config.js';
 
-export function createServer(runner = new WidgetRunner(config.origin)) {
+type Runner = Pick<WidgetRunner, 'run' | 'close'>;
+
+type Deadline = {
+  started: number;
+  signal: AbortSignal;
+  expired(): boolean;
+};
+
+export function createServer(
+  runner: Runner = new WidgetRunner(config.origin),
+  totalTimeoutMs = config.totalTimeoutMs,
+) {
   const app = Fastify({ logger: true, bodyLimit: 512 * 1024 });
-  app.addHook('onClose', () => runner.close());
-  const limit = pLimit(config.concurrency);
+  const active = new Set<Promise<void>>();
+  const queued = new Set<() => void>();
+  const deadlines = new WeakMap<FastifyRequest, Deadline>();
+
+  app.addHook('onClose', async () => {
+    await Promise.all(active);
+    await runner.close();
+  });
   void app.register(fastifyStatic, {
     root: config.publicDir, prefix: '/host/',
     setHeaders: (res) => { res.setHeader('Content-Security-Policy', HOST_CSP); },
   });
   app.get('/health', async () => ({ status: 'ok' }));
-  app.post<{ Body: RunRequest }>('/run', { schema: { body: runRequestSchema } }, async (request, reply) => {
-    if (limit.pendingCount >= config.maxQueue) return reply.code(503).send({ error: 'busy' });
-    const started = performance.now();
-    const signal = AbortSignal.timeout(config.totalTimeoutMs);
-    return limit(async (): Promise<RunResponse> => {
+  app.post<{ Body: RunRequest }>('/run', {
+    schema: { body: runRequestSchema },
+    onRequest: (request, reply, done) => {
+      const started = performance.now();
+      const controller = new AbortController();
+      const expire = () => {
+        controller.abort();
+        if (!reply.sent && !reply.raw.destroyed) {
+          if (!request.raw.complete) reply.header('connection', 'close');
+          reply.code(504).send({
+            error: 'timeout',
+            timings: { total_ms: Math.round(performance.now() - started) },
+          });
+        }
+      };
+      const timer = setTimeout(expire, totalTimeoutMs);
+      deadlines.set(request, {
+        started,
+        signal: controller.signal,
+        expired() {
+          if (!controller.signal.aborted && performance.now() - started >= totalTimeoutMs) expire();
+          return controller.signal.aborted;
+        },
+      });
+      reply.raw.once('finish', () => clearTimeout(timer));
+      reply.raw.once('close', () => {
+        clearTimeout(timer);
+        if (!reply.raw.writableFinished) controller.abort();
+      });
+      done();
+    },
+  }, (request, reply) => {
+    const deadline = deadlines.get(request)!;
+    if (deadline.expired()) return reply;
+    if (active.size >= config.concurrency && queued.size >= config.maxQueue) {
+      return reply.code(503).send({ error: 'busy' });
+    }
+
+    const { signal, started } = deadline;
+    const execute = async () => {
+      if (deadline.expired()) return;
       try {
-        if (signal.aborted) throw signal.reason;
-        const compiled = await Promise.race([
-          compileWidget(request.body.source_tsx),
-          new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })),
-        ]);
-        if (!compiled.ok) return { ok: false, compiled_js: null, console_errors: compiled.errors,
-          screenshots: [], timings: { total_ms: Math.round(performance.now() - started) } };
-        const result = await runner.run({ ...request.body, viewport: request.body.viewport ?? { w: 800, h: 500 } },
-          compiled.code, signal);
-        return { ...result, timings: { ...result.timings, total_ms: Math.round(performance.now() - started) } };
+        const compiled = await compileWidget(request.body.source_tsx);
+        if (deadline.expired()) return;
+        const result: RunResponse = compiled.ok
+          ? await runner.run(request.body, compiled.code, signal)
+          : { ok: false, compiled_js: null, console_errors: compiled.errors, screenshots: [], timings: {} };
+        if (!deadline.expired()) {
+          reply.send({ ...result, timings: { ...result.timings, total_ms: Math.round(performance.now() - started) } });
+        }
       } catch (error) {
-        if (!signal.aborted) throw error;
-        return { ok: false, compiled_js: null, console_errors: ['timeout: sandbox run exceeded 30 s'],
-          screenshots: [], timings: { total_ms: Math.round(performance.now() - started) } };
+        if (!deadline.expired()) reply.send(error);
       }
-    });
+    };
+    const cancelQueued = () => { queued.delete(start); };
+    const start = () => {
+      queued.delete(start);
+      signal.removeEventListener('abort', cancelQueued);
+      // A deadline ends the HTTP response, but only completed work frees a slot.
+      const task = execute().finally(() => {
+        active.delete(task);
+        queued.values().next().value?.();
+      });
+      active.add(task);
+    };
+    if (active.size < config.concurrency) {
+      start();
+    } else {
+      queued.add(start);
+      signal.addEventListener('abort', cancelQueued, { once: true });
+    }
+    return reply;
   });
   return app;
 }
