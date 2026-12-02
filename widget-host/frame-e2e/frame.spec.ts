@@ -20,15 +20,23 @@ test("WidgetFrame includes vertical margins in its height and changes theme with
 });
 
 test("WidgetFrame shows fallback when an asynchronous module import never completes", async ({ page }) => {
-  const logs: string[] = [];
-  page.on("console", (message) => { if (message.type() === "error") logs.push(message.text()); });
+  const log = page.waitForEvent("console", {
+    predicate: (message) => message.type() === "error" && message.text().startsWith("widget.error"),
+  });
   const start = Date.now();
   await page.goto("/widget-host/frame-e2e/?stuck=1");
-  await expect(page.getByTitle("Test widget")).toBeAttached();
+  const widget = page.frameLocator("iframe");
+  await expect(widget.locator("body")).toHaveAttribute("data-import-started", "true");
+  await page.getByRole("button", { name: "Dark theme" }).click();
+  await expect(widget.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByRole("alert")).toHaveText("Widget unavailable", { timeout: 10_000 });
   expect(Date.now() - start).toBeGreaterThanOrEqual(5000);
   await expect(page.getByTitle("Test widget")).toHaveCount(0);
-  expect(logs.some((entry) => entry.includes("widget.error"))).toBe(true);
+  const loggedError = await log;
+  expect(await loggedError.args()[1].jsonValue()).toEqual({
+    widgetId: "test-widget",
+    message: "Widget ready timeout",
+  });
 });
 
 test("WidgetFrame replaces the iframe when a React render throws", async ({ page }) => {

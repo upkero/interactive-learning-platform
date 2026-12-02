@@ -11,7 +11,9 @@ export default function Widget({params, mode, labels}) {
     React.createElement('button', { id: 'counter', onClick: () => setCount(count + 1) }, String(count)),
     React.createElement('span', { id: 'data' }, value + ':' + mode + ':' + labels.text));
 }`;
-const neverResolvingImport = "await new Promise(() => {}); export default function Widget() {}";
+const neverResolvingImport = `document.body.dataset.importStarted = 'true';
+await new Promise(() => {});
+export default function Widget() {}`;
 const empty = "export default function Widget() { return null; }";
 const renderError = `const React = globalThis.__GRASP_DEPS__.react;
 export default function Widget() {
