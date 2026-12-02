@@ -54,5 +54,5 @@ export const paramPlot = definePrimitive({
       },
     },
   ],
-  component: createStepPrimitive({ buildFrames, Scene, modes }),
+  component: createStepPrimitive({ buildFrames, Scene, modes, paramsSchema }),
 });

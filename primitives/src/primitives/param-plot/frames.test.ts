@@ -100,3 +100,63 @@ it("one curve has no prediction; rejects invalid domains, ids and formulas", () 
     }).success
   ).toBe(false);
 });
+it("computes the answer at the displayed X, including a crossover within a rounding interval", () => {
+  const f = buildFrames(
+    paramsSchema.parse({
+      xMin: 1,
+      xMax: 3,
+      samples: 80,
+      curves: [
+        { id: "line", label: "Line", function: "linear", factor: 1.977 },
+        { id: "square", label: "Square", function: "quadratic" },
+      ],
+      predictQuestions: 10,
+    })
+  );
+  const crossover = f.find((v) => v.x === 1.98)!;
+  expect(crossover.winner).toBe("square");
+  expect(crossover.values.map((v) => v.value)).toEqual([
+    1.977 * 1.98,
+    1.98 * 1.98,
+  ]);
+  for (const frame of f) {
+    expect(Number(frame.captionVars!.x)).toBe(frame.x);
+    if (frame.question) {
+      const displayed = Number(frame.question.promptVars!.x);
+      expect(displayed).toBe(frame.x);
+      const answer = frame.question.options.find(
+        (o) => o.id === frame.question!.correctId
+      )!.labelVars!.value;
+      expect(answer).toBe(displayed > 1.977 ? "square" : "line");
+    }
+  }
+});
+it("keeps sub-cent log domains and exact endpoints instead of rounding outside the domain", () => {
+  const p = paramsSchema.parse({
+    xMin: 2.001,
+    xMax: 2.009,
+    scale: "log",
+    samples: 10,
+    curves: [
+      { id: "line", label: "Line", function: "linear", factor: 2.00403 },
+      { id: "square", label: "Square", function: "quadratic" },
+    ],
+    predictQuestions: 10,
+  });
+  const f = buildFrames(p);
+  expect(f[0].x).toBe(p.xMin);
+  expect(f.at(-1)!.x).toBe(p.xMax);
+  for (const frame of f) {
+    expect(frame.x).toBeGreaterThanOrEqual(p.xMin);
+    expect(frame.x).toBeLessThanOrEqual(p.xMax);
+    expect(Number(frame.captionVars!.x)).toBe(frame.x);
+    if (frame.question) {
+      const x = Number(frame.question.promptVars!.x);
+      expect(x).toBe(frame.x);
+      expect(
+        frame.question.options.find((o) => o.id === frame.question!.correctId)!
+          .labelVars!.value
+      ).toBe(x > 2.00403 ? "square" : "line");
+    }
+  }
+});

@@ -10,7 +10,12 @@ const entries: Entry[] = JSON.parse(
   readFileSync("dist/catalog.json", "utf8")
 ).primitives;
 
-async function capture(page: Page, parts: string[], name: string) {
+async function checkFrame(page: Page) {
+  await expect(page.getByRole("img")).toHaveAccessibleName(/\S/);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(
+    await page.getByRole("img").evaluate((el) => el.outerHTML)
+  ).not.toMatch(/NaN|Infinity|undefined/);
   await page.evaluate(() => document.fonts.ready);
   const clipped = await page
     .getByRole("img")
@@ -24,6 +29,10 @@ async function capture(page: Page, parts: string[], name: string) {
       })
     );
   expect(clipped, "SVG labels must stay inside the viewport").toEqual([]);
+}
+
+async function capture(page: Page, parts: string[], name: string) {
+  await checkFrame(page);
   const dir = join(
     process.cwd(),
     "test-results",
@@ -77,25 +86,37 @@ for (const entry of entries)
               const parts = [entry.id, example.name, mode];
               const variant = `${locale}-${theme}-${width}`;
               await capture(page, parts, variant);
-              if (mode === "predict") {
+              {
                 const next = page.getByRole("button", {
                   name: locale === "ru" ? "Далее" : "Next",
                   exact: true,
                 });
-                // Traverse to the first prediction (or completion for a single-curve demo).
+                let capturedQuestion = false;
+                // Visit every intermediate frame in every supported mode.
                 for (let i = 0; i < 200; i++) {
-                  if (await page.locator("fieldset").count()) {
+                  await checkFrame(page);
+                  if (
+                    mode === "predict" &&
+                    (await page.locator("fieldset").count())
+                  ) {
                     await expect(next).toBeDisabled();
-                    await capture(page, parts, `${variant}-question`);
+                    if (!capturedQuestion) {
+                      await capture(page, parts, `${variant}-question`);
+                      capturedQuestion = true;
+                    }
                     await page.locator("fieldset button").first().focus();
                     await page.keyboard.press("Enter");
                     await expect(next).toBeEnabled();
-                    await next.click();
-                    break;
                   }
                   if (await next.isDisabled()) break;
                   await next.click();
                 }
+                await expect(
+                  page.getByText(
+                    locale === "ru" ? /^Шаг (\d+) из \1$/ : /^Step (\d+) of \1$/
+                  )
+                ).toBeVisible();
+                await capture(page, parts, `${variant}-final`);
               }
             }
         expect(errors).toEqual([]);

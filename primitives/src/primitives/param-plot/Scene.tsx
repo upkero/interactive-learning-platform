@@ -20,6 +20,7 @@ export function Scene({
       viewBox="0 0 500 360"
       className={styles.scene}
       role="img"
+      data-x={frame.x}
       aria-label={t(labels, frame.captionKey, frame.captionVars)}
     >
       <path d="M60 30V240H470" className={styles.edge} />
@@ -48,6 +49,7 @@ export function Scene({
               {c.id}: {c.label}
             </text>
             <circle
+              data-curve-id={c.id}
               cx={x(frame.x)}
               cy={y(evaluate(c, frame.x))}
               r={4 + i}

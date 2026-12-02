@@ -9,10 +9,18 @@ export const treeOps = definePrimitive({
   version: "1.0.0",
   title: "Tree operations",
   description:
-    "Insert/delete unique integer keys in a BST, AVL, min heap or B-tree of order 3 to 5 (maximum children). Duplicate insertions and absent deletions are no-ops. Initial keys at most fifteen, operations at most six. Balanced structural snapshots, not arbitrary graph editing.",
+    "Insert/delete unique integer keys in a BST, AVL, min heap or B-tree of order 3 to 5 (maximum children). Duplicate insertions and absent deletions are no-ops. Initial keys at most fifteen, operations at most six. Shows each rotation, sift, split and repair on the actual structure, including explicitly marked transient imbalance; completed operations satisfy the structure invariants.",
   paramsSchema,
   modes,
   labelKeys: [
+    "tree-ops.replace",
+    "tree-ops.collapse",
+    "tree-ops.transient",
+    "tree-ops.phase.initial",
+    "tree-ops.phase.compare",
+    "tree-ops.phase.before",
+    "tree-ops.phase.after",
+    "tree-ops.phase.result",
     "tree-ops.initial",
     "tree-ops.compare",
     "tree-ops.insert",
@@ -81,5 +89,5 @@ export const treeOps = definePrimitive({
       },
     },
   ],
-  component: createStepPrimitive({ buildFrames, Scene, modes }),
+  component: createStepPrimitive({ buildFrames, Scene, modes, paramsSchema }),
 });

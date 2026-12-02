@@ -1,0 +1,55 @@
+import { expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { primitiveRegistry } from "../registry";
+import { constraintIssues, type Constraints } from "./constraints";
+import { buildFrames as array } from "../primitives/array-ops/frames";
+import { buildFrames as graph } from "../primitives/graph-messages/frames";
+import { buildFrames as state } from "../primitives/state-machine/frames";
+import { buildFrames as timeline } from "../primitives/lane-timeline/frames";
+import { buildFrames as plot } from "../primitives/param-plot/frames";
+import { buildFrames as tree } from "../primitives/tree-ops/frames";
+const cases: {
+  id: string;
+  primitive_id: string;
+  params: unknown;
+  valid: boolean;
+}[] = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../backend/tests/support/fixtures/primitives/semantic_cases.json",
+      import.meta.url
+    ),
+    "utf8"
+  )
+).cases;
+const builders = {
+  "array-ops": array,
+  "graph-messages": graph,
+  "state-machine": state,
+  "lane-timeline": timeline,
+  "param-plot": plot,
+  "tree-ops": tree,
+};
+for (const row of cases)
+  it(`shared server/client contract: ${row.id}`, () => {
+    const definition = primitiveRegistry.find(
+      (v) => v.id === row.primitive_id
+    )!;
+    // Every regression payload is syntactically valid; the relationship rules
+    // must reject the bad ones before the server publishes unusable params.
+    const parsed = definition.paramsSchema.parse(row.params);
+    const spec = definition.paramsSchema.meta()?.["x-grasp-constraints"] as
+      Constraints | undefined;
+    const issues = spec ? constraintIssues(parsed, spec) : [];
+    expect(issues.length === 0).toBe(row.valid);
+    const build = () =>
+      builders[row.primitive_id as keyof typeof builders](parsed);
+    if (row.valid) expect(build().length).toBeGreaterThan(0);
+    else expect(build).toThrow();
+  });
+it("rejects unsupported rule versions rather than ignoring the contract", () => {
+  expect(
+    constraintIssues({}, { version: 2, rules: [] } as unknown as Constraints)
+  ).toHaveLength(1);
+});
+// @vitest-environment node

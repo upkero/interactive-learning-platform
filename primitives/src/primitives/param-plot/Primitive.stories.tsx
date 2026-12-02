@@ -20,3 +20,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Complexity: Story = { args: { example: "complexity" } };
 export const CacheHitRate: Story = { args: { example: "cache-hit-rate" } };
+export const CrossoverPrecision: Story = {
+  args: {
+    mode: "predict",
+    params: {
+      xMin: 1.975,
+      xMax: 2.075,
+      samples: 10,
+      predictQuestions: 10,
+      curves: [
+        { id: "line", label: "1.977 n", function: "linear", factor: 1.977 },
+        { id: "square", label: "n²", function: "quadratic" },
+      ],
+    },
+  },
+};

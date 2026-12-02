@@ -1,3 +1,4 @@
+import { assertConstraints } from "../../core/constraints";
 import {
   forceSimulation,
   forceManyBody,
@@ -6,8 +7,8 @@ import {
   type SimulationNodeDatum,
 } from "d3-force";
 import type { Frame } from "../../core/types";
-import { ask, binary, finish, unique } from "../shared/model";
-import { paramsSchema, type Params } from "./schema";
+import { ask, binary, finish } from "../shared/model";
+import { paramsSchema, constraints, type Params } from "./schema";
 export interface GraphFrame extends Frame {
   nodes: { id: string; x: number; y: number; label: string }[];
   message?: Params["messages"][number];
@@ -15,20 +16,7 @@ export interface GraphFrame extends Frame {
 }
 export function buildFrames(input: Params): GraphFrame[] {
   const p = paramsSchema.parse(input);
-  unique(p.nodes.map((n) => n.id));
-  const ids = new Set(p.nodes.map((n) => n.id));
-  for (const e of [...p.edges, ...p.messages])
-    if (!ids.has(e.from) || !ids.has(e.to) || e.from === e.to)
-      throw new Error("Invalid graph endpoint.");
-  for (const m of p.messages)
-    if (
-      !p.edges.some(
-        (e) =>
-          (e.from === m.from && e.to === m.to) ||
-          (e.to === m.from && e.from === m.to)
-      )
-    )
-      throw new Error("Message needs a link.");
+  assertConstraints(p, constraints);
   const nodes: (SimulationNodeDatum & { id: string; label: string })[] =
     p.nodes.map((n, i) => ({
       ...n,
@@ -68,27 +56,28 @@ export function buildFrames(input: Params): GraphFrame[] {
     },
   ];
   for (const [i, m] of p.messages.entries()) {
-    const question =
-      i % 2 === 0
-        ? binary(`delivery-${i}`, "graph-messages.deliveryQuestion", !m.lost)
-        : ask(
-            `receiver-${i}`,
-            "graph-messages.receiverQuestion",
-            p.nodes.map((n) => n.id),
-            m.to
-          );
     frames.push({
       nodes: positioned,
       message: m,
       stage: "sending",
-      captionKey: "graph-messages.sending",
+      captionKey:
+        m.channelState === "open"
+          ? "graph-messages.sending-open"
+          : m.channelState === "blocked"
+            ? "graph-messages.sending-blocked"
+            : "graph-messages.sending",
       captionVars: {
         from: m.from,
         to: m.to,
         message: m.label,
-        loss: m.lost ? "×" : "✓",
       },
-      question,
+      question: m.channelState
+        ? binary(
+            `delivery-${i}`,
+            "graph-messages.deliveryQuestion",
+            m.channelState === "open"
+          )
+        : undefined,
     });
     frames.push({
       nodes: positioned,
@@ -96,6 +85,23 @@ export function buildFrames(input: Params): GraphFrame[] {
       stage: m.lost ? "lost" : "delivered",
       captionKey: m.lost ? "graph-messages.lost" : "graph-messages.delivered",
       captionVars: { message: m.label, to: m.to },
+      // Ask about the next transmission, never about an outcome or receiver
+      // already shown by the current caption/scene. Arbitrary loss flags are
+      // revealed only as the result, not presented as a guessable future fact.
+      question: p.messages[i + 1]
+        ? m.lost
+          ? binary(
+              `retry-${i}`,
+              "graph-messages.sameSenderQuestion",
+              p.messages[i + 1].from === m.from
+            )
+          : ask(
+              `sender-${i}`,
+              "graph-messages.nextSenderQuestion",
+              p.nodes.map((n) => n.id),
+              p.messages[i + 1].from
+            )
+        : undefined,
     });
   }
   return finish(frames, p.predictQuestions);

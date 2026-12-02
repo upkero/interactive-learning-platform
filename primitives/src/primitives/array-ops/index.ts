@@ -13,6 +13,7 @@ export const arrayOps = definePrimitive({
   paramsSchema,
   modes,
   labelKeys: [
+    "array-ops.target",
     "array-ops.initial",
     "array-ops.sorted-copy",
     "array-ops.compare",
@@ -61,5 +62,5 @@ export const arrayOps = definePrimitive({
       },
     },
   ],
-  component: createStepPrimitive({ buildFrames, Scene, modes }),
+  component: createStepPrimitive({ buildFrames, Scene, modes, paramsSchema }),
 });

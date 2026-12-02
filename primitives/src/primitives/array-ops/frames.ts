@@ -7,6 +7,7 @@ export interface ArrayFrame extends Frame {
   range?: [number, number];
   found?: number;
   done: boolean;
+  target?: number;
 }
 export function buildFrames(input: Params): ArrayFrame[] {
   const p = paramsSchema.parse(input);
@@ -21,6 +22,7 @@ export function buildFrames(input: Params): ArrayFrame[] {
       cells: cells.map((c) => ({ ...c })),
       active,
       done: false,
+      target: p.operation === "binary-search" ? p.target : undefined,
       captionKey: `array-ops.${action}`,
       ...extra,
     });

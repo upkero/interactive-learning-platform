@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertConstraints, type Constraints } from "./constraints";
 
 import { MODES, MVP_MODES, type PrimitiveDefinition } from "./types";
 
@@ -93,7 +94,11 @@ export function definePrimitive<Schema extends z.ZodType>(
         `Example ${example.name} uses an unsupported mode: ${example.mode}`
       );
     }
-    definition.paramsSchema.parse(example.params);
+    const parsed = definition.paramsSchema.parse(example.params);
+    const constraints = definition.paramsSchema.meta()?.[
+      "x-grasp-constraints"
+    ] as Constraints | undefined;
+    if (constraints) assertConstraints(parsed, constraints);
   }
 
   for (const mode of definition.modes.filter((item) =>

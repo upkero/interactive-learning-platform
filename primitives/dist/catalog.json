@@ -167,6 +167,7 @@
       ],
       "id": "array-ops",
       "labelKeys": [
+        "array-ops.target",
         "array-ops.initial",
         "array-ops.sorted-copy",
         "array-ops.compare",
@@ -332,12 +333,14 @@
             ],
             "messages": [
               {
+                "channelState": "blocked",
                 "from": "A",
                 "label": "DATA",
                 "lost": true,
                 "to": "B"
               },
               {
+                "channelState": "open",
                 "from": "A",
                 "label": "DATA retry",
                 "to": "B"
@@ -431,11 +434,14 @@
       "id": "graph-messages",
       "labelKeys": [
         "graph-messages.initial",
+        "graph-messages.sending-open",
+        "graph-messages.sending-blocked",
+        "graph-messages.deliveryQuestion",
         "graph-messages.sending",
         "graph-messages.lost",
         "graph-messages.delivered",
-        "graph-messages.deliveryQuestion",
-        "graph-messages.receiverQuestion",
+        "graph-messages.nextSenderQuestion",
+        "graph-messages.sameSenderQuestion",
         "primitive.option",
         "primitive.explanation"
       ],
@@ -455,12 +461,14 @@
                   "description": "Source node id.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "to": {
                   "description": "Destination node id.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 }
               },
@@ -478,16 +486,26 @@
             "description": "Ordered transmissions; retries are explicit messages.",
             "items": {
               "properties": {
+                "channelState": {
+                  "description": "Optional visible channel condition. Open guarantees delivery, blocked guarantees loss; lost must agree. Omit for arbitrary outcomes that cannot be predicted from visible facts.",
+                  "enum": [
+                    "open",
+                    "blocked"
+                  ],
+                  "type": "string"
+                },
                 "from": {
                   "description": "Sender id.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "label": {
                   "description": "Message caption.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "lost": {
@@ -499,6 +517,7 @@
                   "description": "Receiver id.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 }
               },
@@ -521,12 +540,14 @@
                   "description": "Unique node id.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "label": {
                   "description": "Node caption.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "role": {
@@ -562,7 +583,75 @@
           "edges",
           "messages"
         ],
-        "type": "object"
+        "type": "object",
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "messages",
+              "fields": [
+                "channelState",
+                "lost"
+              ],
+              "kind": "flag",
+              "values": [
+                "blocked"
+              ]
+            },
+            {
+              "array": "nodes",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique"
+            },
+            {
+              "array": "edges",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "references",
+              "target": "nodes",
+              "targetKey": "id"
+            },
+            {
+              "array": "messages",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "references",
+              "target": "nodes",
+              "targetKey": "id"
+            },
+            {
+              "array": "edges",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "distinct"
+            },
+            {
+              "array": "messages",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "distinct"
+            },
+            {
+              "array": "messages",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "linked",
+              "target": "edges"
+            }
+          ],
+          "version": 1
+        }
       },
       "title": "Network messages",
       "version": "1.0.0"
@@ -669,6 +758,9 @@
       ],
       "id": "lane-timeline",
       "labelKeys": [
+        "lane-timeline.run",
+        "lane-timeline.wait",
+        "lane-timeline.lock",
         "lane-timeline.caption",
         "lane-timeline.question",
         "primitive.option",
@@ -720,6 +812,7 @@
                       "description": "Unique process id.",
                       "maxLength": 32,
                       "minLength": 1,
+                      "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                       "type": "string"
                     }
                   },
@@ -779,6 +872,7 @@
                       "description": "Existing lane id.",
                       "maxLength": 32,
                       "minLength": 1,
+                      "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                       "type": "string"
                     },
                     "start": {
@@ -806,6 +900,7 @@
                   "description": "Unique lane id.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "maxItems": 8,
@@ -832,7 +927,53 @@
             ],
             "type": "object"
           }
-        ]
+        ],
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "processes",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique",
+              "when": {
+                "equals": "schedule",
+                "field": "variant"
+              }
+            },
+            {
+              "array": "lanes",
+              "kind": "unique",
+              "when": {
+                "equals": "explicit",
+                "field": "variant"
+              }
+            },
+            {
+              "array": "intervals",
+              "fields": [
+                "lane"
+              ],
+              "kind": "references",
+              "target": "lanes",
+              "when": {
+                "equals": "explicit",
+                "field": "variant"
+              }
+            },
+            {
+              "array": "intervals",
+              "kind": "less",
+              "lower": "start",
+              "upper": "end",
+              "when": {
+                "equals": "explicit",
+                "field": "variant"
+              }
+            }
+          ],
+          "version": 1
+        }
       },
       "title": "Lane timeline",
       "version": "1.0.0"
@@ -932,12 +1073,14 @@
                   "description": "Unique curve identifier.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "label": {
                   "description": "Displayed legend label.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "scale": {
@@ -968,6 +1111,7 @@
                   "description": "Marked point caption.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "x": {
@@ -1028,7 +1172,47 @@
         "required": [
           "curves"
         ],
-        "type": "object"
+        "type": "object",
+        "x-grasp-constraints": {
+          "defaults": {
+            "xMax": 10,
+            "xMin": 1
+          },
+          "rules": [
+            {
+              "array": "curves",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique"
+            },
+            {
+              "array": "curves",
+              "fields": [
+                "id"
+              ],
+              "kind": "forbidden",
+              "values": [
+                "__equal__"
+              ]
+            },
+            {
+              "kind": "less",
+              "lower": "xMin",
+              "upper": "xMax"
+            },
+            {
+              "array": "points",
+              "fields": [
+                "x"
+              ],
+              "kind": "range",
+              "lower": "xMin",
+              "upper": "xMax"
+            }
+          ],
+          "version": 1
+        }
       },
       "title": "Parameterized curves",
       "version": "1.0.0"
@@ -1189,6 +1373,7 @@
               "description": "Input event.",
               "maxLength": 32,
               "minLength": 1,
+              "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
               "type": "string"
             },
             "maxItems": 40,
@@ -1199,6 +1384,7 @@
             "description": "Initial state id.",
             "maxLength": 32,
             "minLength": 1,
+            "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
             "type": "string"
           },
           "layout": {
@@ -1225,12 +1411,14 @@
                   "description": "Unique state identifier.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "label": {
                   "description": "State caption.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 }
               },
@@ -1252,18 +1440,21 @@
                   "description": "Triggering event.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "from": {
                   "description": "Source state.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 },
                 "to": {
                   "description": "Destination state.",
                   "maxLength": 32,
                   "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
                   "type": "string"
                 }
               },
@@ -1285,13 +1476,51 @@
           "initial",
           "events"
         ],
-        "type": "object"
+        "type": "object",
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "states",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique"
+            },
+            {
+              "array": "transitions",
+              "fields": [
+                "from",
+                "event"
+              ],
+              "kind": "unique"
+            },
+            {
+              "fields": [
+                "initial"
+              ],
+              "kind": "references",
+              "target": "states",
+              "targetKey": "id"
+            },
+            {
+              "array": "transitions",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "references",
+              "target": "states",
+              "targetKey": "id"
+            }
+          ],
+          "version": 1
+        }
       },
       "title": "Finite state machine",
       "version": "1.0.0"
     },
     {
-      "description": "Insert/delete unique integer keys in a BST, AVL, min heap or B-tree of order 3 to 5 (maximum children). Duplicate insertions and absent deletions are no-ops. Initial keys at most fifteen, operations at most six. Balanced structural snapshots, not arbitrary graph editing.",
+      "description": "Insert/delete unique integer keys in a BST, AVL, min heap or B-tree of order 3 to 5 (maximum children). Duplicate insertions and absent deletions are no-ops. Initial keys at most fifteen, operations at most six. Shows each rotation, sift, split and repair on the actual structure, including explicitly marked transient imbalance; completed operations satisfy the structure invariants.",
       "examples": [
         {
           "intent": "Explain deleting a BST root with two children.",
@@ -1387,6 +1616,14 @@
       ],
       "id": "tree-ops",
       "labelKeys": [
+        "tree-ops.replace",
+        "tree-ops.collapse",
+        "tree-ops.transient",
+        "tree-ops.phase.initial",
+        "tree-ops.phase.compare",
+        "tree-ops.phase.before",
+        "tree-ops.phase.after",
+        "tree-ops.phase.result",
         "tree-ops.initial",
         "tree-ops.compare",
         "tree-ops.insert",
@@ -1483,7 +1720,16 @@
           "keys",
           "operations"
         ],
-        "type": "object"
+        "type": "object",
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "keys",
+              "kind": "unique"
+            }
+          ],
+          "version": 1
+        }
       },
       "title": "Tree operations",
       "version": "1.0.0"

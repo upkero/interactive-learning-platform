@@ -18,12 +18,18 @@ it("sorts every input, conserves cell identity and predicts actual swaps", () =>
           predictQuestions: 10,
         });
         const f = buildFrames(p);
+        const byId = new Map(input.map((v, i) => [`cell-${i}`, v]));
         expect(f.length).toBeLessThanOrEqual(200);
         expect(buildFrames(p)).toEqual(f);
         expect(f.at(-1)!.cells.map((c) => c.value)).toEqual(
           [...input].sort((a, b) => a - b)
         );
         for (const [i, frame] of f.entries()) {
+          expect(frame.cells.map((c) => c.value).sort((a, b) => a - b)).toEqual(
+            [...input].sort((a, b) => a - b)
+          );
+          for (const cell of frame.cells)
+            expect(cell.value).toBe(byId.get(cell.id));
           expect(frame.cells.map((c) => c.id).sort()).toEqual(
             input.map((_, j) => `cell-${j}`).sort()
           );
@@ -34,10 +40,14 @@ it("sorts every input, conserves cell identity and predicts actual swaps", () =>
                 ? frame.cells[b].value < frame.cells[a].value
                 : frame.cells[a].value > frame.cells[b].value;
             expect(frame.question.correctId).toBe(yes ? "yes" : "no");
-            if (operation !== "selection")
-              expect(f[i + 1].captionKey).toBe(
-                yes ? "array-ops.swap" : f[i + 1].captionKey
-              );
+            if (operation !== "selection") {
+              const expected = [...frame.cells];
+              if (yes) {
+                [expected[a], expected[b]] = [expected[b], expected[a]];
+                expect(f[i + 1].captionKey).toBe("array-ops.swap");
+              } else expect(f[i + 1].captionKey).not.toBe("array-ops.swap");
+              expect(f[i + 1].cells).toEqual(expected);
+            }
           }
         }
         expect(input).toEqual(p.values);
@@ -57,6 +67,7 @@ it("binary search returns exactly an existing target and sorts a copy", () => {
       });
       const f = buildFrames(p),
         last = f.at(-1)!;
+      expect(f.every((frame) => frame.target === target)).toBe(true);
       expect(last.found !== undefined).toBe(input.includes(target));
       if (last.found !== undefined)
         expect(last.cells[last.found].value).toBe(target);

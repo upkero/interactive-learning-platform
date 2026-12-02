@@ -1,0 +1,95 @@
+"""JSON Schema and portable catalog cross-field constraints, before model calls.
+
+The x-grasp-constraints keyword is data interpreted by both runtimes. JSON
+Schema alone cannot express references to arbitrary ids in a sibling array.
+"""
+
+import math
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+
+def validate_primitive_params(schema: dict[str, Any], params: dict[str, Any]) -> list[str]:
+    issues = [
+        f"{'.'.join(map(str, error.path)) or 'params'}: {error.message}"
+        for error in Draft202012Validator(schema).iter_errors(params)
+    ]
+
+    def finite(value: Any, path: str) -> None:
+        if isinstance(value, float) and not math.isfinite(value):
+            issues.append(f"{path}: number must be finite")
+        elif isinstance(value, dict):
+            for key, child in value.items():
+                finite(child, f"{path}.{key}")
+        elif isinstance(value, list):
+            for i, child in enumerate(value):
+                finite(child, f"{path}.{i}")
+
+    finite(params, "params")
+    spec = schema.get("x-grasp-constraints")
+    if issues or spec is None:
+        return issues
+    if spec.get("version") != 1:
+        return ["Unsupported constraint version."]
+    data = {**spec.get("defaults", {}), **params}
+
+    def rows(path: str | None) -> list[Any]:
+        return data.get(path, []) if path else [data]
+
+    def field(row: Any, key: str | None) -> Any:
+        return row.get(key) if key else row
+
+    def pair(item: Any, fields: list[str]) -> tuple[Any, ...]:
+        return tuple(sorted(field(item, key) for key in fields))
+
+    for rule in spec["rules"]:
+        when = rule.get("when")
+        if when and data.get(when["field"]) != when["equals"]:
+            continue
+        items = rows(rule.get("array"))
+        fields = rule.get("fields", [])
+        at = rule.get("array", "params")
+        kind = rule["kind"]
+        if kind == "unique":
+            # JSON 1 and 1.0 become the same JS number. Native numeric equality
+            # keeps the Python uniqueness check consistent with the client.
+            keys = [tuple(field(item, key) for key in fields) if fields else item for item in items]
+            if len(set(keys)) != len(keys):
+                issues.append(f"{at}: values must be unique")
+        elif kind == "references":
+            targets = {field(item, rule.get("targetKey")) for item in rows(rule["target"])}
+            for i, item in enumerate(items):
+                for key in fields:
+                    if field(item, key) not in targets:
+                        issues.append(f"{at}.{i}.{key}: unknown reference")
+        elif kind == "distinct":
+            for i, item in enumerate(items):
+                if field(item, fields[0]) == field(item, fields[1]):
+                    issues.append(f"{at}.{i}: endpoints must differ")
+        elif kind == "linked":
+            links = {pair(item, fields) for item in rows(rule["target"])}
+            for i, item in enumerate(items):
+                if pair(item, fields) not in links:
+                    issues.append(f"{at}.{i}: message needs a link")
+        elif kind == "less":
+            for i, item in enumerate(items):
+                if not field(item, rule["lower"]) < field(item, rule["upper"]):
+                    issues.append(f"{at}.{i}: {rule['lower']} must be less than {rule['upper']}")
+        elif kind == "range":
+            for i, item in enumerate(items):
+                if not data[rule["lower"]] <= field(item, fields[0]) <= data[rule["upper"]]:
+                    issues.append(f"{at}.{i}: point is outside the domain")
+        elif kind == "forbidden":
+            for i, item in enumerate(items):
+                if field(item, fields[0]) in rule["values"]:
+                    issues.append(f"{at}.{i}: reserved identifier")
+        elif kind == "flag":
+            for i, item in enumerate(items):
+                condition = field(item, fields[0])
+                actual = field(item, fields[1])
+                if condition is not None and (False if actual is None else actual) != (condition in rule["values"]):
+                    issues.append(f"{at}.{i}: outcome contradicts the stated condition")
+        else:
+            issues.append(f"{at}: unsupported constraint")
+    return issues

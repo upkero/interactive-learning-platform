@@ -127,10 +127,27 @@ and serve it over HTTP (opening index.html via file:// is not supported).
 
 Every component has its own schema, pure frame builder, SVG scene and Storybook
 examples. Arrays wrap into indexed rows of four cells to keep maximum inputs
-readable on phones; the accessible name includes the full current array. String captions are bounded to 32 characters. Relational constraints
-(unique ids, existing endpoints, interval ordering and plot domain) are checked
-by the frame builder; JSON Schema validation alone does not establish them.
-Consumers must keep the existing fallback/ErrorBoundary contract.
+readable on phones; the accessible name includes the full current array. Binary
+search shows its target throughout the trace, including the final frame. String
+captions are bounded to 32 Unicode code points in both runtimes. Relational
+constraints (unique ids, existing endpoints, deterministic transitions, interval
+ordering and plot domain) are exported as versioned `x-grasp-constraints` data.
+The frame builders and backend `validate_primitive_params` interpret the same
+rules. `ConfigValidator` checks these relationships before the cheap model call;
+vanilla JSON Schema validation alone does not establish them. Shared positive
+and negative payloads in `backend/tests/support/fixtures/primitives/semantic_cases.json`
+exercise both interpreters. `createStepPrimitive` applies schema defaults before
+passing parameters to both the builder and the scene. Consumers must keep the
+existing fallback/ErrorBoundary contract.
+
+Graph delivery questions require a visible `channelState` (`open` or `blocked`)
+that determines the result; `lost` must agree with this optional condition. The
+condition is shown before the question, and the delivery/loss outcome only on
+the next frame. An arbitrary `lost` flag without a public condition is not a
+prediction question. After a transmission, a question can instead ask who sends
+the next message, rather than asking for the receiver already displayed.
+Timeline intervals use solid/diagonal/cross-hatched fills, distinct borders and
+a translated run/wait/lock legend, including while they are active.
 
 Scheduling uses input order to break equal priorities. Arrivals at the end of
 a Round Robin slice join the queue before the current process is requeued.
@@ -140,16 +157,24 @@ questions ask for the running process only when exactly one exists.
 
 Trees use set semantics: duplicate insertion and deletion of an absent key are
 no-ops. Min-heap deletion accepts a key. B-tree non-root minimum key count is
-`ceil(order / 2) - 1`. Balancing explanations retain the pre-operation snapshot,
-then atomically publish the valid result, so no frame falsely presents an
-unbalanced AVL or underfilled B-tree as a complete state. Empty trees render
-an explicit empty scene. Stable key identities survive movement.
+`ceil(order / 2) - 1`. Tree traces record actual immutable before/after snapshots
+for each rotation, heap swap, split, borrow, merge and root collapse. Intermediate
+frames have `settled: false` and a visible intermediate-state label; AVL balance,
+heap order and B-tree occupancy may temporarily be violated during a repair.
+Connectedness, unique identities/keys, search ordering and key conservation are
+checked on every frame; full balancing/occupancy invariants are checked at each
+completed operation (`settled: true`). Heap shape remains complete throughout.
+Questions compare the root keys with the immediate next mutation snapshot.
+Empty trees render an explicit empty scene. Stable key identities survive movement.
 
 Plot throughput is `factor*x/(x+scale)`, hit rate is
 `factor*(1-exp(-x/scale))`; these are illustrative saturation models, not measured
 system performance. Other functions are `factor*x`, `factor*x*log2(x)`,
 `factor*x*x`, and `factor*2**x`. Arbitrary expressions are never executed.
 Equal maxima use a dedicated answer option with relative tolerance `1e-9`.
+The argument is quantised before evaluation, so captions, questions, samples and
+markers all refer to the same X. Exact endpoints and sub-cent domains retain
+full precision instead of rounding outside the domain.
 
 Prediction questions are selected evenly with `pickQuestions`, without mutating
 the frame sequence. Dynamic answer values use optional `labelVars`, an additive
@@ -158,13 +183,15 @@ translated; domain labels remain supplied by parameters.
 
 ## Acceptance probes
 
-The property tests check every frame against structural invariants, independent
-final results, deterministic output and `MAX_FRAMES`. CI enforces 90% coverage
+The property tests check structural invariants on every frame, complete-operation
+invariants, independent prefix/final results, deterministic output and `MAX_FRAMES`. CI enforces 90% coverage
 per frame-builder file for lines, statements, functions and branches.
 Browser tests exercise every example/mode with both locales, themes and widths
 320/800, reduced motion and keyboard prediction, plus axe and screenshots.
-Each example/mode saves its initial screenshot for every locale/theme/width
-combination, plus the first prediction question when present. SVG text is checked
+Each example/mode traverses every intermediate frame and saves its initial/final
+screenshots for every locale/theme/width combination, plus the first prediction
+question when present. Dedicated regressions check before/after SVG topology and
+Back navigation for rotation, sifting and B-tree splitting. SVG text is checked
 against viewport bounds. Files are grouped under
 `test-results/screenshots/primitives/<id>/<example>/<mode>/`; the HTML Playwright
 report includes the same images as attachments. These are review artifacts,
@@ -244,22 +271,18 @@ record maximum-size array/graph timings; these measurements are specific to the
 machine running them. CI uploads coverage, screenshots and the Playwright HTML
 report (browser artifacts are uploaded on test failure too).
 
-The updated developer-terminal browser run on 2026-12-01 passed **110/110**
-tests without failures, skips or flaky outcomes (190.60 seconds). Its embedded
-Playwright report was inspected and **616** primitive capture files were counted:
-464 initial views and 152 prediction questions. One Russian dark 320px prediction image per
-family was also visually reviewed by the agent. Maximum measured React Profiler
-update durations were 0.30ms for the array and 0.50ms for the graph in that run.
-The inspected coverage artifact reports 99.85% lines overall and at least 98.94%
-lines / 95.55% branches in each frame builder. The developer reported completion
-of the full 127-test unit suite; the agent's isolated sandbox rerun passed 123
-outside the four-test design-checklist file, where subprocess restrictions had
-blocked the full sandbox run. Typecheck, lint, contrast and ten backend
-corpus/schema checks passed locally.
+Validation completed on 2026-12-02: **176 unit tests**, **87 backend checks**,
+**120 browser tests** and **18 live model scenarios** passed. The browser run
+covered every intermediate frame, both locales/themes and widths 320/800, with
+10 dedicated review regressions. It completed in 347.31 seconds with no failures,
+skips or flaky outcomes. The live scenarios completed in 82.45 seconds.
 
-The authored live smoke suite passed 17 cases, then the remaining TCP case after
-its request was clarified, as shown in the developer's terminal output. These
-results do not satisfy the separate research-corpus criterion above. The
-machine-readable evidence and remaining dependency are recorded in
-[`acceptance-report.json`](acceptance-report.json). Current remote CI status is
-shown on the pull request; local results do not establish that status.
+Every `frames.ts` has 100% line coverage; branch coverage is at least 97.61%.
+Typecheck, lint, contrast, Ruff and the focused backend Mypy checks passed.
+The browser run saved **1080 captures**: 464 initial views, 152 prediction
+questions and 464 final views. Maximum measured React Profiler update duration
+was **0.50ms** for both the maximum-size array and graph.
+
+The verification results are recorded in
+[`acceptance-report.json`](acceptance-report.json). The research-corpus criterion
+is described above; remote CI status is shown on the pull request.

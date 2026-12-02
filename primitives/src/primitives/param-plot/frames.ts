@@ -1,6 +1,7 @@
+import { assertConstraints } from "../../core/constraints";
 import type { Frame } from "../../core/types";
-import { ask, finish, unique } from "../shared/model";
-import { paramsSchema, type Params } from "./schema";
+import { ask, finish } from "../shared/model";
+import { paramsSchema, constraints, type Params } from "./schema";
 export function evaluate(c: Params["curves"][number], x: number): number {
   const f = {
     linear: () => x,
@@ -19,20 +20,26 @@ export interface PlotFrame extends Frame {
 }
 export function buildFrames(input: Params): PlotFrame[] {
   const p = paramsSchema.parse(input);
-  unique(p.curves.map((c) => c.id));
-  if (p.xMin >= p.xMax || p.points.some((v) => v.x < p.xMin || v.x > p.xMax))
-    throw new Error("Invalid plot domain.");
-  // Reserved tie id cannot collide with user ids.
+  assertConstraints(p, constraints);
   const tie = "__equal__";
-  if (p.curves.some((c) => c.id === tie))
-    throw new Error("Reserved curve identifier.");
   const frames: PlotFrame[] = [];
   for (let i = 0; i <= p.samples; i++) {
     const ratio = i / p.samples;
-    const x =
+    const rawX =
       p.scale === "log"
         ? p.xMin * (p.xMax / p.xMin) ** ratio
         : p.xMin + (p.xMax - p.xMin) * ratio;
+    // Quantise the data, not just its label. Preserve exact endpoints and use
+    // the unrounded argument for sub-cent domains where rounding leaves them.
+    const rounded = Number(rawX.toFixed(2));
+    const x =
+      i === 0
+        ? p.xMin
+        : i === p.samples
+          ? p.xMax
+          : p.xMax - p.xMin >= 0.01 && rounded >= p.xMin && rounded <= p.xMax
+            ? rounded
+            : rawX;
     const values = p.curves.map((c) => ({ id: c.id, value: evaluate(c, x) }));
     const max = Math.max(...values.map((v) => v.value));
     const leaders = values.filter(
@@ -46,7 +53,7 @@ export function buildFrames(input: Params): PlotFrame[] {
             "param-plot.question",
             [...p.curves.map((c) => c.id), tie],
             winner,
-            { x: Number(x.toFixed(2)) }
+            { x }
           )
         : undefined;
     if (question)
@@ -60,7 +67,7 @@ export function buildFrames(input: Params): PlotFrame[] {
       values,
       winner,
       captionKey: "param-plot.caption",
-      captionVars: { x: Number(x.toFixed(2)) },
+      captionVars: { x },
       question,
     });
   }

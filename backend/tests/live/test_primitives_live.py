@@ -22,6 +22,7 @@ from src.app.core.settings.llm import get_llm_settings
 from src.app.llm.factory import create_llm_client
 from src.app.services.solver.library.primitive_catalog import PrimitiveCatalog, PrimitiveCatalogLoader
 from src.app.services.solver.resolver.config_assembler import ConfigAssembler
+from src.app.services.solver.resolver.primitive_params import validate_primitive_params
 
 BACKEND = Path(__file__).resolve().parents[2]
 CATALOG = json.loads((BACKEND / "resources/catalog.json").read_text())
@@ -77,5 +78,6 @@ async def test_real_model_builds_valid_published_config(case: dict[str, Any]) ->
         assert record is not None
         assert result.mode in record.modes
         Draft202012Validator(record.params_schema).validate(result.params)
+        assert not validate_primitive_params(record.params_schema, result.params)
     finally:
         await client.close()

@@ -1,6 +1,7 @@
+import { assertConstraints } from "../../core/constraints";
 import type { Frame } from "../../core/types";
-import { ask, finish, unique } from "../shared/model";
-import { paramsSchema, type Params } from "./schema";
+import { ask, finish } from "../shared/model";
+import { paramsSchema, constraints, type Params } from "./schema";
 export interface StateFrame extends Frame {
   current: string;
   transition?: number;
@@ -9,13 +10,7 @@ export interface StateFrame extends Frame {
 }
 export function buildFrames(input: Params): StateFrame[] {
   const p = paramsSchema.parse(input);
-  unique(p.states.map((s) => s.id));
-  const ids = new Set(p.states.map((s) => s.id));
-  if (!ids.has(p.initial)) throw new Error("Unknown initial state.");
-  unique(p.transitions.map((e) => JSON.stringify([e.from, e.event])));
-  for (const e of p.transitions)
-    if (!ids.has(e.from) || !ids.has(e.to))
-      throw new Error("Unknown transition state.");
+  assertConstraints(p, constraints);
   let current = p.initial;
   const frames: StateFrame[] = [
     {

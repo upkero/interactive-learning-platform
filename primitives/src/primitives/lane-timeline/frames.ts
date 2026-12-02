@@ -1,6 +1,12 @@
+import { assertConstraints } from "../../core/constraints";
 import type { Frame } from "../../core/types";
-import { ask, finish, unique } from "../shared/model";
-import { paramsSchema, type Params, type Interval } from "./schema";
+import { ask, finish } from "../shared/model";
+import {
+  paramsSchema,
+  constraints,
+  type Params,
+  type Interval,
+} from "./schema";
 export interface TimelineFrame extends Frame {
   lanes: string[];
   intervals: Interval[];
@@ -10,19 +16,15 @@ export interface TimelineFrame extends Frame {
 }
 export function buildFrames(input: Params): TimelineFrame[] {
   const p = paramsSchema.parse(input);
+  assertConstraints(p, constraints);
   let lanes: string[], intervals: Interval[];
   if (p.variant === "explicit") {
     lanes = p.lanes;
-    unique(lanes);
-    for (const item of p.intervals)
-      if (!lanes.includes(item.lane) || item.end <= item.start)
-        throw new Error("Invalid interval.");
     intervals = p.intervals
       .map((i) => ({ ...i }))
       .sort((a, b) => a.start - b.start || a.end - b.end);
   } else {
     lanes = p.processes.map((v) => v.id);
-    unique(lanes);
     const jobs = p.processes
       .map((job, i) => ({ ...job, remaining: job.duration, order: i }))
       .sort((a, b) => a.arrival - b.arrival || a.order - b.order);

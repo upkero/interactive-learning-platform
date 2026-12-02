@@ -15,10 +15,13 @@ export function Scene({ frame, labels }: SceneProps<Params, TreeFrame>) {
   const positions = new Map(frame.positions.map((n) => [n.id, n]));
   return (
     <svg
-      viewBox="0 0 520 310"
+      viewBox={`0 0 ${frame.width} ${frame.height}`}
       className={styles.scene}
       role="img"
-      aria-label={t(labels, frame.captionKey, frame.captionVars)}
+      aria-label={`${t(labels, frame.captionKey, frame.captionVars)} ${t(labels, `tree-ops.phase.${frame.phase}`)}`}
+      data-phase={frame.phase}
+      data-action={frame.captionKey.slice("tree-ops.".length)}
+      data-settled={String(frame.settled)}
     >
       {frame.positions
         .filter((n) => n.parent)
@@ -27,6 +30,8 @@ export function Scene({ frame, labels }: SceneProps<Params, TreeFrame>) {
           return (
             <path
               key={n.id}
+              data-child-id={n.id}
+              data-parent-id={n.parent}
               d={`M${a.x} ${a.y}L${n.x} ${n.y}`}
               className={styles.edge}
             />
@@ -38,6 +43,8 @@ export function Scene({ frame, labels }: SceneProps<Params, TreeFrame>) {
         return (
           <g
             key={n.id}
+            data-node-id={n.id}
+            data-keys={n.keys.join(",")}
             className={styles.node}
             style={{ transform: `translate(${a.x}px,${a.y}px)` }}
           >
@@ -47,19 +54,31 @@ export function Scene({ frame, labels }: SceneProps<Params, TreeFrame>) {
               width={w}
               height={36}
               rx={6}
-              className={`${styles.node} ${n.id === frame.active ? styles.active : ""}`}
+              className={`${styles.node} ${frame.focus.includes(n.id) ? styles.active : ""}`}
             />
             <text x={0} y={0} className={styles.label}>
-              {n.keys.join(" · ")}
+              {n.keys.length ? n.keys.join(" · ") : "∅"}
             </text>
           </g>
         );
       })}
       {!frame.root && (
-        <text x={260} y={150} className={styles.label}>
+        <text x={frame.width / 2} y={100} className={styles.label}>
           {t(labels, "tree-ops.empty")}
         </text>
       )}
+      {!frame.settled && (
+        <text
+          x={frame.width / 2}
+          y={frame.height - 42}
+          className={styles.label}
+        >
+          {t(labels, "tree-ops.transient")}
+        </text>
+      )}
+      <text x={frame.width / 2} y={frame.height - 18} className={styles.label}>
+        {t(labels, `tree-ops.phase.${frame.phase}`)}
+      </text>
     </svg>
   );
 }

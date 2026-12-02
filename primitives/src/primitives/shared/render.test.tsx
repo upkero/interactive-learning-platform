@@ -16,11 +16,13 @@ for (const def of primitiveRegistry)
     for (const mode of def.modes)
       it(`${def.id}/${example.name}/${mode} renders with both dictionaries`, () => {
         const C = def.component,
-          params = def.paramsSchema.parse(example.params);
+          params = example.params;
         for (const labels of [en, ru]) {
           render(<C params={params} mode={mode} labels={labels} />);
           expect(screen.getByRole("img")).toHaveAccessibleName();
           expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+          const svg = screen.getByRole("img");
+          expect(svg.outerHTML).not.toMatch(/NaN|Infinity|undefined/);
           cleanup();
         }
       });

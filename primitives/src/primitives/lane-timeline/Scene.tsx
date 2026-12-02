@@ -5,13 +5,34 @@ import type { TimelineFrame } from "./frames";
 import styles from "../shared/Scene.module.css";
 export function Scene({ frame, labels }: SceneProps<Params, TimelineFrame>) {
   const x = (n: number) => 70 + (410 * n) / Math.max(1, frame.end);
+  const id = useId().replaceAll(":", "");
+  const fill = (kind: string) =>
+    kind === "run" ? "var(--g-viz-muted)" : `url(#${id}-${kind})`;
   return (
     <svg
-      viewBox={`0 0 500 ${frame.lanes.length * 52 + 50}`}
+      viewBox={`0 0 500 ${frame.lanes.length * 52 + 95}`}
       className={styles.scene}
       role="img"
       aria-label={t(labels, frame.captionKey, frame.captionVars)}
     >
+      <defs>
+        <pattern
+          id={`${id}-wait`}
+          width={8}
+          height={8}
+          patternUnits="userSpaceOnUse"
+        >
+          <path d="M-2 2L2 -2M0 8L8 0M6 10L10 6" className={styles.edge} />
+        </pattern>
+        <pattern
+          id={`${id}-lock`}
+          width={8}
+          height={8}
+          patternUnits="userSpaceOnUse"
+        >
+          <path d="M0 0L8 8M0 8L8 0" className={styles.danger} />
+        </pattern>
+      </defs>
       {frame.lanes.map((lane, i) => (
         <g key={lane}>
           <text x={30} y={i * 52 + 30} className={styles.label}>
@@ -27,9 +48,11 @@ export function Scene({ frame, labels }: SceneProps<Params, TimelineFrame>) {
             y={frame.lanes.indexOf(v.lane) * 52 + 12}
             width={x(v.end) - x(v.start)}
             height={30}
-            className={`${styles.node} ${v.start <= frame.time && v.end > frame.time ? styles.active : ""} ${v.kind === "lock" ? styles.danger : ""}`}
+            data-kind={v.kind}
+            style={{ fill: fill(v.kind) }}
+            className={`${styles.node} ${v.start <= frame.time && v.end > frame.time ? styles.active : ""} ${v.kind === "wait" ? styles.wait : ""} ${v.kind === "lock" ? styles.danger : ""}`}
           />
-          <title>{`${v.lane}: ${v.start}–${v.end} ${v.kind}`}</title>
+          <title>{`${v.lane}: ${v.start}–${v.end} ${t(labels, `lane-timeline.${v.kind}`)}`}</title>
         </g>
       ))}
       <path
@@ -43,6 +66,23 @@ export function Scene({ frame, labels }: SceneProps<Params, TimelineFrame>) {
       >
         {frame.time}
       </text>
+      {(["run", "wait", "lock"] as const).map((kind, i) => (
+        <g
+          key={kind}
+          transform={`translate(${20 + i * 155},${frame.lanes.length * 52 + 60})`}
+        >
+          <rect
+            width={18}
+            height={18}
+            style={{ fill: fill(kind) }}
+            className={`${styles.node} ${kind === "wait" ? styles.wait : kind === "lock" ? styles.danger : ""}`}
+          />
+          <text x={82} y={9} className={styles.label}>
+            {t(labels, `lane-timeline.${kind}`)}
+          </text>
+        </g>
+      ))}
     </svg>
   );
 }
+import { useId } from "react";

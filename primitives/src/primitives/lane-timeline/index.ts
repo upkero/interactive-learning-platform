@@ -13,6 +13,9 @@ export const laneTimeline = definePrimitive({
   paramsSchema,
   modes,
   labelKeys: [
+    "lane-timeline.run",
+    "lane-timeline.wait",
+    "lane-timeline.lock",
     "lane-timeline.caption",
     "lane-timeline.question",
     "primitive.option",
@@ -74,5 +77,5 @@ export const laneTimeline = definePrimitive({
       },
     },
   ],
-  component: createStepPrimitive({ buildFrames, Scene, modes }),
+  component: createStepPrimitive({ buildFrames, Scene, modes, paramsSchema }),
 });

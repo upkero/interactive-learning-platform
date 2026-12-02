@@ -14,6 +14,7 @@ export function createStepPrimitive<Params, F extends Frame>(config: {
   buildFrames: (params: Params) => readonly F[];
   Scene: ComponentType<SceneProps<Params, F>>;
   modes?: readonly Mode[];
+  paramsSchema?: { parse: (input: unknown) => Params };
 }) {
   return function StepPrimitive({
     params,
@@ -24,7 +25,10 @@ export function createStepPrimitive<Params, F extends Frame>(config: {
     const paramsKey = stableStringify(params);
     const result = useMemo(() => {
       try {
-        return { frames: config.buildFrames(params) };
+        const normalized = config.paramsSchema
+          ? config.paramsSchema.parse(params)
+          : params;
+        return { frames: config.buildFrames(normalized), params: normalized };
       } catch (error) {
         if (
           import.meta.env?.DEV ||
@@ -52,7 +56,7 @@ export function createStepPrimitive<Params, F extends Frame>(config: {
             frame={frame}
             index={index}
             labels={sceneLabels}
-            params={params}
+            params={result.params!}
           />
         )}
       />

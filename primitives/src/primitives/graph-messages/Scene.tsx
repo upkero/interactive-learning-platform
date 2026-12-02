@@ -17,6 +17,7 @@ export function Scene({
       viewBox="0 0 500 320"
       className={styles.scene}
       role="img"
+      data-stage={frame.stage}
       aria-label={t(labels, frame.captionKey, frame.captionVars)}
     >
       {params.edges.map((e, i) => {
@@ -29,7 +30,7 @@ export function Scene({
             y1={x.y}
             x2={y.x}
             y2={y.y}
-            className={styles.edge}
+            className={`${styles.edge} ${m?.channelState === "blocked" && ((e.from === m.from && e.to === m.to) || (e.from === m.to && e.to === m.from)) ? styles.danger : ""}`}
           />
         );
       })}

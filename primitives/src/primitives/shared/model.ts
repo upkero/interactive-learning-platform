@@ -3,7 +3,13 @@ import { MAX_FRAMES, type Frame, type PredictQuestion } from "../../core/types";
 import { pickQuestions } from "../../core/pickQuestions";
 
 export const text = (description: string) =>
-  z.string().min(1).max(32).meta({ description });
+  // Count Unicode code points in both JS and JSON Schema/Python, rather than
+  // JS UTF-16 code units (which would reject server-accepted astral text on the client).
+  z
+    .string()
+    .min(1)
+    .regex(/^[\s\S]{1,32}(?![\s\S])/u)
+    .meta({ description, maxLength: 32 });
 export const integer = (description: string, min: number, max: number) =>
   z.number().int().min(min).max(max).meta({ description });
 export const questions = integer(

@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.seed.primitives_seed import load_catalog, seed_primitives_from_catalog
+from src.app.services.solver.resolver.primitive_params import validate_primitive_params
 
 BACKEND = Path(__file__).resolve().parents[2]
 CATALOGS = (
@@ -30,6 +31,7 @@ def test_catalog_schemas_and_examples(catalog_path: Path) -> None:
         assert primitive["examples"]
         for example in primitive["examples"]:
             validator.validate(example["params"])
+            assert not validate_primitive_params(schema, example["params"])
 
 
 @pytest.mark.unit
@@ -129,3 +131,4 @@ def test_primitive_acceptance_references_cover_six_families() -> None:
         for case in references:
             assert case["mode"] in item["modes"]
             Draft202012Validator(item["paramsSchema"]).validate(case["reference_params"])
+            assert not validate_primitive_params(item["paramsSchema"], case["reference_params"])
