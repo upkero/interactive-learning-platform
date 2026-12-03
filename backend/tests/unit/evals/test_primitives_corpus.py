@@ -83,10 +83,12 @@ def test_research_export_reaches_config_prompt_offline(tmp_path: Path, hint: Any
 
     intents, labels, _ = inputs(tmp_path)
     rows = [json.loads(line) for line in intents.read_text().splitlines()]
-    # Research 3.1.2 requires model and prompt_sha; provenance is optional.
-    del rows[0]["provenance"]
     rows[1]["params_hint"] = hint
     intents.write_text("\n".join(json.dumps(row) for row in rows))
+    from evals.coverage import Chapter, Manifest, read_intents
+
+    manifest = Manifest((Chapter("chapter-1", "networks", "en", "Test", "unused.md", "offline", "CC0"),), {}, tmp_path)
+    assert read_intents(intents, manifest).provenance == "main_pass"
     output = tmp_path / "cases.json"
     output.write_text(json.dumps(build_cases(intents, labels)))
     case = load_cases(output)[0]
@@ -109,4 +111,18 @@ def test_research_export_rejects_invalid_hint_forms(tmp_path: Path, hint: Any) -
     rows[1]["params_hint"] = hint
     intents.write_text("\n".join(json.dumps(row) for row in rows))
     with pytest.raises(ValueError, match="params_hint"):
+        build_cases(intents, labels)
+
+
+def test_provenance_header_matches_research_importer(tmp_path: Path) -> None:
+    from evals.coverage import Chapter, CorpusError, Manifest, read_intents
+
+    intents, labels, _ = inputs(tmp_path)
+    rows = [json.loads(line) for line in intents.read_text().splitlines()]
+    del rows[0]["provenance"]
+    intents.write_text("\n".join(json.dumps(row) for row in rows))
+    manifest = Manifest((Chapter("chapter-1", "networks", "en", "Test", "unused.md", "offline", "CC0"),), {}, tmp_path)
+    with pytest.raises(CorpusError, match="provenance"):
+        read_intents(intents, manifest)
+    with pytest.raises(ValueError, match="provenance"):
         build_cases(intents, labels)

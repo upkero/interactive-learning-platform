@@ -1,5 +1,6 @@
 node_modules/
 .codex/
+backend/evals/corpus/private/
 primitives/storybook-static/
 primitives/test-results/
 primitives/playwright-report/

@@ -248,7 +248,8 @@ PRIMITIVES_CORPUS_CASES=/tmp/grasp-primitives-corpus-cases.json \
 ```
 
 The JSONL starts with the research 3.1.2 header containing `model` and `prompt_sha`.
-`provenance` may be omitted in that export; if supplied it must be `main_pass`.
+The current research importer also requires `provenance: "main_pass"` in the
+header; compatibility is checked against `evals.coverage.read_intents`.
 Explicit hypothetical/mixed provenance is rejected. `params_hint` may be an
 object, string or null. Objects become JSON text before constructing the
 resolver directive and prompt; lists and scalar non-string hints are rejected. Each following row contains `intent_id`, `chapter_id`, `intent`

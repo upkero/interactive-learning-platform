@@ -42,7 +42,7 @@ def build_cases(intents: Path, labels: Path) -> dict[str, Any]:
     if not records or not all(isinstance(record, dict) for record in records):
         raise ValueError("Expected a JSONL header followed by MainPass intent objects")
     header, *rows = records
-    if header.get("provenance", "main_pass") != "main_pass" or "intent_id" in header:
+    if header.get("provenance") != "main_pass" or "intent_id" in header:
         raise ValueError("A main_pass provenance header is required; hypothetical data is not accepted")
     model = require_text(header, "model")
     prompt_sha = require_text(header, "prompt_sha")
