@@ -18,7 +18,7 @@ export function t(
   const found = Object.hasOwn(labels, key);
   if (
     !found &&
-    (import.meta.env?.DEV ||
+    ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV ||
       (typeof process !== "undefined" &&
         process.env.NODE_ENV === "development"))
   )

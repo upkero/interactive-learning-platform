@@ -52,7 +52,7 @@ export default tseslint.config(
           rules: [
             {
               target: ["feature", "entity"],
-              allow: ["index.ts", "*/index.ts"],
+              allow: "index.ts",
             },
             { target: ["app", "shared"], allow: "**" },
           ],

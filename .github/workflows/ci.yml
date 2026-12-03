@@ -198,6 +198,9 @@ jobs:
       - name: Lint and test packages
         run: pnpm -r lint && pnpm -r typecheck && pnpm -r test
 
+      - name: Test SSE through the Next dev proxy
+        run: pnpm --dir frontend test:sse-proxy
+
       - name: Check design token contrast
         run: pnpm --filter @grasp/primitives check:contrast
 

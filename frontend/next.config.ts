@@ -11,12 +11,14 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(process.cwd(), ".."),
   async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${API_INTERNAL_URL}/api/:path*`,
-      },
-    ];
+    return {
+      fallback: [
+        {
+          source: "/api/:path*",
+          destination: `${API_INTERNAL_URL}/api/:path*`,
+        },
+      ],
+    };
   },
 };
 

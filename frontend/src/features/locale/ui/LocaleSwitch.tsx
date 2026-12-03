@@ -2,7 +2,8 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter, usePathname } from "@/shared/i18n/navigation-client";
-import { useTransition } from "react";
+import { getPathname } from "@/shared/i18n/navigation";
+import { useLocaleTransition } from "@/shared/api/query-provider";
 import styles from "./LocaleSwitch.module.css";
 
 export function LocaleSwitch() {
@@ -10,12 +11,12 @@ export function LocaleSwitch() {
   const locale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
-  const [isPending, startTransition] = useTransition();
+  const { pending, changeLocale } = useLocaleTransition();
 
   const toggleLocale = () => {
     const nextLocale = locale === "ru" ? "en" : "ru";
 
-    startTransition(() => {
+    changeLocale(getPathname({ locale: nextLocale, href: pathname }), () => {
       const { search, hash } = window.location;
       router.replace(pathname + search + hash, { locale: nextLocale });
     });
@@ -25,7 +26,7 @@ export function LocaleSwitch() {
     <button
       type="button"
       onClick={toggleLocale}
-      disabled={isPending}
+      disabled={pending}
       className={styles.button}
       aria-label={t("switchLocale")}
       title={t("switchLocale")}

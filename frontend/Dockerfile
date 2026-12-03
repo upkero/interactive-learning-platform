@@ -2,7 +2,7 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /app
 
 RUN npm install --global pnpm@9.15.9
-COPY pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY frontend/package.json frontend/
 COPY primitives/package.json primitives/
 RUN pnpm --filter grasp-frontend... install --frozen-lockfile
@@ -18,7 +18,8 @@ RUN pnpm --dir frontend build
 
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
-ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
+ARG API_INTERNAL_URL=http://api:8000
+ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000 API_INTERNAL_URL=${API_INTERNAL_URL}
 COPY --from=build --chown=node:node /app/frontend/.next/standalone ./
 COPY --from=build --chown=node:node /app/frontend/.next/static ./frontend/.next/static
 USER node

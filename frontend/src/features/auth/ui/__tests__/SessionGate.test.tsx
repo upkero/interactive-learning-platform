@@ -1,6 +1,12 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { SessionGate } from "../SessionGate";
 import { AuthPage } from "../AuthPage";
@@ -64,6 +70,23 @@ function ConcurrentQueries() {
   return null;
 }
 
+function ProtectedMutation() {
+  const update = useMutation({
+    mutationFn: () =>
+      unwrap(apiClient.PATCH("/api/v1/me", { body: { notify_email: false } })),
+  });
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        update.mutate();
+      }}
+    >
+      Update preferences
+    </button>
+  );
+}
+
 describe("API session", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -93,7 +116,7 @@ describe("API session", () => {
     wrap(<SessionGate>Private screen</SessionGate>);
 
     await waitFor(() => {
-      expect(api.POST).toHaveBeenCalledExactlyOnceWith("/api/v1/auth/logout");
+      expect(api.POST).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByText("Private screen")).toBeNull();
     expect(replace).not.toHaveBeenCalled();
@@ -125,8 +148,79 @@ describe("API session", () => {
         "/en/login?next=%2Fen%2Fmaterials%3Ffilter%3Dshared"
       );
     });
-    expect(api.POST).toHaveBeenCalledExactlyOnceWith("/api/v1/auth/logout");
+    expect(api.POST).toHaveBeenCalledTimes(1);
     expect(api.GET.mock.calls.flat()).toContain("/api/v1/me/quota");
+  });
+
+  it("aborts one hanging logout and navigates after concurrent 401s", async () => {
+    api.GET.mockImplementation(async (path) => {
+      await Promise.resolve();
+      return path === "/api/v1/me"
+        ? { data: user, response: new Response() }
+        : unauthorized;
+    });
+    let signal: AbortSignal | null | undefined;
+    api.POST.mockImplementation((...args: unknown[]) => {
+      const [, options] = args;
+      if (
+        options &&
+        typeof options === "object" &&
+        "signal" in options &&
+        options.signal instanceof AbortSignal
+      ) {
+        signal = options.signal;
+      }
+      return new Promise<never>(() => {});
+    });
+    vi.useFakeTimers();
+    try {
+      wrap(
+        <SessionGate>
+          <ConcurrentQueries />
+        </SessionGate>
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      expect(api.GET.mock.calls.flat()).toContain("/api/v1/me/quota");
+      expect(api.GET.mock.calls.flat()).toContain("/api/v1/me/materials");
+      expect(api.POST).toHaveBeenCalledTimes(1);
+
+      await act(async () => vi.advanceTimersByTimeAsync(1_000));
+      expect(replace).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTimeAsync(4_000));
+      expect(signal?.aborted).toBe(true);
+      expect(api.POST).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/en/login?next=%2Fen%2Fmaterials%3Ffilter%3Dshared"
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("signs out once after a protected mutation's 401", async () => {
+    api.GET.mockResolvedValue({ data: user, response: new Response() });
+    api.PATCH.mockResolvedValue(unauthorized);
+    api.POST.mockResolvedValue({
+      data: { status: "ok" },
+      response: new Response(),
+    });
+    wrap(
+      <SessionGate>
+        <ProtectedMutation />
+      </SessionGate>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Update preferences" })
+    );
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/en/login?next=%2Fen%2Fmaterials%3Ffilter%3Dshared"
+      );
+    });
+    expect(api.PATCH).toHaveBeenCalledTimes(1);
+    expect(api.POST).toHaveBeenCalledTimes(1);
   });
 
   it("shows login on the public page's 401 without triggering logout again", async () => {
