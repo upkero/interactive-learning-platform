@@ -107,7 +107,7 @@ export function useProgressState(documentId: string) {
         }
         if (message)
           dispatch(progressActions.stageEvent(eventId, timestamp, message));
-      } else if (event === "document_done" || event === "error") {
+      } else {
         dispatch(
           event === "document_done"
             ? progressActions.documentDone(eventId, timestamp)
