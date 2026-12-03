@@ -285,20 +285,6 @@
   }
 }
 
-.shareDialog {
-  max-width: min(32rem, calc(100vw - 2rem));
-  padding: var(--g-space-6);
-  color: var(--g-color-text);
-  background: var(--g-color-surface);
-  border: var(--g-hairline) solid var(--g-color-border);
-  border-radius: var(--g-radius-md);
-}
-
-.shareDialog form {
-  display: grid;
-  gap: var(--g-space-2);
-}
-
 button.titleLink,
 button.actionLink {
   border: none;

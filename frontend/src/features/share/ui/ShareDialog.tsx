@@ -21,7 +21,7 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
 
-  const documentQuery = useDocument(documentId, { enabled: isOpen });
+  const documentQuery = useDocument(isOpen ? documentId : null);
   const shareMutation = useShareMaterial();
   const documentError = useApiErrorMessage(documentQuery.error);
   const [submitError, setSubmitError] = useState<unknown>(null);

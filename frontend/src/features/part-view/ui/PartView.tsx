@@ -36,9 +36,7 @@ export function PartView({
   const partQuery = usePart(partId);
   const part = partQuery.data;
 
-  const documentQuery = useDocument(part?.document_id ?? null, {
-    enabled: !!part?.document_id,
-  });
+  const documentQuery = useDocument(part?.document_id ?? null);
   const document = documentQuery.data;
 
   const partContent = part?.content;
