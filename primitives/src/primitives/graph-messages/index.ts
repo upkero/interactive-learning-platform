@@ -14,6 +14,7 @@ export const graphMessages = definePrimitive({
   modes,
   labelKeys: [
     "graph-messages.initial",
+    "graph-messages.participants",
     "graph-messages.sending-open",
     "graph-messages.sending-blocked",
     "graph-messages.deliveryQuestion",

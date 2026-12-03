@@ -9,6 +9,7 @@ export default defineConfig({
       provider: "v8",
       include: [
         "src/primitives/*/frames.ts",
+        "src/primitives/graph-messages/label-layout.ts",
         "src/primitives/tree-ops/{bst,avl,heap,btree,model,trace,layout}.ts",
       ],
       reporter: ["text", "html", "json-summary"],

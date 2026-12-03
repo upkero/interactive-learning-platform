@@ -1,3 +1,4 @@
+import { boundaryLabels } from "./label-fixtures";
 import type { Meta, StoryObj } from "@storybook/react";
 import { PrimitiveStory } from "../../../.storybook/PrimitiveStory";
 import { graphMessages } from "./index";
@@ -41,4 +42,14 @@ export const Maximum: Story = {
       })),
     },
   },
+};
+
+export const LongLabelsTwoNodes: Story = {
+  args: { mode: "steps", params: boundaryLabels(2) },
+};
+export const LongLabelsEightNodes: Story = {
+  args: { mode: "steps", params: boundaryLabels(8) },
+};
+export const LongUnicodeLabels: Story = {
+  args: { mode: "steps", params: boundaryLabels(8, true) },
 };

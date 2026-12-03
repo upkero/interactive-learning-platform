@@ -70,5 +70,6 @@
   "graph-messages.sending-open": "Отправляем {message}: {from} → {to}. Канал доступен.",
   "graph-messages.sending-blocked": "Отправляем {message}: {from} → {to}. Канал перекрыт.",
   "graph-messages.deliveryQuestion": "Будет ли сообщение доставлено по указанному каналу?",
-  "common.invalidParams": "Неверные параметры примитива"
+  "common.invalidParams": "Неверные параметры примитива",
+  "graph-messages.participants": "Участники"
 }

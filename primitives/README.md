@@ -320,3 +320,16 @@ message direction, non-overlapping labels, distinct accurate tick labels and
 separated endpoint coordinates at 320/800px. See
 `docs/reviews/SCRUM-129-delivery.txt` for the grouped delivery rationale, an
 independent tree review scope, profiling evidence and corpus contract details.
+
+
+Graph labels are checked against conservative SVG bounds and against each
+other before choosing their presentation. When identifiers/captions do not fit,
+nodes use numbered badges and a key renders the complete identifiers and names
+as wrapping HTML text at the normal interface font size. The complete message
+label uses the same wrapping flow. No characters are dropped and the 32 Unicode
+code-point schema limits are retained. The shell caption wraps long tokens too.
+`graph-labels.spec.ts` covers two/eight participants, 32-character wide ASCII
+names, 32-code-point Unicode identifiers, maximum-length message labels and all
+41 frames at 320/800px in both locales/themes. It checks actual text rectangles,
+full-string preservation, absence of intersections and horizontal overflow, and
+Back navigation; boundary screenshots are attached to the browser report.
