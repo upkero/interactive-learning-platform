@@ -58,6 +58,7 @@ export const threeFrame = definePrimitive({
     },
   ],
   component: createStepPrimitive({
+    paramsSchema,
     modes,
     buildFrames,
     Scene: ({ frame, labels }) => (

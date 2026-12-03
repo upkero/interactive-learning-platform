@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { assertConstraints, type Constraints } from "./constraints";
 import { useMemo, type ComponentType } from "react";
 import { PrimitiveShell } from "./PrimitiveShell";
 import {
@@ -14,7 +16,7 @@ export function createStepPrimitive<Params, F extends Frame>(config: {
   buildFrames: (params: Params) => readonly F[];
   Scene: ComponentType<SceneProps<Params, F>>;
   modes?: readonly Mode[];
-  paramsSchema?: { parse: (input: unknown) => Params };
+  paramsSchema?: z.ZodType<Params>;
 }) {
   return function StepPrimitive({
     params,
@@ -28,6 +30,9 @@ export function createStepPrimitive<Params, F extends Frame>(config: {
         const normalized = config.paramsSchema
           ? config.paramsSchema.parse(params)
           : params;
+        const spec = config.paramsSchema?.meta()?.["x-grasp-constraints"] as
+          Constraints | undefined;
+        if (spec) assertConstraints(normalized, spec);
         return { frames: config.buildFrames(normalized), params: normalized };
       } catch (error) {
         if (
@@ -36,12 +41,32 @@ export function createStepPrimitive<Params, F extends Frame>(config: {
             process.env.NODE_ENV === "development")
         )
           console.error("Failed to build primitive frames", error);
-        return { frames: null };
+        return { frames: null, error };
       }
       // JSON-equivalent params intentionally share frame data and session identity.
     }, [paramsKey]);
     if (!result.frames)
-      return <p role="alert">{t(labels, "common.invalidFrames")}</p>;
+      return (
+        <div role="alert">
+          <p>
+            {t(
+              labels,
+              result.error instanceof z.ZodError
+                ? "common.invalidParams"
+                : "common.invalidFrames"
+            )}
+          </p>
+          {result.error instanceof z.ZodError && (
+            <ul>
+              {result.error.issues.map((issue, index) => (
+                <li key={index}>
+                  {issue.path.join(".") || "params"}: {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
     // A new configuration starts a fresh session. Locale/theme changes keep progress.
     return (
       <PrimitiveShell

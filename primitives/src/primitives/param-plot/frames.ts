@@ -21,6 +21,10 @@ export interface PlotFrame extends Frame {
 export function buildFrames(input: Params): PlotFrame[] {
   const p = paramsSchema.parse(input);
   assertConstraints(p, constraints);
+  return buildValidatedFrames(p);
+}
+
+export function buildValidatedFrames(p: Params): PlotFrame[] {
   const tie = "__equal__";
   const frames: PlotFrame[] = [];
   for (let i = 0; i <= p.samples; i++) {

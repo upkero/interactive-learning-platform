@@ -25,7 +25,8 @@
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build -o storybook-static",
     "test-storybook": "playwright test",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "build-profile": "vite build --config scripts/profile.vite.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",
@@ -60,7 +61,8 @@
     "typescript": "^5.8.2",
     "typescript-eslint": "^8.50.0",
     "vite": "^6.2.2",
-    "vitest": "^3.0.9"
+    "vitest": "^3.0.9",
+    "react-devtools-inline": "8.0.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",

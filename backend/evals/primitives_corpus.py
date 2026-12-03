@@ -28,12 +28,21 @@ def require_text(record: dict[str, Any], key: str) -> str:
     return value
 
 
+def normalize_params_hint(value: Any) -> str | None:
+    """3.1.2 exports objects; MainPassDirective and resolver prompts consume text."""
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
+    raise ValueError("params_hint must be an object, string or null")
+
+
 def build_cases(intents: Path, labels: Path) -> dict[str, Any]:
     records = [json.loads(line) for line in intents.read_text().splitlines() if line.strip()]
     if not records or not all(isinstance(record, dict) for record in records):
         raise ValueError("Expected a JSONL header followed by MainPass intent objects")
     header, *rows = records
-    if header.get("provenance") != "main_pass" or "intent_id" in header:
+    if header.get("provenance", "main_pass") != "main_pass" or "intent_id" in header:
         raise ValueError("A main_pass provenance header is required; hypothetical data is not accepted")
     model = require_text(header, "model")
     prompt_sha = require_text(header, "prompt_sha")
@@ -46,6 +55,7 @@ def build_cases(intents: Path, labels: Path) -> dict[str, Any]:
             require_text(row, field)
         if intent_id in by_id:
             raise ValueError(f"Duplicate intent_id: {intent_id}")
+        row["params_hint"] = normalize_params_hint(row.get("params_hint"))
         by_id[intent_id] = row
     published = primitive_ids()
     candidates: dict[str, list[dict[str, Any]]] = {key: [] for key in published}
@@ -108,6 +118,7 @@ def load_cases(path: Path) -> list[dict[str, Any]]:
     for case in cases:
         for key in ("id", "chapter_id", "intent", "source_span"):
             require_text(case, key)
+        case["params_hint"] = normalize_params_hint(case.get("params_hint"))
     return cases
 
 

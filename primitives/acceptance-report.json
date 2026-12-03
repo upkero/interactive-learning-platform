@@ -2,9 +2,9 @@
   "schema_version": 2,
   "story": "SCRUM-129",
   "date": "2026-12-02",
-  "status": "local_acceptance_checks_passed",
+  "status": "checks_recorded_corpus_acceptance_pending",
   "source_base_commit": "8740c9e",
-  "revision": "Review corrections committed together with this report.",
+  "revision": "Measurements are tied to measurements_commit. Corpus acceptance is a separate criterion.",
   "fixes": [
     "Graph delivery questions use public channel conditions; no advance outcome/receiver disclosure. Otherwise questions concern the next sender.",
     "Tree rotations, sifts, splits, borrows, merges and root collapses publish actual immutable before/after structures.",
@@ -367,5 +367,7 @@
         "max_ms": 0.5
       }
     ]
-  }
+  },
+  "measurements_commit": "0e0dfc98233733637bf21e8f4d239ef5ac7114dc",
+  "corpus_acceptance_status": "separate_acceptance_after_merge_approved_in_review"
 }

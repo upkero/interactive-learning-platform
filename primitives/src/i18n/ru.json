@@ -69,5 +69,6 @@
   "tree-ops.phase.result": "Операция завершена",
   "graph-messages.sending-open": "Отправляем {message}: {from} → {to}. Канал доступен.",
   "graph-messages.sending-blocked": "Отправляем {message}: {from} → {to}. Канал перекрыт.",
-  "graph-messages.deliveryQuestion": "Будет ли сообщение доставлено по указанному каналу?"
+  "graph-messages.deliveryQuestion": "Будет ли сообщение доставлено по указанному каналу?",
+  "common.invalidParams": "Неверные параметры примитива"
 }

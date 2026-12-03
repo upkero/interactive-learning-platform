@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { assertConstraints, type Constraints } from "./constraints";
+import {
+  assertConstraints,
+  constraintSpecIssues,
+  type Constraints,
+} from "./constraints";
 
 import { MODES, MVP_MODES, type PrimitiveDefinition } from "./types";
 
@@ -9,6 +13,12 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 /** Throws when a schema contains behavior that cannot be represented in JSON Schema. */
 export function assertCatalogSafeSchema(schema: z.ZodType): void {
   z.toJSONSchema(schema, { io: "input", unrepresentable: "throw" });
+
+  const spec = schema.meta()?.["x-grasp-constraints"];
+  if (spec !== undefined) {
+    const issues = constraintSpecIssues(spec);
+    if (issues.length) throw new Error(issues.join("; "));
+  }
 
   const visited = new WeakSet<object>();
   const forbidden = new Set(["custom", "transform", "pipe"]);

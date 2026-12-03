@@ -23,10 +23,6 @@ export function finish<F extends Frame>(frames: F[], n: number): F[] {
     throw new Error("Frame budget exceeded.");
   return pickQuestions(frames, n);
 }
-export function unique(ids: readonly (string | number)[]) {
-  if (new Set(ids).size !== ids.length)
-    throw new Error("Identifiers must be unique.");
-}
 export function ask(
   id: string,
   promptKey: string,

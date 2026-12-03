@@ -3,6 +3,7 @@
 import csv
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -73,3 +74,39 @@ def test_loaded_cases_cannot_drop_a_family_or_relabel_hypotheses(tmp_path: Path)
     output.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="main_pass provenance"):
         load_cases(output)
+
+
+@pytest.mark.parametrize("hint", [{"nodes": ["client", "server"]}, "two peers", None])
+def test_research_export_reaches_config_prompt_offline(tmp_path: Path, hint: Any) -> None:
+    from src.app.contracts.solver.main_pass import MainPassDirective
+    from src.app.services.solver.resolver.prompts import render_config_build_prompt
+
+    intents, labels, _ = inputs(tmp_path)
+    rows = [json.loads(line) for line in intents.read_text().splitlines()]
+    # Research 3.1.2 requires model and prompt_sha; provenance is optional.
+    del rows[0]["provenance"]
+    rows[1]["params_hint"] = hint
+    intents.write_text("\n".join(json.dumps(row) for row in rows))
+    output = tmp_path / "cases.json"
+    output.write_text(json.dumps(build_cases(intents, labels)))
+    case = load_cases(output)[0]
+    directive = MainPassDirective(
+        ref="w1", kind="widget", intent=case["intent"], source_span=case["source_span"], params_hint=case["params_hint"]
+    )
+    prompt = render_config_build_prompt(directive, {}, {}, {}, params_hint=directive.params_hint)
+    assert "<params_hint>" in prompt
+    if isinstance(hint, dict):
+        assert json.loads(directive.params_hint or "null") == hint
+        assert "client" in prompt and "server" in prompt
+    elif hint:
+        assert hint in prompt
+
+
+@pytest.mark.parametrize("hint", [[], ["client"], 4, True])
+def test_research_export_rejects_invalid_hint_forms(tmp_path: Path, hint: Any) -> None:
+    intents, labels, _ = inputs(tmp_path)
+    rows = [json.loads(line) for line in intents.read_text().splitlines()]
+    rows[1]["params_hint"] = hint
+    intents.write_text("\n".join(json.dumps(row) for row in rows))
+    with pytest.raises(ValueError, match="params_hint"):
+        build_cases(intents, labels)

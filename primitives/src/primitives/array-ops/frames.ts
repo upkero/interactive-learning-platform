@@ -11,6 +11,10 @@ export interface ArrayFrame extends Frame {
 }
 export function buildFrames(input: Params): ArrayFrame[] {
   const p = paramsSchema.parse(input);
+  return buildValidatedFrames(p);
+}
+
+export function buildValidatedFrames(p: Params): ArrayFrame[] {
   const cells = p.values.map((value, i) => ({ id: `cell-${i}`, value }));
   const frames: ArrayFrame[] = [];
   function emit(

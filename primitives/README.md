@@ -201,10 +201,14 @@ against viewport bounds. Files are grouped under
 `test-results/screenshots/primitives/<id>/<example>/<mode>/`; the HTML Playwright
 report includes the same images as attachments. These are review artifacts,
 not approved visual baselines: inspect them for overlaps and legibility.
-Maximum-size array and graph stories emit development-only React Profiler
-measurements; the browser suite attaches update durations and checks the 16ms
-budget in its reference environment. Initial mounting is measured separately
-from navigation updates.
+Maximum-size array and graph scenarios traverse every frame, including the
+most populated states. The performance test names the actual metric:
+React Profiler `actualDuration` measures subtree rendering, not the whole commit
+phase. The 16ms threshold applies to this render metric. A separate harness
+connects the real React DevTools 8 backend and store before mounting React DOM;
+tests attach an importable v5 DevTools profile and a per-transition metric log.
+Mounting and update phases remain distinct. Run `pnpm build-profile` after
+`pnpm build-storybook` before the complete Playwright suite.
 
 `backend/tests/support/fixtures/primitives/acceptance.json` contains three authored
 reference intents per family. Unit tests validate all 18 references against the
@@ -243,8 +247,11 @@ PRIMITIVES_CORPUS_CASES=/tmp/grasp-primitives-corpus-cases.json \
   -v --junitxml=/tmp/grasp-primitives-corpus-live.xml
 ```
 
-The JSONL starts with a header containing `provenance: "main_pass"`, `model`
-and `prompt_sha`. Each following row contains `intent_id`, `chapter_id`, `intent`
+The JSONL starts with the research 3.1.2 header containing `model` and `prompt_sha`.
+`provenance` may be omitted in that export; if supplied it must be `main_pass`.
+Explicit hypothetical/mixed provenance is rejected. `params_hint` may be an
+object, string or null. Objects become JSON text before constructing the
+resolver directive and prompt; lists and scalar non-string hints are rejected. Each following row contains `intent_id`, `chapter_id`, `intent`
 and `source_span`, optionally `mode_hint` and `params_hint`. The CSV has
 `intent_id,candidate,fit` columns. Labels must be reviewed against the current
 implementations: e.g. a directory traversal is not a BST insertion/deletion.
@@ -291,3 +298,16 @@ was **0.50ms** for both the maximum-size array and graph.
 The verification results are recorded in
 [`acceptance-report.json`](acceptance-report.json). The research-corpus criterion
 is described above; remote CI status is shown on the pull request.
+
+
+Compose imports the published catalog through the mandatory `primitive-catalog`
+service after migrations and before API/worker/beat/demo seed. The production
+overlay uses the same backend image for migration, import and consumers. Repeat
+imports update definitions by id and preserve extra demo records. Invalid rule
+metadata stops startup instead of being interpreted from a malformed catalog.
+
+Readability regressions use committed PNG references and explicit assertions for
+message direction, non-overlapping labels, distinct accurate tick labels and
+separated endpoint coordinates at 320/800px. See
+`docs/reviews/SCRUM-129-delivery.txt` for the grouped delivery rationale, an
+independent tree review scope, profiling evidence and corpus contract details.

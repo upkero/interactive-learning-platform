@@ -1,7 +1,7 @@
 import { definePrimitive } from "../../core/definePrimitive";
 import { createStepPrimitive } from "../../core/createStepPrimitive";
 import { paramsSchema } from "./schema";
-import { buildFrames } from "./frames";
+import { buildValidatedFrames } from "./frames";
 import { Scene } from "./Scene";
 const modes = ["watch", "predict"] as const;
 export const paramPlot = definePrimitive({
@@ -54,5 +54,10 @@ export const paramPlot = definePrimitive({
       },
     },
   ],
-  component: createStepPrimitive({ buildFrames, Scene, modes, paramsSchema }),
+  component: createStepPrimitive({
+    buildFrames: buildValidatedFrames,
+    Scene,
+    modes,
+    paramsSchema,
+  }),
 });

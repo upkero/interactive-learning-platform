@@ -69,5 +69,6 @@
   "tree-ops.phase.result": "Operation complete",
   "graph-messages.sending-open": "Sending {message}: {from} → {to}. The channel is open.",
   "graph-messages.sending-blocked": "Sending {message}: {from} → {to}. The channel is blocked.",
-  "graph-messages.deliveryQuestion": "Will the message be delivered over this channel?"
+  "graph-messages.deliveryQuestion": "Will the message be delivered over this channel?",
+  "common.invalidParams": "Invalid primitive parameters"
 }

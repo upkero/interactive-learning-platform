@@ -151,3 +151,51 @@ it("checks plot answers at exactly the argument displayed and applies omitted cu
   fireEvent.click(screen.getByRole("button", { name: "Value: square" }));
   expect(screen.getByText("Correct", { exact: true })).toBeInTheDocument();
 });
+
+it("draws the reply arrow toward the actual TCP receiver", () => {
+  const C = component(graphMessages.id);
+  render(
+    <C params={graphMessages.examples[0].params} mode="steps" labels={en} />
+  );
+  next();
+  next();
+  next();
+  const edge = screen.getByRole("img").querySelector("[data-message-edge]")!;
+  expect(edge).toHaveAttribute("data-from", "S");
+  expect(edge).toHaveAttribute("data-to", "C");
+  expect(Number(edge.getAttribute("x2"))).toBeLessThan(
+    Number(edge.getAttribute("x1"))
+  );
+  expect(edge.getAttribute("marker-end")).toMatch(/^url\(#.+\)$/);
+});
+for (const p of [
+  { xMin: 2.001, xMax: 2.009, scale: "linear" },
+  { xMin: 10, xMax: 10.000000000000002, scale: "log" },
+])
+  it(`preserves distinct axis positions and values for ${p.scale} narrow domains`, () => {
+    const C = component(paramPlot.id);
+    render(
+      <C
+        params={{
+          ...p,
+          curves: [{ id: "line", label: "n", function: "linear" }],
+        }}
+        mode="watch"
+        labels={en}
+      />
+    );
+    const ticks = Array.from(
+      screen.getByRole("img").querySelectorAll('[data-axis="x"]')
+    );
+    expect(ticks.length).toBeGreaterThanOrEqual(2);
+    const labels = ticks.map((tick) => tick.textContent!);
+    expect(new Set(labels).size).toBe(ticks.length);
+    for (const tick of ticks)
+      expect(Number(tick.textContent)).toBe(
+        Number(tick.getAttribute("data-value"))
+      );
+    expect(
+      Number(ticks.at(-1)!.getAttribute("x")) -
+        Number(ticks[0].getAttribute("x"))
+    ).toBeGreaterThan(200);
+  });

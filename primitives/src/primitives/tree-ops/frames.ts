@@ -11,6 +11,10 @@ export type { TreeFrame, TreeNode } from "./model";
 export function buildFrames(input: Params): TreeFrame[] {
   const p = paramsSchema.parse(input);
   assertConstraints(p, constraints);
+  return buildValidatedFrames(p);
+}
+
+export function buildValidatedFrames(p: Params): TreeFrame[] {
   const recorder = createTrace(p.kind, () => model.snapshot());
   const model: TreeModel =
     p.kind === "bst"

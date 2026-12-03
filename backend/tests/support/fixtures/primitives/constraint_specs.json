@@ -1,0 +1,555 @@
+{
+  "cases": [
+    {
+      "id": "unique-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "unique",
+            "array": "items"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "references-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "references",
+            "fields": [
+              "id"
+            ],
+            "target": "nodes"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "distinct-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "distinct",
+            "fields": [
+              "from",
+              "to"
+            ]
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "linked-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "linked",
+            "fields": [
+              "from",
+              "to"
+            ],
+            "target": "edges"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "less-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "less",
+            "lower": "min",
+            "upper": "max"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "range-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "range",
+            "fields": [
+              "x"
+            ],
+            "lower": "min",
+            "upper": "max"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "forbidden-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "forbidden",
+            "fields": [
+              "id"
+            ],
+            "values": [
+              "reserved"
+            ]
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "flag-valid",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "flag",
+            "fields": [
+              "state",
+              "lost"
+            ],
+            "values": [
+              "blocked"
+            ]
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "unique-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "array": "items"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "unique-missing-array",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "unique"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "references-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "fields": [
+              "id"
+            ],
+            "target": "nodes"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "references-missing-fields",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "references",
+            "target": "nodes"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "references-missing-target",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "references",
+            "fields": [
+              "id"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "distinct-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "fields": [
+              "from",
+              "to"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "distinct-missing-fields",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "distinct"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "linked-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "fields": [
+              "from",
+              "to"
+            ],
+            "target": "edges"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "linked-missing-fields",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "linked",
+            "target": "edges"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "linked-missing-target",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "linked",
+            "fields": [
+              "from",
+              "to"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "less-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "lower": "min",
+            "upper": "max"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "less-missing-lower",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "less",
+            "upper": "max"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "less-missing-upper",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "less",
+            "lower": "min"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "range-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "fields": [
+              "x"
+            ],
+            "lower": "min",
+            "upper": "max"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "range-missing-fields",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "range",
+            "lower": "min",
+            "upper": "max"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "range-missing-lower",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "range",
+            "fields": [
+              "x"
+            ],
+            "upper": "max"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "range-missing-upper",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "range",
+            "fields": [
+              "x"
+            ],
+            "lower": "min"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "forbidden-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "fields": [
+              "id"
+            ],
+            "values": [
+              "reserved"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "forbidden-missing-fields",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "forbidden",
+            "values": [
+              "reserved"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "forbidden-missing-values",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "forbidden",
+            "fields": [
+              "id"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "flag-missing-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "fields": [
+              "state",
+              "lost"
+            ],
+            "values": [
+              "blocked"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "flag-missing-fields",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "flag",
+            "values": [
+              "blocked"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "flag-missing-values",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "flag",
+            "fields": [
+              "state",
+              "lost"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "boolean-version",
+      "spec": {
+        "version": true,
+        "rules": []
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.version"
+    },
+    {
+      "id": "unknown-version",
+      "spec": {
+        "version": 2,
+        "rules": []
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.version"
+    },
+    {
+      "id": "unknown-kind",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "execute"
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "wrong-pair",
+      "spec": {
+        "version": 1,
+        "rules": [
+          {
+            "kind": "distinct",
+            "fields": [
+              "one"
+            ]
+          }
+        ]
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules.0"
+    },
+    {
+      "id": "rules-not-array",
+      "spec": {
+        "version": 1,
+        "rules": {}
+      },
+      "valid": false,
+      "path": "x-grasp-constraints.rules"
+    },
+    {
+      "id": "null-spec",
+      "spec": null,
+      "valid": false,
+      "path": "x-grasp-constraints"
+    }
+  ]
+}

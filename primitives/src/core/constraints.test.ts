@@ -1,7 +1,13 @@
+import { z } from "zod";
 import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { primitiveRegistry } from "../registry";
-import { constraintIssues, type Constraints } from "./constraints";
+import {
+  constraintIssues,
+  constraintSpecIssues,
+  constraintsSchema,
+  type Constraints,
+} from "./constraints";
 import { buildFrames as array } from "../primitives/array-ops/frames";
 import { buildFrames as graph } from "../primitives/graph-messages/frames";
 import { buildFrames as state } from "../primitives/state-machine/frames";
@@ -53,3 +59,43 @@ it("rejects unsupported rule versions rather than ignoring the contract", () => 
   ).toHaveLength(1);
 });
 // @vitest-environment node
+
+const specCases = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../backend/tests/support/fixtures/primitives/constraint_specs.json",
+      import.meta.url
+    ),
+    "utf8"
+  )
+).cases as { id: string; spec: unknown; valid: boolean; path?: string }[];
+for (const row of specCases)
+  it(`shared rule grammar: ${row.id}`, () => {
+    const issues = constraintSpecIssues(row.spec);
+    expect(issues.length === 0).toBe(row.valid);
+    if (row.path)
+      expect(issues.some((issue) => issue.startsWith(row.path!))).toBe(true);
+  });
+it("exports the same rule grammar that validates backend catalogs", () => {
+  const schema = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../backend/resources/primitive-constraints-v1.schema.json",
+        import.meta.url
+      ),
+      "utf8"
+    )
+  );
+  expect(schema).toEqual(z.toJSONSchema(constraintsSchema));
+});
+
+it("reports a path instead of throwing on rules referencing an incompatible payload", () => {
+  const issues = constraintIssues(
+    {},
+    {
+      version: 1,
+      rules: [{ kind: "range", fields: ["x"], lower: "min", upper: "max" }],
+    }
+  );
+  expect(issues.length).toBeGreaterThan(0);
+});

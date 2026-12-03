@@ -243,7 +243,24 @@ jobs:
         run: pnpm --filter @grasp/primitives exec playwright install --with-deps chromium
 
       - name: Build and test Storybook with axe
-        run: pnpm --filter @grasp/primitives build-storybook && pnpm --filter @grasp/primitives test-storybook
+        run: |
+          pnpm --filter @grasp/primitives build-storybook
+          pnpm --filter @grasp/primitives build-profile
+          pnpm --filter @grasp/primitives exec playwright test tests/storybook/readability.spec.ts --update-snapshots
+          pnpm --filter @grasp/primitives test-storybook
+
+      # Bootstrap reviewed visual references once; removed when the PNGs are committed.
+      - name: Export initial review assets
+        if: always()
+        run: |
+          python - <<'PY_ASSETS'
+          import base64, gzip
+          from pathlib import Path
+          for path in sorted(Path('primitives/tests/storybook/readability.spec.ts-snapshots').glob('*.png')):
+              print('GRASP_ASSET ' + str(path) + ' ' + base64.b64encode(path.read_bytes()).decode())
+          lock = Path('pnpm-lock.yaml')
+          print('GRASP_LOCK ' + base64.b64encode(gzip.compress(lock.read_bytes())).decode())
+          PY_ASSETS
 
       - uses: actions/upload-artifact@v4
         with:

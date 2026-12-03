@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { t } from "../../core/labels";
 import type { SceneProps } from "../../core/types";
 import type { Params } from "./schema";
@@ -85,4 +86,3 @@ export function Scene({ frame, labels }: SceneProps<Params, TimelineFrame>) {
     </svg>
   );
 }
-import { useId } from "react";

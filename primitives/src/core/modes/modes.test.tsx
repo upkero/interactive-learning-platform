@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   act,
   cleanup,
@@ -239,4 +240,33 @@ describe("three-frame primitive", () => {
       en["common.invalidFrames"]
     );
   });
+});
+
+it("parses once at the component boundary and shares normalized params with builder and scene", () => {
+  let parses = 0;
+  const schema = z.object({ value: z.number().default(7) }).superRefine(() => {
+    parses++;
+  });
+  let built: unknown, drawn: unknown;
+  const Component = createStepPrimitive({
+    paramsSchema: schema,
+    buildFrames: (params) => {
+      built = params;
+      return [{ captionKey: "common.next" }];
+    },
+    Scene: ({ params }) => {
+      drawn = params;
+      return <span>scene</span>;
+    },
+  });
+  render(
+    <Component
+      params={{} as z.output<typeof schema>}
+      mode="steps"
+      labels={en}
+    />
+  );
+  expect(parses).toBe(1);
+  expect(built).toEqual({ value: 7 });
+  expect(drawn).toBe(built);
 });

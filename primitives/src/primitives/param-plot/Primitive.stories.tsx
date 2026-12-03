@@ -35,3 +35,26 @@ export const CrossoverPrecision: Story = {
     },
   },
 };
+
+export const NarrowDomain: Story = {
+  args: {
+    mode: "watch",
+    params: {
+      xMin: 2.001,
+      xMax: 2.009,
+      scale: "linear",
+      curves: [{ id: "line", label: "n", function: "linear" }],
+    },
+  },
+};
+export const AdjacentLogEndpoints: Story = {
+  args: {
+    mode: "watch",
+    params: {
+      xMin: 10,
+      xMax: 10.000000000000002,
+      scale: "log",
+      curves: [{ id: "line", label: "n", function: "linear" }],
+    },
+  },
+};

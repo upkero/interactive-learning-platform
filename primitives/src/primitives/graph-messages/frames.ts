@@ -17,6 +17,10 @@ export interface GraphFrame extends Frame {
 export function buildFrames(input: Params): GraphFrame[] {
   const p = paramsSchema.parse(input);
   assertConstraints(p, constraints);
+  return buildValidatedFrames(p);
+}
+
+export function buildValidatedFrames(p: Params): GraphFrame[] {
   const nodes: (SimulationNodeDatum & { id: string; label: string })[] =
     p.nodes.map((n, i) => ({
       ...n,

@@ -17,6 +17,10 @@ export interface TimelineFrame extends Frame {
 export function buildFrames(input: Params): TimelineFrame[] {
   const p = paramsSchema.parse(input);
   assertConstraints(p, constraints);
+  return buildValidatedFrames(p);
+}
+
+export function buildValidatedFrames(p: Params): TimelineFrame[] {
   let lanes: string[], intervals: Interval[];
   if (p.variant === "explicit") {
     lanes = p.lanes;

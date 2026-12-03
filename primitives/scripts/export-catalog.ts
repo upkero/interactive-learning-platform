@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { z } from "zod";
+import { constraintsSchema } from "../src/core/constraints.ts";
 import { designChecklist } from "../src/design/checklist.ts";
 import { stableStringify } from "../src/core/serialization.ts";
 
@@ -17,6 +19,7 @@ const tokens = [
 const server = await createServer({
   root,
   configFile: false,
+  optimizeDeps: { noDiscovery: true, entries: [] },
   server: { middlewareMode: true, hmr: false, ws: false },
   appType: "custom",
 });
@@ -29,6 +32,10 @@ try {
     "/src/core/catalog.ts"
   )) as typeof import("../src/core/catalog.ts");
   const primitives = serializePrimitives(getPrimitives());
+  writeFileSync(
+    resolve(root, "../backend/resources/primitive-constraints-v1.schema.json"),
+    `${stableStringify(z.toJSONSchema(constraintsSchema))}\n`
+  );
   const catalog = {
     catalogVersion: 1,
     design: {

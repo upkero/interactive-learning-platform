@@ -96,6 +96,11 @@ services:
     build: !reset {}
     restart: unless-stopped
 
+  primitive-catalog:
+    image: ghcr.io/${GITHUB_REPOSITORY:-upkero/interactive-learning-platform}/backend:${IMAGE_TAG:?IMAGE_TAG must be the commit sha published by CI (required)}
+    build: !reset {}
+    restart: "no"
+
   # Одноразовые миграции: не рестартуем после exit 0, иначе они зациклятся
   migrate:
     image: ghcr.io/${GITHUB_REPOSITORY:-upkero/interactive-learning-platform}/backend:${IMAGE_TAG:?IMAGE_TAG must be the commit sha published by CI (required)}

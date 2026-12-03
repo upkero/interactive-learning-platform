@@ -11,6 +11,10 @@ export interface StateFrame extends Frame {
 export function buildFrames(input: Params): StateFrame[] {
   const p = paramsSchema.parse(input);
   assertConstraints(p, constraints);
+  return buildValidatedFrames(p);
+}
+
+export function buildValidatedFrames(p: Params): StateFrame[] {
   let current = p.initial;
   const frames: StateFrame[] = [
     {

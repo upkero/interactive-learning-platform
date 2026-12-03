@@ -14,7 +14,7 @@ from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.widgets import PrimitiveRecord
 from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
 from src.app.services.solver.resolver.config_validator import ConfigValidator
-from src.app.services.solver.resolver.primitive_params import validate_primitive_params
+from src.app.services.solver.resolver.primitive_params import constraint_spec_issues, validate_primitive_params
 from tests.support.fakes.llm.llm_client import FakeLLMClient
 
 BACKEND = Path(__file__).resolve().parents[5]
@@ -55,3 +55,32 @@ async def test_invalid_relations_stop_before_cheap_model() -> None:
     assert not result.ok
     assert any("link" in issue for issue in result.issues)
     assert not cheap.requests
+
+
+SPEC_CASES = json.loads((BACKEND / "tests/support/fixtures/primitives/constraint_specs.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", SPEC_CASES, ids=[row["id"] for row in SPEC_CASES])
+def test_shared_constraint_rule_grammar(case: dict[str, Any]) -> None:
+    issues = constraint_spec_issues(case["spec"])
+    assert (not issues) == case["valid"]
+    if "path" in case:
+        assert any(issue.startswith(case["path"]) for issue in issues)
+
+
+@pytest.mark.parametrize("case", [row for row in SPEC_CASES if not row["valid"]], ids=lambda row: row["id"])
+async def test_catalog_load_rejects_malformed_rule_with_location(tmp_path: Path, case: dict[str, Any]) -> None:
+    from src.app.seed.primitives_seed import load_catalog
+
+    item = next(iter(CATALOG.values()))
+    path = tmp_path / "catalog.json"
+    path.write_text(
+        json.dumps(
+            {
+                "catalogVersion": 1,
+                "primitives": [{**item, "paramsSchema": {"type": "object", "x-grasp-constraints": case["spec"]}}],
+            }
+        )
+    )
+    with pytest.raises(ValueError, match=r"primitives\.0\.paramsSchema.*x-grasp-constraints"):
+        await load_catalog(path)

@@ -121,3 +121,43 @@ it("does not turn a hidden suffix into a sender/retry question", () => {
     expect(other.every((f) => !f.question)).toBe(true);
   }
 });
+
+it("selects question positions globally while each retained answer depends only on the visible frame", () => {
+  const base = {
+    nodes: [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+    ],
+    edges: [{ from: "a", to: "b" }],
+  };
+  for (const limit of [1, 2]) {
+    const first = {
+      from: "a",
+      to: "b",
+      label: "DATA",
+      channelState: "open" as const,
+    };
+    const suffix = { from: "b", to: "a", label: "OTHER" };
+    const original = buildFrames(
+      paramsSchema.parse({
+        ...base,
+        predictQuestions: limit,
+        messages: [first, suffix],
+      })
+    );
+    const extended = buildFrames(
+      paramsSchema.parse({
+        ...base,
+        predictQuestions: limit,
+        messages: [first, { ...suffix, channelState: "open" }],
+      })
+    );
+    expect(original[1].question).toBeDefined();
+    if (limit === 1) {
+      expect(extended[1].question).toBeUndefined();
+      expect(extended[3].question).toBeDefined();
+    } else {
+      expect(extended[1].question).toEqual(original[1].question);
+    }
+  }
+});

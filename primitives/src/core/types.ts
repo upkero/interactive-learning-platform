@@ -80,6 +80,6 @@ export interface PrimitiveDefinition<Params, Input = Params> {
   labelKeys: readonly string[];
 }
 
-/** Heterogeneous registry boundary; params must be safeParse'd before rendering. */
+/** Heterogeneous registry boundary; each primitive component validates params once at its boundary. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyPrimitiveDefinition = PrimitiveDefinition<any, any>;

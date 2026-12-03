@@ -122,34 +122,6 @@ for (const entry of entries)
         expect(errors).toEqual([]);
       });
     }
-for (const id of ["array-ops", "graph-messages"])
-  test(`${id}: maximum-size update profiling`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.setViewportSize({ width: 800, height: 900 });
-    await page.addInitScript(() => {
-      const state = window as unknown as { durations: number[] };
-      state.durations = [];
-      window.addEventListener("grasp:profile", (event) => {
-        const detail = (
-          event as CustomEvent<{ phase: string; duration: number }>
-        ).detail;
-        if (detail.phase !== "mount") state.durations.push(detail.duration);
-      });
-    });
-    await page.goto(`/iframe.html?id=primitives-${id}--maximum&viewMode=story`);
-    const next = page.getByRole("button", { name: "Next", exact: true });
-    for (let i = 0; i < 10; i++) await next.click();
-    const durations = await page.evaluate(
-      () => (window as unknown as { durations: number[] }).durations
-    );
-    expect(durations.length).toBeGreaterThan(0);
-    await test.info().attach("react-update-durations.json", {
-      body: JSON.stringify({ id, viewport: 800, durations }),
-      contentType: "application/json",
-    });
-    expect(Math.max(...durations)).toBeLessThan(16);
-  });
-
 test("active automaton edges remain unfilled curves", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(

@@ -9,9 +9,44 @@ export function Scene({
   params: p,
   labels,
 }: SceneProps<Params, PlotFrame>) {
-  const x = (p.scale === "log" ? scaleLog() : scaleLinear())
+  const tickScale = (p.scale === "log" ? scaleLog() : scaleLinear())
     .domain([p.xMin, p.xMax])
     .range([60, 470]);
+  // log1p preserves adjacent positive IEEE-754 endpoints even when log(a) === log(b).
+  const span = p.xMax - p.xMin;
+  const logSpan = Math.log1p(span / p.xMin);
+  const x = (value: number) =>
+    value === p.xMin
+      ? 60
+      : value === p.xMax
+        ? 470
+        : 60 +
+          410 *
+            (p.scale === "log"
+              ? Math.log1p((value - p.xMin) / p.xMin) / logSpan
+              : (value - p.xMin) / span);
+  let tickValues = tickScale.ticks(4).filter((v) => v >= p.xMin && v <= p.xMax);
+  if (tickValues.length < 2) tickValues = [p.xMin, p.xMax];
+  // Shortest round-trip decimal strings distinguish every distinct tick.
+  const ticks: {
+    value: number;
+    label: string;
+    anchor: "start" | "middle" | "end";
+  }[] = [];
+  let right = -Infinity;
+  tickValues.forEach((value, i) => {
+    const label = String(value);
+    const anchor =
+      i === 0 ? "start" : i === tickValues.length - 1 ? "end" : "middle";
+    const width = label.length * 8;
+    const left =
+      x(value) -
+      (anchor === "middle" ? width / 2 : anchor === "end" ? width : 0);
+    if (left > right + 12) {
+      ticks.push({ value, label, anchor });
+      right = left + width;
+    }
+  });
   const max = Math.max(...p.curves.map((c) => evaluate(c, p.xMax)));
   const y = scaleLinear().domain([0, max]).nice().range([240, 30]);
   const colors = [styles.curve0, styles.curve1, styles.curve2, styles.curve3];
@@ -24,17 +59,22 @@ export function Scene({
       aria-label={t(labels, frame.captionKey, frame.captionVars)}
     >
       <path d="M60 30V240H470" className={styles.edge} />
-      {x
-        .ticks(4)
-        .filter((v) => v >= p.xMin && v <= p.xMax)
-        .map((v) => (
-          <text key={v} x={x(v)} y={260} className={styles.label}>
-            {Number(v.toPrecision(2))}
-          </text>
-        ))}
+      {ticks.map(({ value, label, anchor }) => (
+        <text
+          data-axis="x"
+          data-value={value}
+          key={value}
+          x={x(value)}
+          y={260}
+          className={styles.label}
+          style={{ textAnchor: anchor }}
+        >
+          {label}
+        </text>
+      ))}
       {y.ticks(3).map((v) => (
         <text key={v} x={27} y={y(v)} className={styles.label}>
-          {Number(v.toPrecision(2))}
+          {y.tickFormat(3)(v)}
         </text>
       ))}
       {p.curves.map((c, i) => {
