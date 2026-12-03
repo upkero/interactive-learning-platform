@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useReducer } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { z } from "zod";
 import { useEventStream } from "@/shared/lib/sse/useEventStream";
 import {
@@ -10,6 +14,7 @@ import {
   documentQuery,
   DOCUMENT_QUERY_KEY,
 } from "@/entities/document";
+import type { PartOut } from "@/entities/part";
 import { qk } from "@/shared/api";
 import {
   initializeProgressState,
@@ -25,6 +30,23 @@ const partStatus = z.enum([
   "published",
   "failed",
 ]);
+
+function invalidateUnpublishedPart(queryClient: QueryClient, partId: string) {
+  const queryKey = qk.part(partId);
+  const cached = queryClient.getQueryState<PartOut>(queryKey);
+  if (!cached || cached.data?.status === "published" || cached.isInvalidated)
+    return;
+
+  const filters = { queryKey, exact: true };
+  if (cached.data) {
+    void queryClient.invalidateQueries(filters);
+  } else if (cached.fetchStatus !== "idle") {
+    // Invalidation alone would reuse an initial request started before publication.
+    void queryClient
+      .cancelQueries(filters)
+      .then(() => queryClient.invalidateQueries(filters));
+  }
+}
 
 export function useProgressState(documentId: string) {
   const queryClient = useQueryClient();
@@ -44,8 +66,14 @@ export function useProgressState(documentId: string) {
     initializeProgressState
   );
   useEffect(() => {
-    if (document) dispatch(progressActions.hydrate(document));
-  }, [document, documentResult.dataUpdatedAt]);
+    if (!document) return;
+    for (const part of document.parts) {
+      if (part.status === "published") {
+        invalidateUnpublishedPart(queryClient, part.id);
+      }
+    }
+    dispatch(progressActions.hydrate(document));
+  }, [document, documentResult.dataUpdatedAt, queryClient]);
 
   const documentStatus = document?.status;
   useEffect(() => {
@@ -79,6 +107,14 @@ export function useProgressState(documentId: string) {
 
       for (const term of key_terms ?? []) {
         dispatch(progressActions.keyTerm(eventId, timestamp, term, ""));
+      }
+
+      if (
+        part_id &&
+        (event === "part_ready" ||
+          (event === "part_status" && stage === "published"))
+      ) {
+        invalidateUnpublishedPart(queryClient, part_id);
       }
 
       if (event === "error" || event === "document_done") {

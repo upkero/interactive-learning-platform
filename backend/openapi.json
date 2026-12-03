@@ -622,6 +622,18 @@
             "const": "image",
             "title": "Type",
             "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presigned image URL, resolved when the part is read.",
+            "title": "Url"
           }
         },
         "required": [

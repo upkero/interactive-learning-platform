@@ -13,13 +13,17 @@ import {
   getFirstPublishedPart,
 } from "@/entities/document";
 import { useApiErrorMessage } from "@/shared/api";
-import { ShareAction } from "./ShareAction";
 import styles from "./DocumentList.module.css";
 
 type Scope = "mine" | "shared" | "all";
 
 interface DocumentListProps {
   scope?: Scope;
+  renderShareAction?: (
+    documentId: string,
+    className: string,
+    title: string
+  ) => React.ReactNode;
 }
 
 const STATUS_STYLES: Record<MaterialOut["status"], string> = {
@@ -55,7 +59,10 @@ function getRoleLabel(
   return t("sharedByLabel", { email: doc.shared_by_email || "—" });
 }
 
-export function DocumentList({ scope = "mine" }: DocumentListProps) {
+export function DocumentList({
+  scope = "all",
+  renderShareAction,
+}: DocumentListProps) {
   const t = useTranslations("materials");
   const tCommon = useTranslations("common");
   const tEmpty = useTranslations("empty");
@@ -196,7 +203,12 @@ export function DocumentList({ scope = "mine" }: DocumentListProps) {
         </thead>
         <tbody>
           {documents.map((doc) => (
-            <DocumentRow key={doc.document_id} doc={doc} format={format} />
+            <DocumentRow
+              key={doc.document_id}
+              doc={doc}
+              format={format}
+              renderShareAction={renderShareAction}
+            />
           ))}
         </tbody>
       </table>
@@ -207,9 +219,10 @@ export function DocumentList({ scope = "mine" }: DocumentListProps) {
 interface DocumentRowProps {
   doc: MaterialOut;
   format: ReturnType<typeof useFormatter>;
+  renderShareAction: DocumentListProps["renderShareAction"];
 }
 
-function DocumentRow({ doc, format }: DocumentRowProps) {
+function DocumentRow({ doc, format, renderShareAction }: DocumentRowProps) {
   const t = useTranslations("materials");
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -280,9 +293,8 @@ function DocumentRow({ doc, format }: DocumentRowProps) {
       </td>
       <td className={styles.cell}>
         <div className={styles.actions}>
-          {doc.role === "owner" && (
-            <ShareAction documentId={doc.document_id} title={doc.title} />
-          )}
+          {doc.role === "owner" &&
+            renderShareAction?.(doc.document_id, styles.actionLink, doc.title)}
         </div>
       </td>
     </tr>

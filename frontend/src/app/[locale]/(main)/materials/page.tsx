@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
 import { ActionLink, PageShell } from "@/shared/ui";
-import { MaterialsContent } from "@/features/materials";
+import { MaterialsPageClient } from "./MaterialsPageClient";
 
 export default async function MaterialsPage({
   params,
@@ -15,7 +15,7 @@ export default async function MaterialsPage({
       title={t("title")}
       actions={<ActionLink href="/upload">{t("uploadButton")}</ActionLink>}
     >
-      <MaterialsContent />
+      <MaterialsPageClient />
     </PageShell>
   );
 }

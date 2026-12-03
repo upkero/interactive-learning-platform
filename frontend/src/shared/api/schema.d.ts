@@ -594,6 +594,11 @@ export interface components {
              * @enum {string}
              */
             type: "image";
+            /**
+             * Url
+             * @description Presigned image URL, resolved when the part is read.
+             */
+            url?: string | null;
         };
         /** ImageOut */
         ImageOut: {
