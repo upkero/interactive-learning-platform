@@ -17,7 +17,6 @@ export function ParsingCard({ documentId }: { documentId: string }) {
 
   const router = useRouter();
 
-  const [parsingProgress, setParsingProgress] = useState(0);
   const [currentStage, setCurrentStage] = useState("");
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const { status, isLoading, error, hasRedirected } = useDocumentStatusGuard({
@@ -31,8 +30,6 @@ export function ParsingCard({ documentId }: { documentId: string }) {
     isParsing,
     ({ event, data }) => {
       if (event === "stage") {
-        if (typeof data.progress === "number")
-          setParsingProgress(data.progress);
         if (typeof data.stage === "string") setCurrentStage(data.stage);
       } else if (event === "error") {
         setErrorCode(data.error_code ?? "parse_failed");
@@ -112,27 +109,16 @@ export function ParsingCard({ documentId }: { documentId: string }) {
     );
   }
 
-  const progress = isParsed ? 100 : parsingProgress;
   return (
     <div className={styles.card} role="status" aria-live="polite">
       <h2 className={styles.title}>{t("parsingTitle")}</h2>
 
-      <div className={styles.progressWrapper}>
-        <div
-          className={styles.progressBar}
-          role="progressbar"
-          aria-valuenow={progress}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label={t("parsingTitle")}
-        >
-          <div
-            className={styles.progressFill}
-            style={{ width: `${String(progress)}%` }}
-          />
-        </div>
-        <span className={styles.progressText}>{progress}%</span>
-      </div>
+      <progress
+        className={styles.progressBar}
+        aria-label={t("parsingTitle")}
+        max={100}
+        value={isParsed ? 100 : undefined}
+      />
 
       {!isParsed && currentStage && t.has(`stages.${currentStage}`) && (
         <p className={styles.stageText}>{t(`stages.${currentStage}`)}</p>

@@ -7,22 +7,17 @@ export type ErrorResponse = components["schemas"]["ErrorResponse"];
 export type ClientErrorCode =
   "network_error" | "unknown_error" | ServerErrorCode;
 
-export class ApiError extends Error {
-  public readonly status: number;
-  public readonly code: ClientErrorCode;
-  public readonly details?: Record<string, unknown>;
+type ErrorDetails = Omit<ErrorResponse, "detail" | "error_code">;
 
+export class ApiError extends Error {
   constructor(
-    status: number,
-    code: ClientErrorCode = "unknown_error",
-    message = "API Error",
-    details?: Record<string, unknown>
+    public readonly status: number,
+    public readonly code: ClientErrorCode = "unknown_error",
+    public readonly detail?: ErrorResponse["detail"],
+    public readonly details?: ErrorDetails
   ) {
-    super(message);
+    super(typeof detail === "string" ? detail : "API Error");
     this.name = "ApiError";
-    this.status = status;
-    this.code = code;
-    this.details = details;
   }
 
   static fromPayload(status: number, payload: unknown): ApiError {
@@ -32,12 +27,8 @@ export class ApiError extends Error {
       "error_code" in payload &&
       typeof payload.error_code === "string"
     ) {
-      const typed = payload as ErrorResponse;
-      return new ApiError(
-        status,
-        typed.error_code,
-        typeof typed.detail === "string" ? typed.detail : undefined
-      );
+      const { error_code, detail, ...fields } = payload as ErrorResponse;
+      return new ApiError(status, error_code, detail, fields);
     }
     return new ApiError(status, "unknown_error");
   }

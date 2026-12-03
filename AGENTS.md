@@ -88,7 +88,7 @@ frontend/src/
 | Э3. Выбор тем | `/[locale]/documents/[id]/topics` |
 | Э4. Параметры генерации | `/[locale]/documents/[id]/questions` |
 | Э5. Прогресс | `/[locale]/documents/[id]/progress` |
-| Э6. Материал | `/[locale]/documents/[id]` |
+| Э6. Материал | `/[locale]/parts/[id]` |
 | Э7. Квиз | `/[locale]/parts/[id]/quiz` |
 | Вход / регистрация | `/[locale]/login`, `/[locale]/register` |
 
@@ -103,8 +103,8 @@ frontend/src/
   конкретные ключи.
 - У каждого запроса три состояния: скелетон/загрузка, пусто (с действием),
   ошибка (текст + «Повторить»).
-- Квота отображается по `GET /me/quota` (`components['schemas']['Quota']`:
-  `remaining`, `total`, `resets_at`).
+- Квота отображается по `GET /me/quota` (`components['schemas']['QuotaOut']`:
+  `available`, `monthly_limit`, `period_end`).
 - `rehype-raw` и `dangerouslySetInnerHTML` запрещены.
 
 ## 5. Проверки перед сдачей

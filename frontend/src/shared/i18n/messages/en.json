@@ -86,6 +86,8 @@
     "dropzoneHint": "Supports PDF, DOCX, MD up to 50 MB",
     "urlLabel": "Or paste a Google Docs link",
     "urlPlaceholder": "https://docs.google.com/document/d/...",
+    "uploadButton": "Upload file",
+    "chooseFile": "Choose file",
     "importButton": "Import",
     "stages": {
       "parsing": "Analyzing document structure…",
@@ -170,6 +172,13 @@
     "retryButton": "Retry",
     "backToMaterials": "Back to materials",
     "generationError": "Generation error",
+    "canCloseWithoutEmail": "You can close this page while generation continues.",
+    "previousParts": "Parts from earlier generations",
+    "failedOutcome": "Generation failed",
+    "partialOutcome": "Generation completed with failures",
+    "completedOutcome": "Generation complete",
+    "refundedParts": "{count, plural, one {# generation credit refunded} other {# generation credits refunded}}",
+    "retryTopics": "Return to topic selection",
     "canClosePage": "You can close this page — we'll notify you when ready",
     "documentLoadFailed": "Failed to load document. It may have been deleted or you don't have access.",
     "fatalErrorMessage": "A fatal error occurred: {code}"

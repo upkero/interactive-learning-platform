@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@grasp/primitives/ui";
 import { useTranslations } from "next-intl";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { type SyntheticEvent, useState } from "react";
@@ -36,7 +37,7 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
     );
 
     if (!parsed.success) {
-      const issue = parsed.error.errors[0]?.message;
+      const issue = parsed.error.issues[0]?.message;
       setFormError(issue ? t(issue) : t("validation_error"));
       return;
     }
@@ -116,16 +117,13 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
         </div>
       )}
 
-      <button
+      <Button
         type="submit"
         disabled={mutation.isPending}
+        aria-busy={mutation.isPending}
         className={styles.submit}
-      >
-        {mode === "login" ? t("loginButton") : t("registerButton")}
-        {mutation.isPending && (
-          <span className={styles.spinner} aria-hidden="true" />
-        )}
-      </button>
+        label={mode === "login" ? t("loginButton") : t("registerButton")}
+      />
 
       <p className={styles.switch}>
         {mode === "login" ? t("noAccount") : t("hasAccount")}{" "}

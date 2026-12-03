@@ -56,6 +56,7 @@ describe("useEventStream", () => {
     const events: unknown[] = [];
     const { result } = renderHook(() =>
       useEventStream({
+        parse: (message) => message,
         url: "/api/v1/documents/1/events",
         onEvent: (e) => events.push(e),
       })
@@ -92,6 +93,7 @@ describe("useEventStream", () => {
   it("closes on terminal event (document_done) without reconnecting", () => {
     const { result } = renderHook(() =>
       useEventStream({
+        parse: (message) => message,
         url: "/api/v1/documents/1/events",
       })
     );
@@ -115,6 +117,7 @@ describe("useEventStream", () => {
     const onEvent = vi.fn();
     const { result } = renderHook(() =>
       useEventStream({
+        parse: (message) => message,
         url: "/api/v1/documents/1/events",
         onEvent,
       })
@@ -149,6 +152,7 @@ describe("useEventStream", () => {
         initialBackoffMs: 100,
         maxBackoffMs: 100,
         maxReconnectAttempts: 5,
+        parse: (message) => message,
         onEvent,
       })
     );
@@ -181,6 +185,7 @@ describe("useEventStream", () => {
   it("uses relative URL without withCredentials", () => {
     renderHook(() =>
       useEventStream({
+        parse: (message) => message,
         url: "/api/v1/documents/1/events",
       })
     );
@@ -194,6 +199,7 @@ describe("useEventStream", () => {
     const events: string[] = [];
     renderHook(() =>
       useEventStream({
+        parse: (message) => message,
         url: "/api/v1/documents/1/events",
         eventTypes: ["custom_event"],
         onEvent: (e) => events.push(e.event),
@@ -216,6 +222,7 @@ describe("useEventStream", () => {
   it("backoff grows with jitter and caps at maxBackoffMs", () => {
     const { result } = renderHook(() =>
       useEventStream({
+        parse: (message) => message,
         url: "/api/v1/documents/1/events",
         initialBackoffMs: 1000,
         maxBackoffMs: 5000,
@@ -281,6 +288,7 @@ describe("useEventStream", () => {
   it("resets backoff on successful reconnect (onopen)", () => {
     renderHook(() =>
       useEventStream({
+        parse: (message) => message,
         url: "/api/v1/documents/1/events",
         initialBackoffMs: 1000,
         maxBackoffMs: 30000,

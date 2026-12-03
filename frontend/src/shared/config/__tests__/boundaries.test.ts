@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
@@ -25,6 +26,29 @@ describe("FSD boundaries", () => {
       expect(result.messages).toEqual(
         expect.arrayContaining([expect.objectContaining({ ruleId })])
       );
+    },
+    20_000
+  );
+
+  it.each(["features/auth", "entities/user"])(
+    "rejects a nested index in %s",
+    async (slice) => {
+      const fixture = await mkdtemp(`src/${slice}/lint-fixture-`);
+      try {
+        await writeFile(`${fixture}/index.ts`, "export {};\n");
+        const eslint = new ESLint();
+        const [result] = await eslint.lintText(
+          `import "@/${fixture.slice("src/".length)}/index";\n`,
+          { filePath: "src/app/layout.tsx" }
+        );
+        expect(
+          result.messages.some(
+            ({ ruleId }) => ruleId === "boundaries/entry-point"
+          )
+        ).toBe(true);
+      } finally {
+        await rm(fixture, { recursive: true, force: true });
+      }
     },
     20_000
   );

@@ -1,7 +1,6 @@
-// Base query keys
-const documentPlans = (documentId: string | null) =>
-  ["document", documentId, "plan"] as const;
+const documentPlans = ["document-plan"] as const;
 
+// Base query keys
 export const qk = {
   me: ["me"] as const,
   quota: ["me", "quota"] as const,
@@ -13,7 +12,7 @@ export const qk = {
     ["document", documentId, "topics"] as const,
   documentPlans,
   documentPlan: (documentId: string | null, sortedTopicIds: string[]) =>
-    [...documentPlans(documentId), sortedTopicIds] as const,
+    [...documentPlans, documentId, sortedTopicIds] as const,
   part: (partId: string | null) => ["part", partId] as const,
 } as const;
 

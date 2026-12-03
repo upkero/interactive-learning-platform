@@ -18,6 +18,7 @@ interface UseDocumentStatusGuardOptions {
   onRedirect?: (fromStep: WizardStep, toStep: WizardStep) => void;
   /** If true, redirect will use router.replace instead of router.push */
   useReplace?: boolean;
+  suspendRedirect?: boolean;
 }
 
 interface UseDocumentStatusGuardResult {
@@ -56,6 +57,7 @@ export function useDocumentStatusGuard({
   currentStep,
   onRedirect,
   useReplace = true,
+  suspendRedirect = false,
 }: UseDocumentStatusGuardOptions): UseDocumentStatusGuardResult {
   const router = useRouter();
 
@@ -68,12 +70,16 @@ export function useDocumentStatusGuard({
 
   const status = document?.status ?? null;
   const isFailedParse = status === "failed" && !!document?.error_code;
-  const redirectStep =
-    status === null || (isFailedParse && currentStep === "upload")
-      ? null
-      : isFailedParse && currentStep === "questions"
-        ? "topics"
-        : getRedirectForStatus(status, currentStep);
+  const isGenerationStep =
+    currentStep === "topics" || currentStep === "questions";
+  const isSharedGenerationStep =
+    document?.role === "shared" && isGenerationStep;
+  const redirectStep = (() => {
+    if (status === null || suspendRedirect) return null;
+    if (isFailedParse) return currentStep === "upload" ? null : "upload";
+    if (isSharedGenerationStep) return "progress";
+    return getRedirectForStatus(status, currentStep);
+  })();
   const redirectRef = useRef<string | null>(null);
 
   // Check if redirect is needed and perform it
@@ -86,7 +92,8 @@ export function useDocumentStatusGuard({
           ? getFirstPublishedPart(document.parts)?.id
           : undefined;
       const targetRoute =
-        redirectStep === "document" && !partId
+        (redirectStep === "document" && !partId) ||
+        (isSharedGenerationStep && status === "parsed")
           ? "/materials"
           : getRouteForStep(redirectStep, documentId, partId);
 
@@ -104,6 +111,8 @@ export function useDocumentStatusGuard({
   }, [
     document,
     redirectStep,
+    isSharedGenerationStep,
+    status,
     isFetching,
     error,
     currentStep,

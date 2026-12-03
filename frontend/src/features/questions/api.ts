@@ -1,9 +1,8 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { apiClient, isApiError, unwrap, qk } from "@/shared/api";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ApiError, apiClient, unwrap, qk } from "@/shared/api";
 import type { components } from "@/shared/api/schema";
-import { useQueryClient } from "@tanstack/react-query";
 
 export type GenerateRequest = components["schemas"]["GenerateRequest"];
 export type GenerateResponse = components["schemas"]["GenerateResponse"];
@@ -37,16 +36,26 @@ export function useStartGeneration() {
         })
       );
     },
-    onError: (error, { documentId }) => {
-      if (isApiError(error) && error.code === "quota_exceeded") {
-        void queryClient.invalidateQueries({
-          queryKey: qk.documentPlans(documentId),
-          refetchType: "none",
-        });
-        void queryClient.invalidateQueries({ queryKey: qk.quota });
-      }
+    onError: async (error) => {
+      if (!(error instanceof ApiError) || error.code !== "quota_exceeded")
+        return;
+      const queryKey = qk.documentPlans;
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+      void queryClient.invalidateQueries({ queryKey: qk.quota, exact: true });
     },
     onSuccess: async (_data, variables) => {
+      const meKey = { queryKey: qk.me, exact: true };
+      await queryClient.cancelQueries(meKey);
+      queryClient.setQueryData<components["schemas"]["AuthUserOut"]>(
+        qk.me,
+        (profile) => profile && { ...profile, last_answers: variables.answers }
+      );
+      void queryClient.invalidateQueries(meKey);
+      void queryClient.invalidateQueries({
+        queryKey: qk.documentPlans,
+        refetchType: "none",
+      });
       // Invalidate related queries
       void queryClient.invalidateQueries({ queryKey: qk.quota });
       void queryClient.invalidateQueries({ queryKey: qk.materialsPrefix });

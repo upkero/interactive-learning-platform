@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { TopicsFeature } from "../TopicsFeature";
+import { useSyncExternalStore } from "react";
 import { usePlan } from "@/features/topics/api";
 
 // Hoisted mocks to ensure they're applied before imports
@@ -136,12 +137,29 @@ function renderWithIntl(ui: React.ReactElement) {
 
 describe("TopicsFeature", () => {
   const mockRouter = { replace: vi.fn(), push: vi.fn() };
-  const mockSearchParams = new URLSearchParams();
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseRouter.mockReturnValue(mockRouter);
-    mockUseSearchParams.mockReturnValue(mockSearchParams);
+    const replaceState = window.history.replaceState.bind(window.history);
+    vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
+      replaceState(...args);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    mockUseSearchParams.mockImplementation(
+      () =>
+        new URLSearchParams(
+          useSyncExternalStore(
+            (listener) => {
+              window.addEventListener("popstate", listener);
+              return () => {
+                window.removeEventListener("popstate", listener);
+              };
+            },
+            () => window.location.search
+          )
+        )
+    );
     mockUseDocumentStatusGuard.mockReturnValue({
       isLoading: false,
       error: null,
@@ -158,6 +176,7 @@ describe("TopicsFeature", () => {
       data: mockPlan,
       isLoading: false,
       isSuccess: true,
+      fetchStatus: "idle",
       isError: false,
       error: null,
     });
@@ -166,6 +185,7 @@ describe("TopicsFeature", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.resetAllMocks();
     window.history.replaceState(null, "", "/");
   });
@@ -185,10 +205,15 @@ describe("TopicsFeature", () => {
     let planBReady = false;
     mockUsePlan.mockImplementation((_documentId, ids: string[] | null) => {
       if (!ids) return { isPending: true };
-      if (ids.length === 1) return { data: mockPlan, isSuccess: true };
+      if (ids.length === 1)
+        return { data: mockPlan, isSuccess: true, fetchStatus: "idle" };
       return planBReady
-        ? { data: { cost: 15, available: 10, parts: [] }, isSuccess: true }
-        : { isPending: true, isFetching: true };
+        ? {
+            data: { cost: 15, available: 10, parts: [] },
+            isSuccess: true,
+            fetchStatus: "idle",
+          }
+        : { isPending: true, fetchStatus: "fetching" };
     });
 
     const view = renderComponent();
@@ -280,6 +305,17 @@ describe("TopicsFeature", () => {
     expect(new URLSearchParams(location.search).get("topics")).toBe(
       "topic-1-1,topic-1-2"
     );
+  });
+
+  it("restores selection before Next and removes the query parameter when cleared", () => {
+    const first = renderComponent();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Topic 2" }));
+    expect(new URLSearchParams(location.search).get("topics")).toBe("topic-2");
+    first.unmount();
+    renderComponent();
+    expect(screen.getByRole("checkbox", { name: "Topic 2" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Deselect all" }));
+    expect(new URLSearchParams(location.search).has("topics")).toBe(false);
   });
 
   describe("Empty topics", () => {

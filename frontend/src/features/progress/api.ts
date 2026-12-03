@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useReducer, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useReducer } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useEventStream } from "@/shared/lib/sse/useEventStream";
 import {
   isFinalEvent,
   parseSseEvent,
-  useDocument,
+  documentQuery,
   DOCUMENT_QUERY_KEY,
 } from "@/entities/document";
 import { qk } from "@/shared/api";
@@ -28,20 +28,32 @@ const partStatus = z.enum([
 
 export function useProgressState(documentId: string) {
   const queryClient = useQueryClient();
-  const documentQuery = useDocument(documentId);
-  const document = documentQuery.data;
+  const documentResult = useQuery({
+    ...documentQuery(documentId),
+    refetchInterval: (query) =>
+      query.state.data?.status === "generating" ? 5_000 : false,
+  });
+  const document = documentResult.data;
   const [state, dispatch] = useReducer(
     progressReducer,
     document ?? { parts: [], status: "generating" },
     initializeProgressState
   );
-  const hydrated = useRef(!!document);
   useEffect(() => {
-    if (document && !hydrated.current) {
-      hydrated.current = true;
-      dispatch(progressActions.hydrate(document));
+    if (document) dispatch(progressActions.hydrate(document));
+  }, [document, documentResult.dataUpdatedAt]);
+
+  const documentStatus = document?.status;
+  useEffect(() => {
+    if (documentStatus === "done" || documentStatus === "failed") {
+      void queryClient.invalidateQueries({ queryKey: qk.materialsPrefix });
+      void queryClient.invalidateQueries({ queryKey: qk.quota, exact: true });
+      void queryClient.invalidateQueries({
+        queryKey: qk.documentPlans,
+        refetchType: "none",
+      });
     }
-  }, [document]);
+  }, [documentStatus, queryClient]);
 
   const {
     status: sseStatus,
@@ -49,16 +61,14 @@ export function useProgressState(documentId: string) {
     reconnect,
   } = useEventStream({
     url: `/api/v1/documents/${documentId}/events`,
+    parse: parseSseEvent,
     enabled:
-      document?.status === "generating" &&
-      !state.hasRedirected &&
-      !state.errorCode,
+      document?.status === "generating" ||
+      document?.status === "done" ||
+      (document?.status === "failed" && !document.error_code),
     maxReconnectAttempts: 5,
     isFinal: isFinalEvent,
-    onEvent: (messageEvent) => {
-      const parsed = parseSseEvent(messageEvent);
-      if (!parsed) return;
-      const { id, event, data } = parsed;
+    onEvent: ({ id, event, data }) => {
       const { ts, message, part_id, stage, error_code, key_terms } = data;
       const timestamp = Date.parse(ts);
       const eventId = id ?? `${event}:${String(timestamp)}`;
@@ -67,27 +77,15 @@ export function useProgressState(documentId: string) {
         dispatch(progressActions.keyTerm(eventId, timestamp, term, ""));
       }
 
-      if (event === "error" && part_id) {
-        // Widget fallback and part failure share the same event shape.
-        void documentQuery.refetch().then(({ data: updatedDocument }) => {
-          const failedPart = updatedDocument?.parts.find(
-            (part) => part.id === part_id && part.status === "failed"
-          );
-          if (failedPart) {
-            dispatch(
-              progressActions.partStatus(`${eventId}:status`, timestamp, {
-                ...failedPart,
-                error_code,
-              })
-            );
-          }
+      if (event === "error" || event === "document_done") {
+        // Widget fallback and part failure share an event shape; only the document confirms the outcome.
+        if (event === "error" && !part_id)
+          dispatch(progressActions.fatalError(error_code ?? "unknown_error"));
+        void queryClient.invalidateQueries({
+          queryKey: DOCUMENT_QUERY_KEY(documentId),
+          exact: true,
         });
-        dispatch(progressActions.stageEvent(eventId, timestamp, message));
-      } else if (
-        event === "stage" ||
-        event === "part_status" ||
-        event === "part_ready"
-      ) {
+      } else {
         const part =
           state.parts.find((entry) => entry.id === part_id) ??
           document?.parts.find((entry) => entry.id === part_id);
@@ -105,23 +103,9 @@ export function useProgressState(documentId: string) {
             })
           );
         }
-        if (message)
-          dispatch(progressActions.stageEvent(eventId, timestamp, message));
-      } else {
-        dispatch(
-          event === "document_done"
-            ? progressActions.documentDone(eventId, timestamp)
-            : progressActions.fatalError(
-                eventId,
-                timestamp,
-                error_code ?? "unknown_error"
-              )
-        );
-        void queryClient.invalidateQueries({
-          queryKey: DOCUMENT_QUERY_KEY(documentId),
-        });
-        void queryClient.invalidateQueries({ queryKey: qk.materialsPrefix });
       }
+      if (message)
+        dispatch(progressActions.stageEvent(eventId, timestamp, message));
     },
   });
   return {
@@ -129,6 +113,6 @@ export function useProgressState(documentId: string) {
     sseStatus,
     connectionLost: failures >= 5,
     reconnect,
-    documentQuery,
+    documentQuery: documentResult,
   };
 }
