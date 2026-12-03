@@ -13,9 +13,9 @@ their real ranges (durations up to 180 s, token counts up to 50000). One
 INFO log line per call.
 
 Expected errors are mapped to log level and outcome via a single table
-(``_ERROR_HANDLERS``); every failure is one log line without a traceback —
-the provider error text goes into the ``error`` field (5xx handlers log
-the traceback themselves).
+(``_ERROR_HANDLERS``). Every failure is one log line without a traceback.
+The ``error`` field uses a fixed message for schema errors because validation
+details can include model output. Other errors retain their exception text.
 
 Metrics are optional: with ``metrics=None`` no metric is written and the
 logs are always emitted. Implementations arrive with story 1.8.1.
@@ -43,6 +43,7 @@ from src.app.exceptions.llm import (
 )
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
+from src.app.observability.usage_tracker import get_usage_tracker
 
 _USAGE_FIELDS = (
     "input_tokens",
@@ -113,6 +114,8 @@ class InstrumentedLLMClient(LLMClient):
         duration = self._observe_duration(started_at=started_at, outcome="success", purpose=_UNSET_PURPOSE)
         self._record_request(outcome="success", purpose=_UNSET_PURPOSE)
         self._record_usage(response.usage)
+        if response.usage is not None and (tracker := get_usage_tracker()) is not None:
+            tracker.add(purpose=_UNSET_PURPOSE, model=self.model_name, usage=response.usage)
         self._logger.info(
             "LLM call completed.",
             extra={
@@ -139,6 +142,8 @@ class InstrumentedLLMClient(LLMClient):
         duration = self._observe_duration(started_at=started_at, outcome="success", purpose=request.purpose)
         self._record_request(outcome="success", purpose=request.purpose)
         self._record_usage(response.usage, purpose=request.purpose)
+        if response.usage is not None and (tracker := get_usage_tracker()) is not None:
+            tracker.add(purpose=request.purpose, model=self.model_name, usage=response.usage)
         usage = response.usage
         self._log_cache_miss(request, usage)
         self._logger.info(
@@ -179,7 +184,7 @@ class InstrumentedLLMClient(LLMClient):
                         "purpose": purpose,
                         "model": self.model_name,
                         "duration_s": round(duration, 3),
-                        "error": str(exc),
+                        "error": LLMSchemaError.default_detail if isinstance(exc, LLMSchemaError) else str(exc),
                     },
                 )
                 break

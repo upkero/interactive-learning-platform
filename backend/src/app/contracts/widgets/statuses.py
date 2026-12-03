@@ -11,6 +11,7 @@ class WidgetKind(StrEnum):
 class WidgetStatus(StrEnum):
     ACTIVE = "active"
     EXCLUDED = "excluded"
+    MERGED = "merged"
 
 
 class UsageStatus(StrEnum):

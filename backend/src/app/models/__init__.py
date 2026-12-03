@@ -8,6 +8,7 @@ from src.app.models.base import Base
 from src.app.models.document import Document
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
+from src.app.models.generation_progress import GenerationProgressEntry
 from src.app.models.image import Image
 from src.app.models.primitive import Primitive
 from src.app.models.quiz_attempt import QuizAttempt
@@ -23,6 +24,7 @@ __all__ = [
     "Document",
     "DocumentPart",
     "GenerationLedger",
+    "GenerationProgressEntry",
     "Image",
     "Primitive",
     "QuizAttempt",

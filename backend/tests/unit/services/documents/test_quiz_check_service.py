@@ -41,6 +41,21 @@ def test_malformed_answer_key_is_not_exposed(quiz: dict[str, object], key: dict[
         check_answer(quiz, key, answer)
 
 
+def test_numeric_answer_key_accepts_story_26_shape_and_legacy_shape() -> None:
+    story_26_key = {
+        "answer": 4.0,
+        "tolerance": 0.01,
+        "given": [{"name": "x", "value": 2.0, "unit": ""}],
+        "steps": [{"name": "result", "expr": "x * 2", "comment": "Double x"}],
+        "explanation": "Double the given value.",
+        "common_mistakes": ["result = x"],
+    }
+    legacy_key = {"answer": 4.0, "tolerance": 0.0, "explanation": "Legacy key."}
+
+    assert check_answer({"type": "numeric"}, story_26_key, 4.0).is_correct is True
+    assert check_answer({"type": "numeric"}, legacy_key, 4.0).is_correct is True
+
+
 @pytest.mark.parametrize(
     ("kind", "correct", "valid", "invalid"),
     [

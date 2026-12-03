@@ -12,7 +12,7 @@
   "content": {
     "schema_version": 1,
     "title": "From neurons to layers",
-    "markdown": "## From neurons to layers\n\nA neuron computes a weighted sum of its inputs and applies a\nnon-linear activation. Layers stack neurons so that each one\ntransforms the representation of the previous layer.\n",
+    "markdown": "## From neurons to layers\n\nA neuron computes a weighted sum of its inputs and applies a\nnon-linear activation. Layers stack neurons so that each one\ntransforms the representation of the previous layer.\n\n::quiz{ref=\"q1\"}\n",
     "key_terms": [
       "neuron",
       "activation"
@@ -21,7 +21,7 @@
     "images": {},
     "quizzes": [
       {
-        "key": "3f9a0c1b2d4e",
+        "key": "87752c30dc7d",
         "ref": "q1",
         "type": "single_choice",
         "prompt": "Which operation does a neuron apply after the weighted sum?",
@@ -42,7 +42,7 @@
       }
     ],
     "answer_keys": {
-      "3f9a0c1b2d4e": {
+      "87752c30dc7d": {
         "correct_id": "a",
         "explanation": "A neuron applies an activation.",
         "why_wrong": {
@@ -52,6 +52,14 @@
       }
     },
     "sources": {},
-    "sections": []
+    "sections": [
+      {
+        "title": "From neurons to layers",
+        "anchor": "from-neurons-to-layers",
+        "topic_id": null,
+        "source_span": null,
+        "page": null
+      }
+    ]
   }
 }

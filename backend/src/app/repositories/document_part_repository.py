@@ -5,18 +5,21 @@ from datetime import timedelta
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, inspect, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.part_owner import PartOwner
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.statuses import PartStatus
+from src.app.contracts.widgets import UsageStatus
 from src.app.exceptions.documents import DocumentPartDuplicateError, DocumentsIntegrityError
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol
 from src.app.models.document import Document
 from src.app.models.document_part import DocumentPart
+from src.app.models.widget_usage import WidgetUsage
 from src.app.repositories._errors import constraint_name
 
 DOCUMENT_PART_UNIQUE: str = "uq_document_parts_document_id_index"
@@ -37,6 +40,7 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
             title=row.title,
             topic_ids=tuple(row.topic_ids),
             source_markdown=row.source_markdown,
+            source_ranges=tuple(PartSourceRange(*span) for span in row.source_ranges or ()),
             token_count=row.token_count,
             profile=dict(row.profile),
             status=PartStatus(row.status),
@@ -49,7 +53,13 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
 
     async def get(self, part_id: UUID) -> PartRecord | None:
         row = await self._session.get(DocumentPart, part_id)
-        return self._to_record(row) if row is not None else None
+        if row is None:
+            return None
+        # A SQL expression in an UPDATE can expire fields on a cached ORM row.
+        expired = inspect(row).expired_attributes
+        if expired:
+            await self._session.refresh(row, attribute_names=sorted(expired))
+        return self._to_record(row)
 
     async def lock(self, part_id: UUID) -> PartRecord | None:
         stmt = select(DocumentPart).where(DocumentPart.id == part_id).with_for_update()
@@ -85,11 +95,54 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
             update(DocumentPart).where(DocumentPart.id == part_id).values(stage_changed_at=func.now())
         )
 
+    async def claim_stale_pending_widgets(self, *, older_than: timedelta, limit: int) -> list[UUID]:
+        last_activity = func.coalesce(DocumentPart.pending_widgets_checked_at, DocumentPart.stage_changed_at)
+        pending_parts = select(WidgetUsage.part_id).where(WidgetUsage.status == UsageStatus.PENDING.value)
+        candidates = (
+            select(DocumentPart.id)
+            .where(
+                DocumentPart.status == PartStatus.PUBLISHED.value,
+                last_activity < func.now() - older_than,
+                DocumentPart.id.in_(pending_parts),
+            )
+            .order_by(last_activity, DocumentPart.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+            .cte()
+        )
+        stmt = (
+            update(DocumentPart)
+            .where(DocumentPart.id == candidates.c.id)
+            .values(pending_widgets_checked_at=func.now())
+            .returning(DocumentPart.id)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def mark_pending_widget_activity(self, part_id: UUID) -> bool:
+        stmt = (
+            update(DocumentPart)
+            .where(DocumentPart.id == part_id, DocumentPart.status == PartStatus.PUBLISHED.value)
+            .values(pending_widgets_checked_at=func.now())
+            .returning(DocumentPart.id)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none() is not None
+
     async def list_by_document(self, document_id: UUID) -> list[PartRecord]:
         rows = await self._session.scalars(
             select(DocumentPart).where(DocumentPart.document_id == document_id).order_by(DocumentPart.index)
         )
         return [self._to_record(row) for row in rows.all()]
+
+    async def has_published_since(self, document_id: UUID, start_index: int) -> bool:
+        """``SELECT EXISTS`` without loading the heavy part columns."""
+        stmt = select(
+            exists().where(
+                DocumentPart.document_id == document_id,
+                DocumentPart.index >= start_index,
+                DocumentPart.status == PartStatus.PUBLISHED.value,
+            )
+        )
+        return bool(await self._session.scalar(stmt))
 
     async def add_many(self, document_id: UUID, parts: Sequence[PartDraft]) -> list[PartRecord]:
         """Insert new parts from the splitting plan; only flush, never commit."""
@@ -100,6 +153,7 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
                 title=draft.title,
                 topic_ids=list(draft.topic_ids),
                 source_markdown=draft.source_markdown,
+                source_ranges=list(draft.source_ranges) or None,
                 token_count=draft.token_count,
                 profile=draft.profile or {},
                 content=draft.content,
@@ -149,4 +203,9 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
             .values(**values)
             .returning(DocumentPart.id)
         )
+        return (await self._session.execute(stmt)).scalar_one_or_none() is not None
+
+    async def update_content(self, part_id: UUID, content: dict[str, JsonValue]) -> bool:
+        """Replace the stored content of a part; the status stays as it is."""
+        stmt = update(DocumentPart).where(DocumentPart.id == part_id).values(content=content).returning(DocumentPart.id)
         return (await self._session.execute(stmt)).scalar_one_or_none() is not None
