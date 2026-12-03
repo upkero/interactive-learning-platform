@@ -86,6 +86,8 @@
     "dropzoneHint": "Поддерживаются форматы PDF, DOCX, MD до 50 МБ",
     "urlLabel": "Или вставьте ссылку на Google Docs",
     "urlPlaceholder": "https://docs.google.com/document/d/...",
+    "uploadButton": "Загрузить файл",
+    "chooseFile": "Выбрать файл",
     "importButton": "Импортировать",
     "stages": {
       "parsing": "Разбираем структуру документа…",
@@ -167,6 +169,13 @@
     "retryButton": "Повторить",
     "backToMaterials": "Вернуться к материалам",
     "generationError": "Ошибка генерации",
+    "canCloseWithoutEmail": "Страницу можно закрыть. Обработка продолжится.",
+    "previousParts": "Части из предыдущих запусков",
+    "failedOutcome": "Обработка завершилась сбоем",
+    "partialOutcome": "Готово с частичным сбоем",
+    "completedOutcome": "Обработка завершена",
+    "refundedParts": "{count, plural, one {# генерация возвращена} few {# генерации возвращены} many {# генераций возвращено} other {# генерации возвращено}}",
+    "retryTopics": "Вернуться к выбору тем",
     "canClosePage": "Можно закрыть страницу — пришлём уведомление",
     "documentLoadFailed": "Не удалось загрузить документ. Возможно, он был удален или у вас нет доступа.",
     "fatalErrorMessage": "Произошла критическая ошибка: {code}"

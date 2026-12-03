@@ -252,7 +252,7 @@ a:hover { text-decoration: underline; }
       <span class="logo">Grasp</span>
       <nav style="display:flex; gap:16px; font-size:0.85rem; color:var(--g-text-muted);">
         <span>Прототип мастера генерации</span>
-        <a href="../../wizard-prototype.md" target="_blank">Документация</a>
+        <a href="../wizard-prototype.md" target="_blank">Документация</a>
         <a href="../screens.md" target="_blank">Карта экранов</a>
       </nav>
     </div>
@@ -300,6 +300,13 @@ a:hover { text-decoration: underline; }
       <span class="url" id="urlDisplay">/materials</span>
       <span class="screen-badge" id="screenBadge">Э1</span>
     </div>
+
+    <section class="screen" id="screen-e1" aria-label="Мои материалы (Э1)">
+      <div class="card">
+        <h1 class="card-title">Мои материалы</h1>
+        <button class="btn btn-primary" id="startWizard">Загрузить материал</button>
+      </div>
+    </section>
 
     <!-- Screen E2: Upload -->
     <section class="screen" id="screen-e2" role="region" aria-label="Экран загрузки (Э2)">
@@ -570,14 +577,14 @@ a:hover { text-decoration: underline; }
   </main>
 
   <footer class="footer">
-    Grasp — Прототип мастера генерации (Э2→Э3→Э4→Э5→Э6) | <a href="../../wizard-prototype.md">Документация</a> | <a href="../screens.md">Карта экранов</a>
+    Grasp — Прототип мастера генерации (Э2→Э3→Э4→Э5→Э6) | <a href="../wizard-prototype.md">Документация</a> | <a href="../screens.md">Карта экранов</a>
   </footer>
 </div>
 
 <script>
 // ==================== STATE & CONFIG ====================
 const state = {
-  currentScreen: 'e1',
+  currentScreen: 'e2',
   documentId: 'doc-uuid-' + Math.random().toString(36).slice(2, 10),
   selectedTopics: new Set(),
   answers: { level: 'intermediate', depth: 'standard', goal: 'exam' },
@@ -607,6 +614,7 @@ const totalTopics = topics.length;
 const urlDisplay = document.getElementById('urlDisplay');
 const screenBadge = document.getElementById('screenBadge');
 const screens = {
+  e1: document.getElementById('screen-e1'),
   e2: document.getElementById('screen-e2'),
   e3: document.getElementById('screen-e3'),
   e4: document.getElementById('screen-e4'),
@@ -680,7 +688,7 @@ const scenarioPartFailed = document.getElementById('scenario-part-failed');
 function updateUrlBar() {
   const routes = {
     e2: `/upload?document=${state.documentId}`,
-    e3: `/documents/${state.documentId}/topics`,
+    e3: `/documents/${state.documentId}/topics${state.selectedTopics.size ? '?topics=' + Array.from(state.selectedTopics).join(',') : ''}`,
     e4: `/documents/${state.documentId}/questions?topics=${Array.from(state.selectedTopics).join(',')}`,
     e5: `/documents/${state.documentId}/progress`,
     e6: `/parts/part-uuid-${Math.random().toString(36).slice(2, 8)}`
@@ -1151,7 +1159,8 @@ renderTopics();
 updateE3UI();
 updateE4UI();
 updateAnswerUI();
-updateUrlBar();
+document.getElementById('startWizard').addEventListener('click', () => showScreen('e2'));
+showScreen('e2');
 
 console.log('Grasp Wizard Prototype loaded. Open scenario panel to test edge cases.');
 </script>

@@ -138,7 +138,6 @@ export function useImportGdocs() {
 
 interface ParsingEventData {
   stage?: string;
-  progress?: number;
   error_code?: string;
 }
 

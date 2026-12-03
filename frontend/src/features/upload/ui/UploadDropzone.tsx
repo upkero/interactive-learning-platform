@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ActionLink } from "@/shared/ui";
 import { useUploadDocument, useImportGdocs } from "@/features/upload/api";
@@ -48,6 +48,7 @@ export function UploadDropzone() {
   const tCommon = useTranslations("common");
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const urlErrorId = useId();
   const urlInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -258,7 +259,17 @@ export function UploadDropzone() {
               </div>
             ) : (
               <>
-                <p className={styles.dropzoneText}>{t("dropzoneTitle")}</p>
+                <button
+                  type="button"
+                  className={styles.dropzoneText}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleFileInputClick();
+                  }}
+                  disabled={isSubmitting}
+                >
+                  {t("chooseFile")}
+                </button>
                 <p className={styles.dropzoneHint}>{t("dropzoneHint")}</p>
               </>
             )}
@@ -301,10 +312,12 @@ export function UploadDropzone() {
               disabled={isSubmitting}
               className={styles.urlInput}
               aria-label={t("urlLabel")}
+              aria-invalid={!!urlError}
+              aria-describedby={urlError ? urlErrorId : undefined}
             />
           </div>
           {urlError && (
-            <p className={styles.error} role="alert">
+            <p id={urlErrorId} className={styles.error} role="alert">
               {urlError}
             </p>
           )}
@@ -327,7 +340,11 @@ export function UploadDropzone() {
           }}
           disabled={isSubmitting}
         >
-          {isSubmitting ? tCommon("loading") : t("importButton")}
+          {isSubmitting
+            ? tCommon("loading")
+            : activeTab === "file"
+              ? t("uploadButton")
+              : t("importButton")}
         </button>
       </div>
     </div>

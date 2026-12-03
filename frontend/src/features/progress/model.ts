@@ -45,7 +45,9 @@ export interface PartInfo {
   status: PartStatus;
   errorCode?: string;
   startedAt?: number;
-  durationSeconds?: number;
+  publishedAt?: number;
+  lastEventAt?: number;
+  lastEventStatus?: PartStatus;
 }
 
 /**
@@ -70,14 +72,7 @@ export interface ProgressState {
   documentStatus: DocumentStatus;
   /** ETA in seconds, null if no published parts yet */
   eta: number | null;
-  /** Whether connection is lost after 5 reconnect attempts */
-  connectionLost: boolean;
-  /** Number of reconnection attempts */
-  reconnectAttempts: number;
-  /** Error code from fatal_error event */
   errorCode: string | null;
-  /** Whether we've redirected after document_done */
-  hasRedirected: boolean;
 }
 
 /**
@@ -111,24 +106,12 @@ type ProgressAction =
         definition: string;
       };
     }
-  | { type: "DOCUMENT_DONE"; payload: { eventId: string; timestamp: number } }
-  | {
-      type: "FATAL_ERROR";
-      payload: { eventId: string; timestamp: number; errorCode: string };
-    }
-  | { type: "RECONNECT_ATTEMPT" }
-  | { type: "RECONNECT_SUCCESS" }
-  | { type: "RESET" };
+  | { type: "FATAL_ERROR"; payload: { errorCode: string } };
 
 /**
  * Maximum number of stage log entries to keep
  */
 const MAX_STAGE_LOG_ENTRIES = 200;
-
-/**
- * Maximum reconnection attempts before marking connection as lost
- */
-const MAX_RECONNECT_ATTEMPTS = 5;
 
 /**
  * Initialize state from document data (hydration from GET /documents/{id})
@@ -150,10 +133,7 @@ export function initializeProgressState(document: {
     keyTerms: [],
     documentStatus: document.status,
     eta: null,
-    connectionLost: false,
-    reconnectAttempts: 0,
     errorCode: null,
-    hasRedirected: false,
   };
 }
 
@@ -173,20 +153,29 @@ export function calculateEtaFromDurations(
   return Math.ceil(avgDuration * remainingCount);
 }
 
-/**
- * Map API part status to our internal PartStatus type
- * The API already uses the correct statuses, so this is mostly for type safety
- */
-function mapPartStatus(status: PartSummaryOut["status"]): PartStatus {
-  const validStatuses: PartStatus[] = [
-    "queued",
-    "main_pass",
-    "resolving",
-    "assembling",
-    "published",
-    "failed",
-  ];
-  return validStatuses.includes(status) ? status : "queued";
+const partStatusOrder: Record<PartStatus, number> = {
+  queued: 0,
+  main_pass: 1,
+  resolving: 2,
+  assembling: 3,
+  published: 4,
+  failed: 4,
+};
+
+function calculateEta(parts: PartInfo[], status: DocumentStatus) {
+  if (status !== "generating") return null;
+  const durations = parts.flatMap(({ status, startedAt, publishedAt }) =>
+    status === "published" &&
+    startedAt !== undefined &&
+    publishedAt !== undefined &&
+    publishedAt >= startedAt
+      ? [(publishedAt - startedAt) / 1000]
+      : []
+  );
+  return calculateEtaFromDurations(
+    durations,
+    parts.filter((part) => partStatusOrder[part.status] < 4).length
+  );
 }
 
 /**
@@ -198,10 +187,24 @@ export function progressReducer(
 ): ProgressState {
   switch (action.type) {
     case "HYDRATE": {
-      const newState = initializeProgressState(action.payload.document);
-      // Preserve any existing stageLog and keyTerms if we're re-hydrating
-      // (though typically HYDRATE happens once on mount)
-      return newState;
+      const { document } = action.payload;
+      const previousParts = new Map(state.parts.map((part) => [part.id, part]));
+      const parts = document.parts.map((part) => {
+        const previous = previousParts.get(part.id);
+        const status =
+          previous &&
+          partStatusOrder[previous.status] === 4 &&
+          partStatusOrder[part.status] < 4
+            ? previous.status
+            : part.status;
+        return { ...previous, ...part, status };
+      });
+      return {
+        ...state,
+        parts,
+        documentStatus: document.status,
+        eta: calculateEta(parts, document.status),
+      };
     }
 
     case "STAGE_EVENT": {
@@ -241,52 +244,74 @@ export function progressReducer(
       }
 
       const part = action.payload.part;
-      const mappedStatus = mapPartStatus(part.status);
-
       const existing = state.parts.find((entry) => entry.id === part.id);
+      const { timestamp } = action.payload;
       if (
-        existing?.status === mappedStatus ||
-        existing?.status === "published" ||
-        existing?.status === "failed"
+        existing?.lastEventAt !== undefined &&
+        timestamp < existing.lastEventAt
+      )
+        return state;
+
+      const requeued = part.status === "queued";
+      const streamCaughtUp =
+        existing?.lastEventStatus !== undefined &&
+        partStatusOrder[existing.lastEventStatus] >=
+          partStatusOrder[existing.status];
+      // A requeue clears timing even during replay. Keep the snapshot's visible
+      // stage until the stream catches up, and preserve terminal snapshots.
+      const applyRequeue =
+        requeued && streamCaughtUp && partStatusOrder[existing.status] < 4;
+      const status =
+        existing &&
+        partStatusOrder[existing.status] >= partStatusOrder[part.status] &&
+        !applyRequeue
+          ? existing.status
+          : part.status;
+      const startedAt = requeued
+        ? undefined
+        : part.status === "main_pass"
+          ? (existing?.startedAt ?? timestamp)
+          : existing?.startedAt;
+      const publishedAt = requeued
+        ? undefined
+        : part.status === "published"
+          ? (existing?.publishedAt ?? timestamp)
+          : existing?.publishedAt;
+      const errorCode = requeued
+        ? undefined
+        : (part.error_code ?? existing?.errorCode);
+      if (
+        existing &&
+        status === existing.status &&
+        startedAt === existing.startedAt &&
+        publishedAt === existing.publishedAt &&
+        errorCode === existing.errorCode &&
+        existing.lastEventAt === timestamp &&
+        existing.lastEventStatus === part.status
       ) {
         return state;
       }
 
-      const { timestamp } = action.payload;
-      const startedAt =
-        existing?.startedAt ??
-        (mappedStatus === "main_pass" ? timestamp : undefined);
-      const durationSeconds =
-        mappedStatus === "published" && startedAt !== undefined
-          ? (timestamp - startedAt) / 1000
-          : undefined;
       const updatedPart = {
         id: part.id,
         index: part.index,
         title: part.title,
-        status: mappedStatus,
-        errorCode: part.error_code,
-        ...(startedAt !== undefined ? { startedAt } : {}),
-        ...(durationSeconds !== undefined && durationSeconds >= 0
-          ? { durationSeconds }
-          : {}),
+        status,
+        startedAt,
+        publishedAt,
+        errorCode,
+        lastEventAt: timestamp,
+        lastEventStatus: part.status,
       };
       const parts = existing
         ? state.parts.map((entry) =>
             entry.id === part.id ? updatedPart : entry
           )
         : [...state.parts, updatedPart].sort((a, b) => a.index - b.index);
-      const completedDurations = parts.flatMap(
-        ({ durationSeconds }) => durationSeconds ?? []
-      );
-      const remainingCount = parts.filter(
-        ({ status }) => status !== "published" && status !== "failed"
-      ).length;
-
       return {
         ...state,
         parts,
-        eta: calculateEtaFromDurations(completedDurations, remainingCount),
+        eta: calculateEta(parts, state.documentStatus),
       };
     }
 
@@ -309,84 +334,8 @@ export function progressReducer(
       };
     }
 
-    case "DOCUMENT_DONE": {
-      // Deduplicate by eventId
-      const exists = state.stageLog.some(
-        (entry) => entry.eventId === action.payload.eventId
-      );
-      if (exists) {
-        return state;
-      }
-
-      const newEntry: StageLogEntry = {
-        eventId: action.payload.eventId,
-        timestamp: action.payload.timestamp,
-        text: "document_done",
-      };
-
-      const newStageLog = [...state.stageLog, newEntry].slice(
-        -MAX_STAGE_LOG_ENTRIES
-      );
-
-      return {
-        ...state,
-        stageLog: newStageLog,
-        documentStatus: "done",
-        hasRedirected: true,
-        eta: null, // No ETA needed, generation complete
-      };
-    }
-
-    case "FATAL_ERROR": {
-      const exists = state.stageLog.some(
-        (entry) => entry.eventId === action.payload.eventId
-      );
-      if (exists) {
-        return state;
-      }
-
-      const newEntry: StageLogEntry = {
-        eventId: action.payload.eventId,
-        timestamp: action.payload.timestamp,
-        text: `fatal_error: ${action.payload.errorCode}`,
-      };
-
-      const newStageLog = [...state.stageLog, newEntry].slice(
-        -MAX_STAGE_LOG_ENTRIES
-      );
-
-      return {
-        ...state,
-        stageLog: newStageLog,
-        documentStatus: "failed",
-        errorCode: action.payload.errorCode,
-        eta: null,
-      };
-    }
-
-    case "RECONNECT_ATTEMPT": {
-      const newAttempts = state.reconnectAttempts + 1;
-      return {
-        ...state,
-        reconnectAttempts: newAttempts,
-        connectionLost: newAttempts >= MAX_RECONNECT_ATTEMPTS,
-      };
-    }
-
-    case "RECONNECT_SUCCESS": {
-      return {
-        ...state,
-        reconnectAttempts: 0,
-        connectionLost: false,
-      };
-    }
-
-    case "RESET": {
-      return initializeProgressState({
-        parts: [],
-        status: "generating",
-      });
-    }
+    case "FATAL_ERROR":
+      return { ...state, errorCode: action.payload.errorCode };
 
     default:
       return state;
@@ -422,15 +371,8 @@ export const progressActions = {
     type: "KEY_TERM" as const,
     payload: { eventId, timestamp, term, definition },
   }),
-  documentDone: (eventId: string, timestamp: number) => ({
-    type: "DOCUMENT_DONE" as const,
-    payload: { eventId, timestamp },
-  }),
-  fatalError: (eventId: string, timestamp: number, errorCode: string) => ({
+  fatalError: (errorCode: string) => ({
     type: "FATAL_ERROR" as const,
-    payload: { eventId, timestamp, errorCode },
+    payload: { errorCode },
   }),
-  reconnectAttempt: () => ({ type: "RECONNECT_ATTEMPT" as const }),
-  reconnectSuccess: () => ({ type: "RECONNECT_SUCCESS" as const }),
-  reset: () => ({ type: "RESET" as const }),
 };

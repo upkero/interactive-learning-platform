@@ -175,6 +175,7 @@ describe("QuestionsFeature", () => {
       isLoading: false,
       isError: false,
       isSuccess: true,
+      fetchStatus: "idle",
       error: null,
     });
     mockUseUpdatePreferences.mockReturnValue({
@@ -376,7 +377,7 @@ describe("QuestionsFeature", () => {
 
       // Should not redirect to progress
       expect(mockRouter.replace).not.toHaveBeenCalledWith(
-        "/documents/doc-123/progress"
+        "/documents/doc-123/progress?topics=topic-1%2Ctopic-2&run=part-1.1"
       );
     });
 
@@ -412,7 +413,9 @@ describe("QuestionsFeature", () => {
 
   describe("Successful generation", () => {
     it("should call PATCH /me if notify_email changed, then navigate to progress", async () => {
-      const mutateAsyncMock = vi.fn().mockResolvedValue({ success: true });
+      const mutateAsyncMock = vi
+        .fn()
+        .mockResolvedValue({ part_ids: ["part-1"] });
       (useStartGeneration as vi.Mock).mockReturnValue({
         mutateAsync: mutateAsyncMock,
         isPending: false,
@@ -431,7 +434,7 @@ describe("QuestionsFeature", () => {
       // Reset the updatePreferences mock for this test
       const updatePrefsMock = vi.fn().mockResolvedValue(undefined);
       mockUseUpdatePreferences.mockReturnValue({
-        mutateAsync: updatePrefsMock,
+        mutate: updatePrefsMock,
         isPending: false,
         isError: false,
         error: null,
@@ -451,25 +454,23 @@ describe("QuestionsFeature", () => {
         fireEvent.click(notifyCheckbox);
       });
 
-      // Click start
-      const startButton = screen.getByText(/start generation/i);
-      fireEvent.click(startButton);
-
-      await waitFor(() => {
-        expect(updatePrefsMock).toHaveBeenCalledWith({
-          notify_email: true,
-        });
-      });
+      expect(updatePrefsMock).toHaveBeenCalledWith({ notify_email: true });
+      expect(mutateAsyncMock).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", { name: /start generation/i })
+      );
 
       await waitFor(() => {
         expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/progress"
+          "/documents/doc-123/progress?topics=topic-1%2Ctopic-2&run=part-1.1"
         );
       });
     });
 
     it("should NOT call PATCH /me if notify_email unchanged", async () => {
-      const mutateAsyncMock = vi.fn().mockResolvedValue({ success: true });
+      const mutateAsyncMock = vi
+        .fn()
+        .mockResolvedValue({ part_ids: ["part-1"] });
       (useStartGeneration as vi.Mock).mockReturnValue({
         mutateAsync: mutateAsyncMock,
         isPending: false,
@@ -480,7 +481,7 @@ describe("QuestionsFeature", () => {
       // Reset the updatePreferences mock for this test
       const updatePrefsMock = vi.fn().mockResolvedValue(undefined);
       mockUseUpdatePreferences.mockReturnValue({
-        mutateAsync: updatePrefsMock,
+        mutate: updatePrefsMock,
         isPending: false,
         isError: false,
         error: null,
@@ -502,7 +503,7 @@ describe("QuestionsFeature", () => {
 
       await waitFor(() => {
         expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/progress"
+          "/documents/doc-123/progress?topics=topic-1%2Ctopic-2&run=part-1.1"
         );
       });
     });

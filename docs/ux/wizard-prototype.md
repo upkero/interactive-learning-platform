@@ -16,7 +16,7 @@
 ### Строка URL-маршрута
 Под панелью симуляции всегда виден текущий маршрут:
 - **Э2:** `/upload?document={id}`
-- **Э3:** `/documents/{id}/topics` (БЕЗ `?topics=` в URL)
+- **Э3:** `/documents/{id}/topics` (с `?topics=` после выбора)
 - **Э4:** `/documents/{id}/questions?topics=id1,id2` (только `topics` в query, БЕЗ `level/depth/goal`)
 - **Э5:** `/documents/{id}/progress`
 - **Э6 (переход по кнопке «Открыть»):** `/parts/{id}`
@@ -38,11 +38,11 @@
 
 ## 2. Соответствие документам
 
-- **Правила переходов** — см. [docs/ux/screens.md](../screens.md) (разделы 1–3). Дублирование убрано.
+- **Правила переходов** — см. [docs/ux/screens.md](./screens.md) (разделы 1–3). Дублирование убрано.
 - **Статусы бэкенда** — ровно 6: `uploaded`, `parsing`, `parsed`, `generating`, `done`, `failed` (нет `topics_required`, `questions_required`, `ready`, `error`, `parsing_failed`).
-- **Маршруты** — согласованы: Э2 `/upload?document={id}`, Э3 `/documents/{id}/topics` (без `?topics=`), Э4 `/documents/{id}/questions?topics=id1,id2` (только topics), Э5 `/documents/{id}/progress`, Э6 `/parts/{id}`.
+- **Маршруты** — согласованы: Э2 `/upload?document={id}`, Э3 `/documents/{id}/topics` (с `?topics=` после выбора), Э4 `/documents/{id}/questions?topics=id1,id2` (только topics), Э5 `/documents/{id}/progress`, Э6 `/parts/{id}`.
 - **Поведение упавшей части** — нет кнопки Retry, есть возврат на Э3 для повторного запуска.
-- **Чекбокс почтовых уведомлений (PATCH /me)** — убран (нет в методичке).
+- **Чекбокс почтовых уведомлений** — в приложении сохраняется через `PATCH /me` по 4.3.4. Прототип его не симулирует.
 - **NEXT_PUBLIC_API_URL / api.<домен>** — не упоминаются.
 
 ---
@@ -86,3 +86,14 @@
 ### Э8 — Поделиться
 - Модальный диалог поверх Э6 или Э1
 - Доступно только `role = owner`
+## 4. Проверка мастера в Chromium
+
+Из корня репозитория запустите следующие команды:
+
+```sh
+NEXT_PUBLIC_API_ORIGIN= pnpm --dir frontend build
+pnpm --dir frontend exec playwright install chromium
+pnpm --dir frontend test:wizard
+```
+
+Для установленного системного Chromium можно указать `CHROMIUM_PATH`. Сценарий запускает production-сборку Next.js на свободном локальном порту. Остальные ответы API подставляются по контракту. Для SSE сценарий поднимает отдельный HTTP-процесс, останавливает его через `SIGTERM` и `SIGKILL` и проверяет восстановление через Next.js с последнего ID. Тот же сценарий проверяет переподключение при открытом соединении без heartbeat. Прогон также проверяет гонку квоты, сохранение выбора, смешанный и полный сбои, профиль и открытие прототипа напрямую.

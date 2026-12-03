@@ -48,10 +48,7 @@ describe("progressReducer", () => {
       expect(state.keyTerms).toHaveLength(0);
       expect(state.documentStatus).toBe("generating");
       expect(state.eta).toBeNull(); // No published parts yet
-      expect(state.connectionLost).toBe(false);
-      expect(state.reconnectAttempts).toBe(0);
       expect(state.errorCode).toBeNull();
-      expect(state.hasRedirected).toBe(false);
     });
 
     it("should handle empty parts array", () => {
@@ -72,10 +69,7 @@ describe("progressReducer", () => {
         keyTerms: [{ term: "old", definition: "old" }],
         documentStatus: "uploaded",
         eta: 100,
-        connectionLost: true,
-        reconnectAttempts: 5,
         errorCode: "some_error",
-        hasRedirected: true,
       };
 
       const parts = [createMockPart({ id: "part-1", status: "published" })];
@@ -87,13 +81,10 @@ describe("progressReducer", () => {
       expect(newState.parts).toHaveLength(1);
       expect(newState.parts[0].status).toBe("published");
       expect(newState.documentStatus).toBe("generating");
-      expect(newState.stageLog).toHaveLength(0); // Reset
-      expect(newState.keyTerms).toHaveLength(0); // Reset
+      expect(newState.stageLog).toHaveLength(1);
+      expect(newState.keyTerms).toHaveLength(1); // Reset
       expect(newState.eta).toBeNull(); // No published parts in new data
-      expect(newState.connectionLost).toBe(false);
-      expect(newState.reconnectAttempts).toBe(0);
-      expect(newState.errorCode).toBeNull();
-      expect(newState.hasRedirected).toBe(false);
+      expect(newState.errorCode).toBe("some_error");
     });
   });
 
@@ -305,134 +296,106 @@ describe("progressReducer", () => {
     });
   });
 
-  describe("DOCUMENT_DONE action", () => {
-    it("should mark document as done and set hasRedirected", () => {
-      const initialState = initializeProgressState(createMockDocument());
-      const action = progressActions.documentDone("evt-done", 1000);
-      const newState = progressReducer(initialState, action);
-
-      expect(newState.documentStatus).toBe("done");
-      expect(newState.hasRedirected).toBe(true);
-      expect(newState.eta).toBeNull();
-      expect(newState.stageLog).toHaveLength(1);
-      expect(newState.stageLog[0].text).toBe("document_done");
-    });
-
-    it("should deduplicate by eventId", () => {
-      let state = initializeProgressState(createMockDocument());
+  it.each(["done", "failed"] as const)(
+    "reconciles the final %s snapshot without losing the log",
+    (outcome) => {
+      const parts = [
+        createMockPart({ id: "first" }),
+        createMockPart({ id: "second" }),
+      ];
+      let state = initializeProgressState(createMockDocument(parts));
       state = progressReducer(
         state,
-        progressActions.documentDone("evt-done", 1000)
+        progressActions.stageEvent("event", 1000, "Generating")
       );
       state = progressReducer(
         state,
-        progressActions.documentDone("evt-done", 2000)
+        progressActions.hydrate(
+          createMockDocument(
+            [
+              {
+                ...parts[0],
+                status: outcome === "done" ? "published" : "failed",
+              },
+              { ...parts[1], status: "failed" },
+            ],
+            outcome
+          )
+        )
       );
+      expect(state.documentStatus).toBe(outcome);
+      expect(state.parts.map(({ status }) => status)).toEqual([
+        outcome === "done" ? "published" : "failed",
+        "failed",
+      ]);
+      expect(state.stageLog.map(({ text }) => text)).toEqual(["Generating"]);
+    }
+  );
 
-      expect(state.stageLog).toHaveLength(1);
-    });
+  it("returns an active part to the queue and estimates from the new attempt", () => {
+    const part = createMockPart();
+    const waiting = createMockPart({ id: "waiting" });
+    let state = initializeProgressState(createMockDocument([part, waiting]));
+    const replay = (status: PartStatus, timestamp: number) => {
+      state = progressReducer(
+        state,
+        progressActions.partStatus(String(timestamp), timestamp, {
+          ...part,
+          status,
+        })
+      );
+    };
+    replay("main_pass", 1000);
+    replay("assembling", 2000);
+    replay("queued", 4000);
+    expect(state.parts[0].status).toBe("queued");
+    expect(state.parts[0].startedAt).toBeUndefined();
+    replay("assembling", 2000);
+    expect(state.parts[0].status).toBe("queued");
+    replay("main_pass", 8000);
+    replay("published", 11000);
+    expect(state.eta).toBe(3);
   });
 
-  describe("FATAL_ERROR action", () => {
-    it("should set error code and mark document as failed", () => {
-      const initialState = initializeProgressState(createMockDocument());
-      const action = progressActions.fatalError(
-        "evt-error",
-        1000,
-        "quota_exceeded"
-      );
-      const newState = progressReducer(initialState, action);
-
-      expect(newState.documentStatus).toBe("failed");
-      expect(newState.errorCode).toBe("quota_exceeded");
-      expect(newState.eta).toBeNull();
-      expect(newState.stageLog).toHaveLength(1);
-      expect(newState.stageLog[0].text).toBe("fatal_error: quota_exceeded");
-    });
-
-    it("should deduplicate by eventId", () => {
-      let state = initializeProgressState(createMockDocument());
-      state = progressReducer(
-        state,
-        progressActions.fatalError("evt-error", 1000, "error1")
-      );
-      state = progressReducer(
-        state,
-        progressActions.fatalError("evt-error", 2000, "error2")
-      );
-
-      expect(state.stageLog).toHaveLength(1);
-    });
+  it("keeps a published card after an older active snapshot arrives", () => {
+    const part = createMockPart({ status: "assembling" });
+    let state = initializeProgressState(createMockDocument([part]));
+    state = progressReducer(
+      state,
+      progressActions.partStatus("ready", 2000, {
+        ...part,
+        status: "published",
+      })
+    );
+    state = progressReducer(
+      state,
+      progressActions.hydrate(createMockDocument([part]))
+    );
+    expect(state.parts[0].status).toBe("published");
   });
 
-  describe("RECONNECT_ATTEMPT action", () => {
-    it("should increment reconnect attempts", () => {
-      const initialState = initializeProgressState(createMockDocument());
-      const state = progressReducer(
-        initialState,
-        progressActions.reconnectAttempt()
-      );
-
-      expect(state.reconnectAttempts).toBe(1);
-      expect(state.connectionLost).toBe(false);
-    });
-
-    it("should set connectionLost after 5 attempts", () => {
-      let state = initializeProgressState(createMockDocument());
-
-      for (let i = 0; i < 5; i++) {
-        state = progressReducer(state, progressActions.reconnectAttempt());
-      }
-
-      expect(state.reconnectAttempts).toBe(5);
-      expect(state.connectionLost).toBe(true);
-    });
-  });
-
-  describe("RECONNECT_SUCCESS action", () => {
-    it("should reset reconnect attempts and connectionLost", () => {
-      let state = initializeProgressState(createMockDocument());
-
-      // Simulate 5 failed attempts
-      for (let i = 0; i < 5; i++) {
-        state = progressReducer(state, progressActions.reconnectAttempt());
-      }
-      expect(state.connectionLost).toBe(true);
-
-      // Successful reconnect
-      state = progressReducer(state, progressActions.reconnectSuccess());
-
-      expect(state.reconnectAttempts).toBe(0);
-      expect(state.connectionLost).toBe(false);
-    });
-  });
-
-  describe("RESET action", () => {
-    it("should reset to initial state", () => {
-      let state = initializeProgressState(
-        createMockDocument([
-          createMockPart({ id: "part-1", status: "published" }),
-        ])
-      );
-
-      state = progressReducer(
-        state,
-        progressActions.stageEvent("evt-1", 1000, "stage")
-      );
-      state = progressReducer(state, progressActions.reconnectAttempt());
-      state = progressReducer(state, progressActions.reconnectAttempt());
-
-      state = progressReducer(state, progressActions.reset());
-
-      expect(state.parts).toHaveLength(0);
-      expect(state.stageLog).toHaveLength(0);
-      expect(state.keyTerms).toHaveLength(0);
-      expect(state.documentStatus).toBe("generating");
-      expect(state.reconnectAttempts).toBe(0);
-      expect(state.connectionLost).toBe(false);
-      expect(state.errorCode).toBeNull();
-      expect(state.hasRedirected).toBe(false);
-    });
+  it("rebuilds timing from historical SSE without rolling back published cards", () => {
+    const part = createMockPart({ status: "published" });
+    const waiting = createMockPart({ id: "waiting", status: "queued" });
+    let state = initializeProgressState(createMockDocument([part, waiting]));
+    state = progressReducer(
+      state,
+      progressActions.partStatus("start", 1000, {
+        ...part,
+        status: "main_pass",
+      })
+    );
+    expect(state.parts[0].status).toBe("published");
+    state = progressReducer(
+      state,
+      progressActions.partStatus("done", 7000, part)
+    );
+    expect(state.eta).toBe(6);
+    state = progressReducer(
+      state,
+      progressActions.hydrate(createMockDocument([part, waiting]))
+    );
+    expect(state.eta).toBe(6);
   });
 });
 

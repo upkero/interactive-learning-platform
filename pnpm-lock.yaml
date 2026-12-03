@@ -36,6 +36,9 @@ importers:
       '@next/eslint-plugin-next':
         specifier: 15.5.29
         version: 15.5.29
+      '@playwright/test':
+        specifier: ^1.51.1
+        version: 1.65.1
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2

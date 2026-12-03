@@ -7,9 +7,7 @@ import { useStartGeneration, usePlan } from "@/features/questions/api";
 import { useMe, useUpdatePreferences } from "@/entities/user";
 import { useDocumentStatusGuard } from "@/entities/document";
 import { ApiError, useApiErrorMessage } from "@/shared/api";
-import { ActionLink } from "@/shared/ui/action-link/ActionLink";
-import { PageShell } from "@/shared/ui/page-shell/PageShell";
-import { Surface } from "@/shared/ui/surface/Surface";
+import { ActionLink, PageShell, Surface } from "@/shared/ui";
 import styles from "./QuestionsFeature.module.css";
 
 type Level = "novice" | "intermediate" | "advanced";
@@ -20,7 +18,6 @@ interface FormData {
   level: Level | null;
   depth: Depth;
   goal: Goal;
-  notify_by_email: boolean;
 }
 
 const LEVELS: { value: Level; labelKey: string }[] = [
@@ -62,6 +59,8 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   const planQuery = usePlan(documentId, selectedTopicIds);
   const generateMutation = useStartGeneration();
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   // Centralized status guard - questions step allows 'parsed' status
   const {
     isLoading,
@@ -70,6 +69,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   } = useDocumentStatusGuard({
     documentId,
     currentStep: "questions",
+    suspendRedirect: isSubmitting,
   });
 
   const [formOverrides, setFormOverrides] = useState<Partial<FormData>>({});
@@ -78,23 +78,24 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     level: savedAnswers?.level ?? null,
     depth: savedAnswers?.depth ?? "standard",
     goal: savedAnswers?.goal ?? "exam",
-    notify_by_email: meQuery.data?.notify_email ?? false,
     ...formOverrides,
   };
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const inFlightRef = useRef(false);
   const plan = planQuery.data;
   const isOverQuota = !!plan && plan.cost > plan.available;
   const canSubmit =
     !isSubmitting &&
+    !updatePreferencesMutation.isPending &&
     formData.level !== null &&
     planQuery.isSuccess &&
-    !planQuery.isFetching &&
+    planQuery.fetchStatus === "idle" &&
     !isOverQuota;
   const planError = useApiErrorMessage(planQuery.error);
-  const submitErrorMessage = useApiErrorMessage(submitError);
+  const submitErrorMessage = useApiErrorMessage(
+    submitError ?? updatePreferencesMutation.error
+  );
   const preferenceError = useApiErrorMessage(meQuery.error);
 
   const handleChange = <K extends keyof FormData>(
@@ -117,26 +118,27 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     setIsSubmitting(true);
     setSubmitError(null);
 
-    const { notify_by_email, level, depth, goal } = formData;
+    const { level, depth, goal } = formData;
     const answers = { level, depth, goal };
     try {
-      if (meQuery.data && notify_by_email !== meQuery.data.notify_email) {
-        await updatePreferencesMutation.mutateAsync({
-          notify_email: notify_by_email,
-        });
-      }
-      await generateMutation.mutateAsync({
+      const generation = await generateMutation.mutateAsync({
         documentId,
         topicIds: selectedTopicIds,
         answers,
       });
-      router.replace(`/documents/${documentId}/progress`);
+      const firstPartId = generation.part_ids.at(0);
+      const run = firstPartId
+        ? `&run=${encodeURIComponent(firstPartId)}.${String(generation.part_ids.length)}`
+        : "";
+      router.replace(
+        `/documents/${documentId}/progress?${selectionParam}${run}`
+      );
     } catch (error) {
       if (error instanceof ApiError && error.code === "quota_exceeded") {
         router.replace(`${topicsHref}?error=quota_exceeded&${selectionParam}`);
-      } else {
-        setSubmitError(error ?? new Error());
+        return;
       }
+      setSubmitError(error ?? new Error());
       inFlightRef.current = false;
       setIsSubmitting(false);
     }
@@ -272,11 +274,18 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         <label className={styles.checkboxLabel}>
           <input
             type="checkbox"
-            checked={formData.notify_by_email}
+            checked={
+              (updatePreferencesMutation.isPending
+                ? updatePreferencesMutation.variables.notify_email
+                : meQuery.data?.notify_email) ?? false
+            }
             onChange={(e) => {
-              handleChange("notify_by_email", e.target.checked);
+              setSubmitError(null);
+              updatePreferencesMutation.mutate({
+                notify_email: e.target.checked,
+              });
             }}
-            disabled={isSubmitting}
+            disabled={isSubmitting || updatePreferencesMutation.isPending}
             className={styles.checkbox}
           />
           <span className={styles.checkboxText}>{t("notifyEmailLabel")}</span>
@@ -333,7 +342,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         </div>
       )}
 
-      {submitError !== null && (
+      {(submitError !== null || updatePreferencesMutation.isError) && (
         <div className={styles.errorSurface} role="alert">
           <Surface>
             <p className={styles.submitError}>{submitErrorMessage}</p>

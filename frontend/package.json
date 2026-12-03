@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --reporter=verbose && node --test tests/*.test.mjs",
     "api:gen": "openapi-typescript ../backend/openapi.json -o src/shared/api/schema.d.ts",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:wizard": "node tests/wizard-smoke.mjs"
   },
   "dependencies": {
     "@grasp/primitives": "workspace:*",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@next/eslint-plugin-next": "15.5.29",
+    "@playwright/test": "^1.51.1",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",

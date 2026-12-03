@@ -15,36 +15,9 @@
   color: var(--g-color-text);
 }
 
-.progressWrapper {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-3);
-  margin-bottom: var(--g-space-4);
-}
-
 .progressBar {
-  flex: 1;
-  height: 6px;
-  background: var(--g-color-border);
-  border-radius: var(--g-radius-sm);
-  overflow: hidden;
-}
-
-.progressFill {
-  height: 100%;
-  background: var(--g-color-accent);
-  border-radius: var(--g-radius-sm);
-  transition: width var(--g-duration-base) var(--g-easing);
-  width: 0%;
-}
-
-.progressText {
-  font-size: var(--g-text-sm);
-  font-variant-numeric: tabular-nums;
-  font-family: var(--g-font-mono);
-  color: var(--g-color-text-secondary);
-  min-width: 40px;
-  text-align: right;
+  width: 100%;
+  accent-color: var(--g-color-accent);
 }
 
 .stageText {

@@ -47,12 +47,21 @@ describe("DocumentStatusGuard - types", () => {
       expect(ALLOWED_STEPS_BY_STATUS.generating).toEqual(["progress"]);
     });
 
-    it("done should only allow document", () => {
-      expect(ALLOWED_STEPS_BY_STATUS.done).toEqual(["document"]);
+    it("done should allow progress, the ready part and re-planning", () => {
+      expect(ALLOWED_STEPS_BY_STATUS.done).toEqual([
+        "document",
+        "progress",
+        "topics",
+        "questions",
+      ]);
     });
 
-    it("failed generation should allow topics and questions", () => {
-      expect(ALLOWED_STEPS_BY_STATUS.failed).toEqual(["topics", "questions"]);
+    it("failed generation should allow topics, questions and progress", () => {
+      expect(ALLOWED_STEPS_BY_STATUS.failed).toEqual([
+        "topics",
+        "questions",
+        "progress",
+      ]);
     });
   });
 
@@ -173,13 +182,13 @@ describe("DocumentStatusGuard - types", () => {
 
       // done status
       { status: "done", currentStep: "upload", expectedRedirect: "document" },
-      { status: "done", currentStep: "topics", expectedRedirect: "document" },
+      { status: "done", currentStep: "topics", expectedRedirect: null },
       {
         status: "done",
         currentStep: "questions",
-        expectedRedirect: "document",
+        expectedRedirect: null,
       },
-      { status: "done", currentStep: "progress", expectedRedirect: "document" },
+      { status: "done", currentStep: "progress", expectedRedirect: null },
       { status: "done", currentStep: "document", expectedRedirect: null },
 
       // failed generation can be retried from topics and questions
@@ -193,7 +202,7 @@ describe("DocumentStatusGuard - types", () => {
       {
         status: "failed",
         currentStep: "progress",
-        expectedRedirect: "topics",
+        expectedRedirect: null,
       },
       {
         status: "failed",

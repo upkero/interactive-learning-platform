@@ -8,6 +8,7 @@ import {
   waitFor,
   act,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { UploadDropzone } from "../UploadDropzone";
 import { useUploadDocument, useImportGdocs } from "@/features/upload/api";
@@ -27,6 +28,8 @@ const messages = {
     urlLabel: "Or paste a Google Docs link",
     urlPlaceholder: "https://docs.google.com/document/d/...",
     importButton: "Import",
+    uploadButton: "Upload file",
+    chooseFile: "Choose file",
     parsingTitle: "Analyzing document structure...",
     parsingFailed: "Failed to parse document",
     replaceFileButton: "Choose another file",
@@ -375,10 +378,48 @@ describe("UploadDropzone", () => {
   });
 
   describe("Upload progress", () => {
-    it("should show upload progress during file upload", async () => {
-      // This test is skipped because the mock doesn't simulate XHR progress events
-      // The real useUploadDocument hook calls onProgress during XHR upload
-      expect(true).toBe(true);
+    it("shows a measured intermediate percentage from the real upload hook", async () => {
+      const actual = await vi.importActual<
+        typeof import("@/features/upload/api")
+      >("@/features/upload/api");
+      mockUseUploadDocument.mockImplementation(actual.useUploadDocument);
+      const send = vi
+        .spyOn(XMLHttpRequest.prototype, "send")
+        .mockImplementation(() => {});
+      try {
+        renderWithIntl(
+          <QueryClientProvider client={new QueryClient()}>
+            <UploadDropzone />
+          </QueryClientProvider>
+        );
+        fireEvent.change(screen.getByLabelText(messages.upload.dropzoneTitle), {
+          target: { files: [new File(["test"], "test.pdf")] },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Upload file" }));
+        await waitFor(() => {
+          expect(send).toHaveBeenCalledOnce();
+        });
+        const xhr = send.mock.contexts[0] as XMLHttpRequest;
+        act(() => {
+          xhr.upload.dispatchEvent(
+            new ProgressEvent("progress", {
+              lengthComputable: true,
+              loaded: 40,
+              total: 100,
+            })
+          );
+        });
+        expect(screen.getByRole("progressbar")).toHaveAttribute(
+          "aria-valuenow",
+          "40"
+        );
+        expect(screen.getByText("40%")).toBeVisible();
+        await act(async () => {
+          xhr.dispatchEvent(new ProgressEvent("error"));
+        });
+      } finally {
+        send.mockRestore();
+      }
     });
   });
 
@@ -408,7 +449,9 @@ describe("UploadDropzone", () => {
       const fileInput = fileInputs[0];
       fireEvent.change(fileInput, { target: { files: [pdfFile] } });
 
-      const importButtons = screen.getAllByRole("button", { name: "Import" });
+      const importButtons = screen.getAllByRole("button", {
+        name: "Upload file",
+      });
       fireEvent.click(importButtons[0]);
 
       await waitFor(() => {

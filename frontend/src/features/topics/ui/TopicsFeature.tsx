@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { useFormatter, useTranslations } from "next-intl";
 import { useDebouncedValue } from "@/shared/lib/use-debounced-value";
@@ -15,9 +15,7 @@ import {
 } from "../model/tree";
 import { TopicTree } from "./TopicTree";
 import { TopicSummary } from "./TopicSummary";
-import { ActionLink } from "@/shared/ui/action-link/ActionLink";
-import { PageShell } from "@/shared/ui/page-shell/PageShell";
-import { Surface } from "@/shared/ui/surface/Surface";
+import { ActionLink, PageShell, Surface } from "@/shared/ui";
 import styles from "./TopicsFeature.module.css";
 
 export function TopicsFeature({ documentId }: { documentId: string }) {
@@ -30,10 +28,23 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [selection, setSelection] = useState(
-    () => new Set(searchParams.get("topics")?.split(","))
+  const selectedTopicParam = searchParams.get("topics");
+  const selection = useMemo(
+    () => new Set(selectedTopicParam?.split(",")),
+    [selectedTopicParam]
   );
-  const topicsQuery = useTopics(documentId);
+  const {
+    status,
+    isLoading,
+    error,
+    hasRedirected: guardRedirected,
+  } = useDocumentStatusGuard({
+    documentId,
+    currentStep: "topics",
+  });
+
+  const allowPlanning = !isLoading && !error && !guardRedirected;
+  const topicsQuery = useTopics(allowPlanning ? documentId : null);
   const { data: quota } = useQuota();
   const topicsError = useApiErrorMessage(topicsQuery.error);
   const topics = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
@@ -51,14 +62,16 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     () => (debouncedKey ? debouncedKey.split(",") : null),
     [debouncedKey]
   );
-  const planQuery = usePlan(documentId, planTopicIds);
+  const planQuery = usePlan(allowPlanning ? documentId : null, planTopicIds);
   const planError = useApiErrorMessage(planQuery.error);
 
   const isCurrentSelection = selectionKey === debouncedKey;
   const hasSelection = selectedIds.size > 0;
   const planLoading =
     hasSelection &&
-    (!isCurrentSelection || planQuery.isPending || planQuery.isFetching);
+    (!isCurrentSelection ||
+      planQuery.isPending ||
+      planQuery.fetchStatus !== "idle");
   const plan =
     hasSelection && isCurrentSelection && planQuery.isSuccess && !planLoading
       ? planQuery.data
@@ -67,38 +80,30 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const quotaExhausted = (plan?.available ?? quota?.available) === 0;
   const quotaResetDate = quota ? new Date(quota.period_end) : null;
 
-  // Centralized status guard - topics step allows 'parsed' status
-  const {
-    status,
-    isLoading,
-    error,
-    hasRedirected: guardRedirected,
-  } = useDocumentStatusGuard({
-    documentId,
-    currentStep: "topics",
-  });
-
   const backHref =
     status === "failed" ? "/upload" : `/upload?document=${documentId}`;
   const showQuotaError = searchParams.get("error") === "quota_exceeded";
 
-  const handleNext = () => {
-    if (!canProceed) return;
-    const encodedTopics = encodeURIComponent(selectionKey);
+  const updateSelection = (next: Set<string>) => {
     const currentUrl = new URL(window.location.href);
-    currentUrl.searchParams.set("topics", selectionKey);
+    if (next.size)
+      currentUrl.searchParams.set("topics", [...next].sort().join(","));
+    else currentUrl.searchParams.delete("topics");
     currentUrl.searchParams.delete("error");
     window.history.replaceState(null, "", currentUrl);
-    router.push(`/documents/${documentId}/questions?topics=${encodedTopics}`);
+  };
+
+  const handleNext = () => {
+    if (!canProceed) return;
+    router.push(
+      `/documents/${documentId}/questions?topics=${encodeURIComponent(selectionKey)}`
+    );
   };
 
   const handleTopicToggle = (id: string, checked: boolean) => {
     const topic = findTopicById(topics, id);
-    if (topic) {
-      setSelection((previous) =>
-        toggleTopicSelection(previous, topic, checked)
-      );
-    }
+    if (topic)
+      updateSelection(toggleTopicSelection(selectedIds, topic, checked));
   };
 
   const handleRetryTopics = useCallback(() => {
@@ -107,7 +112,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
 
   if (guardRedirected) return null;
 
-  if (isLoading || topicsQuery.isPending) {
+  if (isLoading || (allowPlanning && topicsQuery.isPending)) {
     return (
       <PageShell title={t("title")}>
         <TopicsSkeleton tCommon={tCommon} />
@@ -201,7 +206,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
               type="button"
               className={styles.toolbarButton}
               onClick={() => {
-                setSelection(leafIds);
+                updateSelection(leafIds);
               }}
               disabled={selectedIds.size === leafIds.size}
             >
@@ -211,7 +216,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
               type="button"
               className={styles.toolbarButton}
               onClick={() => {
-                setSelection(new Set());
+                updateSelection(new Set());
               }}
               disabled={!hasSelection}
             >

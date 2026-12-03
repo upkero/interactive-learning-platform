@@ -37,7 +37,7 @@ export type MaterialStatus = MaterialOut["status"];
  * - uploaded/parsing -> only upload allowed, others redirect to upload
  * - parsed -> upload, topics and questions allowed
  * - generating -> progress allowed, others redirect to progress
- * - done -> document allowed, others redirect to document
+ * - done -> progress and document allowed, owner may make a new plan
  * - failed -> topics and questions to retry
  */
 export const ALLOWED_STEPS_BY_STATUS: Record<MaterialStatus, WizardStep[]> = {
@@ -45,8 +45,8 @@ export const ALLOWED_STEPS_BY_STATUS: Record<MaterialStatus, WizardStep[]> = {
   parsing: ["upload"],
   parsed: ["topics", "questions", "upload"],
   generating: ["progress"],
-  done: ["document"],
-  failed: ["topics", "questions"],
+  done: ["document", "progress", "topics", "questions"],
+  failed: ["topics", "questions", "progress"],
 };
 
 /**
