@@ -198,7 +198,10 @@ jobs:
       - name: Lint and test packages
         run: pnpm -r lint && pnpm -r typecheck && pnpm -r test
 
-      - name: Test SSE through the Next dev proxy
+      - name: Install Chromium for SSE reconnection tests
+        run: pnpm --dir frontend exec playwright install --with-deps chromium
+
+      - name: Test SSE through the Next dev proxy in Chromium
         run: pnpm --dir frontend test:sse-proxy
 
       - name: Check design token contrast

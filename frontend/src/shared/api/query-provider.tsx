@@ -115,12 +115,14 @@ export function QueryProvider({ children }: { children: ReactNode }) {
           queries: {
             staleTime: 30_000,
             // A locale change remounts observers; cached data is shared.
-            refetchOnMount: () => {
+            refetchOnMount: (query) => {
               const navigation = localeNavigation.current;
-              if (!navigation || performance.now() >= navigation.expiresAt)
-                return true;
-              const current = window.location.pathname;
-              return current !== navigation.from && current !== navigation.to;
+              if (navigation && performance.now() < navigation.expiresAt) {
+                const current = window.location.pathname;
+                if (current === navigation.from || current === navigation.to)
+                  return false;
+              }
+              return query.meta?.refreshOnMount === true ? "always" : true;
             },
             retry: (count, error) =>
               count < 3 &&

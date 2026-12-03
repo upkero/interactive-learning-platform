@@ -12,13 +12,13 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const searchParams = useSearchParams();
   const next = sanitizeNextUrl(searchParams.get("next"));
   const { ending } = useSession();
-  const { isSuccess, isPending, isFetching } = useMe(!ending);
+  const { isSuccess, isFetching } = useMe(!ending);
   const authenticated = isSuccess && !isFetching && !ending;
 
   useEffect(() => {
     if (authenticated) router.replace(next);
   }, [authenticated, next, router]);
 
-  if (isPending || authenticated || ending) return null;
+  if (authenticated || ending) return null;
   return <LoginForm mode={mode} />;
 }

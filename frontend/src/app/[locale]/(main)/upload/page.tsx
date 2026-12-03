@@ -9,12 +9,5 @@ export default async function UploadPage({
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "upload" });
 
-  return (
-    <PageShell title={t("title")}>
-      <div className="stub">
-        <h1>{t("title")}</h1>
-        <p>Страница загрузки материала (Э2) — заглушка.</p>
-      </div>
-    </PageShell>
-  );
+  return <PageShell title={t("title")} />;
 }
