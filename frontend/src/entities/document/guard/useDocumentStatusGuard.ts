@@ -59,7 +59,12 @@ export function useDocumentStatusGuard({
 }: UseDocumentStatusGuardOptions): UseDocumentStatusGuardResult {
   const router = useRouter();
 
-  const { data: document, isLoading, error } = useDocument(documentId);
+  const {
+    data: document,
+    isLoading,
+    isFetching,
+    error,
+  } = useDocument(documentId);
 
   const status = document?.status ?? null;
   const isFailedParse = status === "failed" && !!document?.error_code;
@@ -73,7 +78,7 @@ export function useDocumentStatusGuard({
 
   // Check if redirect is needed and perform it
   useEffect(() => {
-    if (isLoading || !document) return;
+    if (isFetching || error || !document) return;
 
     if (redirectStep) {
       // For 'done' status, redirect to first published part or materials
@@ -105,7 +110,8 @@ export function useDocumentStatusGuard({
   }, [
     document,
     redirectStep,
-    isLoading,
+    isFetching,
+    error,
     currentStep,
     documentId,
     router,
@@ -115,9 +121,9 @@ export function useDocumentStatusGuard({
 
   return {
     status,
-    isLoading,
+    isLoading: isLoading || (isFetching && redirectStep !== null),
     error,
-    hasRedirected: redirectStep !== null,
+    hasRedirected: !isFetching && !error && redirectStep !== null,
   };
 }
 

@@ -37,13 +37,14 @@ export function useStartGeneration() {
         })
       );
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: async (_data, variables) => {
       // Invalidate related queries
-      void queryClient.invalidateQueries({
-        queryKey: qk.document(variables.documentId),
-      });
       void queryClient.invalidateQueries({ queryKey: qk.quota });
       void queryClient.invalidateQueries({ queryKey: qk.materialsPrefix });
+      await queryClient.invalidateQueries({
+        queryKey: qk.document(variables.documentId),
+        exact: true,
+      });
     },
   });
 }

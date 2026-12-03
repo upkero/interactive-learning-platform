@@ -32,6 +32,10 @@ vi.mock("@/features/topics/api", () => ({
   usePlan: mockUsePlan,
 }));
 
+vi.mock("@/entities/user", () => ({
+  useQuota: () => ({ data: undefined }),
+}));
+
 vi.mock("@/entities/document", () => ({
   useDocumentStatusGuard: mockUseDocumentStatusGuard,
 }));
@@ -43,6 +47,7 @@ vi.mock("@/shared/i18n/navigation-client", () => ({
 
 // Test messages
 const messages = {
+  materials: {},
   topics: {
     title: "Select topics for your study guide",
     selectAll: "Select all",

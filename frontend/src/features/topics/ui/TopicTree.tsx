@@ -45,7 +45,9 @@ export function TopicTree({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (disabled || !focusedId) return;
+      if (disabled || !(e.target instanceof HTMLInputElement)) return;
+      const focusedId = e.target.dataset.topicId;
+      if (!focusedId) return;
 
       const focusedIndex = findVisibleNodeIndex(visibleNodes, focusedId);
       if (focusedIndex === -1) return;
@@ -145,11 +147,14 @@ export function TopicTree({
         e.preventDefault();
       }
     },
-    [disabled, expandedIds, focusedId, onToggle, selectedIds, visibleNodes]
+    [disabled, expandedIds, onToggle, selectedIds, visibleNodes]
   );
 
   // Set initial focus to first item
   const firstItemId = visibleNodes[0]?.topic.id;
+  const visibleFocus = visibleNodes.some(({ topic }) => topic.id === focusedId)
+    ? focusedId
+    : null;
 
   if (topics.length === 0) {
     return (
@@ -178,7 +183,7 @@ export function TopicTree({
           expandedIds={expandedIds}
           setExpandedIds={setExpandedIds}
           setFocusedId={setFocusedId}
-          focusedId={focusedId}
+          focusedId={visibleFocus}
           firstItemId={firstItemId}
         />
       ))}

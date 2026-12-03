@@ -136,11 +136,12 @@ export function useEventStream<T = unknown>({
     // Listen for specific event types
     for (const evtName of eventTypesRef.current) {
       es.addEventListener(evtName, (e) => {
-        handleRawEvent(evtName, e);
+        if (e instanceof MessageEvent) handleRawEvent(evtName, e);
       });
     }
 
-    es.onerror = () => {
+    es.onerror = (event) => {
+      if (event instanceof MessageEvent) return;
       es.close();
       esRef.current = null;
 

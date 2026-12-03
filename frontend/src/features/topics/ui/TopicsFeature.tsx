@@ -2,10 +2,11 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useDebouncedValue } from "@/shared/lib/use-debounced-value";
 import { useTopics, usePlan } from "@/features/topics/api";
 import { useDocumentStatusGuard } from "@/entities/document";
+import { useQuota } from "@/entities/user";
 import { useApiErrorMessage } from "@/shared/api";
 import {
   collectLeafTopicIds,
@@ -23,6 +24,8 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("topics");
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
+  const tMaterials = useTranslations("materials");
+  const { dateTime } = useFormatter();
 
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -31,6 +34,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     () => new Set(searchParams.get("topics")?.split(","))
   );
   const topicsQuery = useTopics(documentId);
+  const { data: quota } = useQuota();
   const topicsError = useApiErrorMessage(topicsQuery.error);
   const topics = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
   const leafIds = useMemo(() => collectLeafTopicIds(topics), [topics]);
@@ -60,9 +64,12 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
       ? planQuery.data
       : undefined;
   const canProceed = !!plan && plan.cost <= plan.available;
+  const quotaExhausted = (plan?.available ?? quota?.available) === 0;
+  const quotaResetDate = quota?.resets_at ? new Date(quota.resets_at) : null;
 
   // Centralized status guard - topics step allows 'parsed' status
   const {
+    status,
     isLoading,
     error,
     hasRedirected: guardRedirected,
@@ -71,6 +78,8 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     currentStep: "topics",
   });
 
+  const backHref =
+    status === "failed" ? "/upload" : `/upload?document=${documentId}`;
   const showQuotaError = searchParams.get("error") === "quota_exceeded";
 
   const handleNext = () => {
@@ -170,14 +179,19 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     <PageShell
       title={t("title")}
       actions={
-        <button
-          type="button"
-          className={styles.proceedButton}
-          onClick={handleNext}
-          disabled={!canProceed}
-        >
-          {tCommon("next")}
-        </button>
+        <>
+          <ActionLink href={backHref} variant="secondary">
+            {tCommon("back")}
+          </ActionLink>
+          <button
+            type="button"
+            className={styles.proceedButton}
+            onClick={handleNext}
+            disabled={!canProceed}
+          >
+            {tCommon("next")}
+          </button>
+        </>
       }
     >
       <Surface title={t("planPreviewTitle")}>
@@ -226,6 +240,19 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
           void planQuery.refetch();
         }}
       />
+
+      {quotaExhausted && (
+        <div className={styles.quotaErrorBanner} role="status">
+          {tMaterials("quotaExhausted")}
+          {quotaResetDate && (
+            <p>
+              {tMaterials("quotaPeriodEnd", {
+                date: dateTime(quotaResetDate, { dateStyle: "long" }),
+              })}
+            </p>
+          )}
+        </div>
+      )}
 
       {showQuotaError && (
         <div className={styles.quotaErrorBanner} role="alert">

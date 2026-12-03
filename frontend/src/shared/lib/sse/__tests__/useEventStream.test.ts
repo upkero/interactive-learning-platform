@@ -7,8 +7,8 @@ class MockEventSource {
   url: string;
   onopen: (() => void) | null = null;
   onmessage: ((e: MessageEvent) => void) | null = null;
-  onerror: (() => void) | null = null;
-  listeners: Partial<Record<string, ((e: MessageEvent) => void)[]>> = {};
+  onerror: ((event?: Event) => void) | null = null;
+  listeners: Partial<Record<string, ((e: Event) => void)[]>> = {};
   closed = false;
 
   constructor(url: string) {
@@ -16,16 +16,24 @@ class MockEventSource {
     MockEventSource.instances.push(this);
   }
 
-  addEventListener(type: string, cb: (e: MessageEvent) => void) {
+  addEventListener(type: string, cb: (e: Event) => void) {
     (this.listeners[type] ??= []).push(cb);
   }
 
   emit(type: string, data: unknown, lastEventId = "") {
-    const event = { data: JSON.stringify(data), lastEventId } as MessageEvent;
-    if (type === "message" && this.onmessage) this.onmessage(event);
-    for (const cb of this.listeners[type] ?? []) {
-      cb(event);
+    const event = new MessageEvent(type, {
+      data: JSON.stringify(data),
+      lastEventId,
+    });
+    if (type === "message") this.onmessage?.(event);
+    this.dispatchEvent(event);
+  }
+
+  dispatchEvent(event: Event) {
+    for (const listener of this.listeners[event.type] ?? []) {
+      listener(event);
     }
+    if (event.type === "error") this.onerror?.(event);
   }
 
   close() {
@@ -127,6 +135,38 @@ describe("useEventStream", () => {
 
     expect(result.current.status).toBe("closed");
     expect(MockEventSource.instances.length).toBe(1);
+  });
+
+  it("reconnects after native errors, stops after five failures and can resume manually", () => {
+    const onEvent = vi.fn();
+    const onConnectionFailure = vi.fn();
+    const { result } = renderHook(() =>
+      useEventStream({
+        url: "/api/v1/documents/1/events",
+        initialBackoffMs: 100,
+        maxBackoffMs: 100,
+        maxReconnectAttempts: 5,
+        onEvent,
+        onConnectionFailure,
+      })
+    );
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      act(() => {
+        MockEventSource.instances[attempt].dispatchEvent(new Event("error"));
+        vi.advanceTimersByTime(100);
+      });
+    }
+    expect(onEvent).not.toHaveBeenCalled();
+    expect(onConnectionFailure).toHaveBeenCalledTimes(5);
+    expect(result.current.status).toBe("closed");
+    expect(MockEventSource.instances).toHaveLength(5);
+
+    act(() => {
+      result.current.reconnect();
+    });
+    expect(result.current.status).toBe("connecting");
+    expect(MockEventSource.instances).toHaveLength(6);
   });
 
   it("uses relative URL without withCredentials", () => {
