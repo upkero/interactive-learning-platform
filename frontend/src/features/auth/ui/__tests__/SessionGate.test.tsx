@@ -43,14 +43,16 @@ const unauthorized = {
 };
 
 function wrap(children: React.ReactNode) {
-  return render(
-    <QueryProvider>
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        {children}
-      </NextIntlClientProvider>
-    </QueryProvider>,
-    { reactStrictMode: true }
-  );
+  return render(children, {
+    reactStrictMode: true,
+    wrapper: ({ children }) => (
+      <QueryProvider>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          {children}
+        </NextIntlClientProvider>
+      </QueryProvider>
+    ),
+  });
 }
 
 function ConcurrentQueries() {
@@ -152,16 +154,33 @@ describe("API session", () => {
     expect(api.GET.mock.calls.flat()).toContain("/api/v1/me/quota");
   });
 
-  it("aborts one hanging logout and navigates after concurrent 401s", async () => {
-    api.GET.mockImplementation(async (path) => {
-      await Promise.resolve();
-      return path === "/api/v1/me"
-        ? { data: user, response: new Response() }
-        : unauthorized;
+  it("allows login while the session check is pending after logout times out", async () => {
+    window.history.replaceState(null, "", "/en/materials?filter=shared#panel");
+    const loginUrl =
+      "/en/login?next=%2Fen%2Fmaterials%3Ffilter%3Dshared%23panel";
+    const pendingMe = new Promise<never>(() => {});
+    let resolveExpired!: (result: typeof unauthorized) => void;
+    const expired = new Promise<typeof unauthorized>((resolve) => {
+      resolveExpired = resolve;
     });
+    let signedIn = false;
+    let checkedLoginSession = false;
+    api.GET.mockImplementation(async (path) => {
+      if (path !== "/api/v1/me") return expired;
+      if (window.location.pathname === "/en/login" && !signedIn) {
+        checkedLoginSession = true;
+        return pendingMe;
+      }
+      return { data: user, response: new Response() };
+    });
+    api.PATCH.mockReturnValue(expired);
     let signal: AbortSignal | null | undefined;
     api.POST.mockImplementation((...args: unknown[]) => {
-      const [, options] = args;
+      const [path, options] = args;
+      if (path === "/api/v1/auth/login") {
+        signedIn = true;
+        return Promise.resolve({ data: user, response: new Response() });
+      }
       if (
         options &&
         typeof options === "object" &&
@@ -174,14 +193,24 @@ describe("API session", () => {
     });
     vi.useFakeTimers();
     try {
-      wrap(
+      const { rerender } = wrap(
         <SessionGate>
           <ConcurrentQueries />
+          <ProtectedMutation />
         </SessionGate>
       );
       await act(async () => vi.advanceTimersByTimeAsync(100));
       expect(api.GET.mock.calls.flat()).toContain("/api/v1/me/quota");
       expect(api.GET.mock.calls.flat()).toContain("/api/v1/me/materials");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Update preferences" })
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(api.PATCH).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        resolveExpired(unauthorized);
+        await vi.advanceTimersByTimeAsync(0);
+      });
       expect(api.POST).toHaveBeenCalledTimes(1);
 
       await act(async () => vi.advanceTimersByTimeAsync(1_000));
@@ -189,9 +218,34 @@ describe("API session", () => {
       await act(async () => vi.advanceTimersByTimeAsync(4_000));
       expect(signal?.aborted).toBe(true);
       expect(api.POST).toHaveBeenCalledTimes(1);
-      expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/en/login?next=%2Fen%2Fmaterials%3Ffilter%3Dshared"
+      expect(replace).toHaveBeenCalledExactlyOnceWith(loginUrl);
+
+      window.history.replaceState(null, "", loginUrl);
+      rerender(<AuthPage mode="login" />);
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      expect(checkedLoginSession).toBe(true);
+      expect(replace).toHaveBeenCalledExactlyOnceWith(loginUrl);
+
+      const email = screen.getByRole("textbox", {
+        name: messages.auth.emailLabel,
+      });
+      expect(email).toBeEnabled();
+      fireEvent.change(email, { target: { value: user.email } });
+      fireEvent.change(screen.getByLabelText(messages.auth.passwordLabel), {
+        target: { value: "password123" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: messages.auth.loginButton })
       );
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      expect(api.POST).toHaveBeenCalledTimes(2);
+      expect(api.POST).toHaveBeenNthCalledWith(2, "/api/v1/auth/login", {
+        body: { email: user.email, password: "password123" },
+      });
+      expect(replace.mock.calls).toEqual([
+        [loginUrl],
+        ["/materials?filter=shared#panel"],
+      ]);
     } finally {
       vi.useRealTimers();
     }
@@ -225,10 +279,14 @@ describe("API session", () => {
 
   it("shows login on the public page's 401 without triggering logout again", async () => {
     window.history.replaceState(null, "", "/en/login");
-    api.GET.mockResolvedValue(unauthorized);
-    wrap(<AuthPage mode="login" />);
+    const me = Promise.resolve(unauthorized);
+    api.GET.mockReturnValue(me);
+    await act(async () => {
+      wrap(<AuthPage mode="login" />);
+      await me;
+    });
     expect(
-      await screen.findByRole("textbox", { name: messages.auth.emailLabel })
+      screen.getByRole("textbox", { name: messages.auth.emailLabel })
     ).toBeInTheDocument();
     expect(api.POST).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();

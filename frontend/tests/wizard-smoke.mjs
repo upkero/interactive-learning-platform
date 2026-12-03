@@ -135,6 +135,7 @@ async function mockApi(page, options = {}) {
       notify_email: false,
       last_answers: answers,
     },
+    documentCalls: 0,
     planCalls: [],
     quotaCalls: 0,
     ...options,
@@ -156,10 +157,10 @@ async function mockApi(page, options = {}) {
             ? []
             : [
                 {
-                  document_id: otherDocument,
+                  document_id: state.materialId ?? otherDocument,
                   title: "Another material",
                   source_type: "md",
-                  status: state.statuses[otherDocument] ?? "parsed",
+                  status: state.statuses[state.materialId ?? otherDocument] ?? "parsed",
                   role: "owner",
                   parts_total: 0,
                   parts_published: 0,
@@ -214,6 +215,8 @@ async function mockApi(page, options = {}) {
       }
     } else if (/^\/documents\/[^/]+$/.test(path)) {
       const id = path.split("/")[2];
+      state.documentCalls++;
+      await state.documentDelay;
       await route.fulfill({
         json: {
           id,
@@ -222,6 +225,7 @@ async function mockApi(page, options = {}) {
           status: state.statuses[id] ?? "parsed",
           error_code: state.errorCode ?? null,
           parts: state.parts,
+          latest_generation: state.latestGeneration,
         },
       });
     } else {
@@ -330,7 +334,7 @@ async function run() {
       await expect(email).toBeChecked();
       await page.getByRole("radio", { name: "Advanced" }).check();
       await page.getByRole("button", { name: "Start generation" }).click();
-      await expect(page).toHaveURL(/progress\?topics=a&run=/);
+      await expect(page).toHaveURL(/progress\?topics=a$/);
       await page.getByRole("link", { name: "Back to materials" }).click();
       await page.getByRole("link", { name: "Another material" }).click();
       await page.getByRole("checkbox", { name: "Topic A" }).check();
@@ -338,9 +342,58 @@ async function run() {
       await expect(page.getByRole("radio", { name: "Advanced" })).toBeChecked();
       await page.getByRole("button", { name: "Start generation" }).click();
       await expect(page).toHaveURL(
-        new RegExp(`${otherDocument}/progress\\?topics=a&run=`)
+        new RegExp(`${otherDocument}/progress\\?topics=a$`)
       );
       assert.equal(state.statuses[otherDocument], "generating");
+    });
+
+    await withPage(browser, async (page) => {
+      await mockApi(page, {
+        statuses: { [documentId]: "failed" },
+        latestGeneration: null,
+        parts: [{ id: firstPart, index: 0, title: "Previous part", status: "failed" }],
+      });
+      await page.goto(base + stepUrl("progress") + "?topics=a");
+      await expect(
+        page.getByRole("heading", { name: "Latest generation result unavailable" })
+      ).toBeVisible();
+      await expect(page.getByText(/generation credits? refunded/)).toHaveCount(0);
+      await page.getByRole("link", { name: "Return to topic selection" }).click();
+      await expect(page).toHaveURL(base + stepUrl("topics") + "?topics=a");
+      await expect(page.getByRole("checkbox", { name: "Topic A" })).toBeChecked();
+    });
+
+    await withPage(browser, async (page) => {
+      const state = await mockApi(page, {
+        statuses: { [documentId]: "done" },
+        materialId: documentId,
+        latestGeneration: { start_index: 0, outcome: "succeeded", refunded_credits: 0 },
+        parts: [{ id: firstPart, index: 0, title: "Previous part", status: "published" }],
+      });
+      const completed = page.getByRole("heading", { name: "Generation complete" });
+      await page.goto(base + stepUrl("progress"));
+      await expect(completed).toBeVisible();
+
+      state.statuses[documentId] = "generating";
+      state.latestGeneration = { start_index: 1, outcome: "generating", refunded_credits: 0 };
+      state.parts.push({ id: secondPart, index: 1, title: "New part", status: "queued" });
+      const documentCalls = state.documentCalls;
+      let respond;
+      state.documentDelay = new Promise((resolve) => {
+        respond = resolve;
+      });
+      try {
+        await page.getByRole("link", { name: "Back to materials" }).click();
+        await page.getByRole("link", { name: "Another material" }).click();
+        await expect(page).toHaveURL(base + stepUrl("progress"));
+        await expect.poll(() => state.documentCalls).toBeGreaterThan(documentCalls);
+        await expect(completed).toHaveCount(0);
+      } finally {
+        respond();
+      }
+      await expect(page.getByText("New part", { exact: true })).toBeVisible();
+      await expect(page.getByText("Queued", { exact: true })).toBeVisible();
+      await expect(completed).toHaveCount(0);
     });
 
     for (const outcome of ["partial", "failed", "success"]) {
@@ -351,21 +404,34 @@ async function run() {
           {
             id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
             index: 0,
-            title: "Earlier failed part",
-            status: "failed",
+            title: "Earlier part",
+            status: outcome === "failed" ? "published" : "failed",
           },
           { id: firstPart, index: 1, title: "First part", status: "queued" },
           { id: secondPart, index: 2, title: "Second part", status: "queued" },
         ];
         const state = await mockApi(page, {
           statuses: { [documentId]: "generating" },
+          materialId: documentId,
+          latestGeneration: { start_index: 1, outcome: "generating", refunded_credits: 0 },
           parts,
         });
-        await page.goto(
-          base + stepUrl("progress") + `?topics=a&run=${firstPart}.2`
-        );
+        if (outcome === "failed") {
+          await page.goto(base + "/en/materials");
+          await page.getByRole("link", { name: "Another material" }).click();
+          await expect(page).toHaveURL(base + stepUrl("progress"));
+          await expect(page.getByText("First part", { exact: true })).toBeVisible();
+        } else {
+          await page.goto(base + stepUrl("progress") + "?topics=a");
+        }
         await expect.poll(() => fixture.requests.length).toBeGreaterThan(0);
-        const status = outcome === "failed" ? "failed" : "done";
+        const status = "done";
+        const refunded = { partial: 1, failed: 2, success: 0 }[outcome];
+        state.latestGeneration = {
+          start_index: 1,
+          outcome: outcome === "success" ? "succeeded" : outcome,
+          refunded_credits: refunded,
+        };
         state.parts = [
           parts[0],
           {
@@ -399,33 +465,28 @@ async function run() {
           failed: "Generation failed",
           success: "Generation complete",
         }[outcome];
-        await expect(
-          page.getByRole("heading", { name: title, exact: true })
-        ).toBeVisible();
-        const retry = page.getByRole("link", {
-          name: "Return to topic selection",
-        });
-        if (outcome === "success") {
-          await expect(
-            page.getByText(/^\d+ generation credits? refunded$/)
-          ).toHaveCount(0);
-          await expect(retry).toHaveCount(0);
-        } else {
-          await expect(
-            page.getByText(/^\d+ generation credits? refunded$/)
-          ).toBeVisible();
-          await expect(retry).toHaveAttribute(
-            "href",
-            stepUrl("topics") + "?topics=a"
+        const assertOutcome = async (selection) => {
+          await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+          const refund = page.getByText(/^\d+ generation credits? refunded$/);
+          const retry = page.getByRole("link", { name: "Return to topic selection" });
+          if (refunded) {
+            await expect(refund).toHaveText(`${refunded} generation credit${refunded > 1 ? "s" : ""} refunded`);
+            await expect(retry).toHaveAttribute("href", stepUrl("topics") + selection);
+          } else {
+            await expect(refund).toHaveCount(0);
+            await expect(retry).toHaveCount(0);
+          }
+          await expect(page.getByText("Parts from earlier generations", { exact: true })).toBeVisible();
+          await expect(page.getByRole("link", { name: "Open material" })).toHaveCount(
+            outcome === "success" ? 2 : 1
           );
-        }
-        await expect(
-          page.getByText("Parts from earlier generations", { exact: true })
-        ).toBeVisible();
-        await expect(
-          page.getByRole("link", { name: "Open material" })
-        ).toHaveCount({ partial: 1, failed: 0, success: 2 }[outcome]);
-        await expect(page).toHaveURL(/progress\?topics=a&run=/);
+        };
+        await assertOutcome(outcome === "failed" ? "" : "?topics=a");
+        const alternateUrl = outcome === "failed" ? "?topics=a" : "";
+        await page.goto(base + stepUrl("progress") + alternateUrl);
+        await assertOutcome(alternateUrl);
+        await page.goto(base + stepUrl("progress") + "?topics=a&run=stale.99");
+        await assertOutcome("?topics=a");
       });
     }
 
@@ -466,16 +527,34 @@ async function run() {
       ).toBeVisible();
     });
 
+    for (const locale of ["ru", "en"]) {
+      await withPage(browser, async (page) => {
+        await mockApi(page);
+        await page.goto(base + `/${locale}/upload`);
+        await page.getByRole("link", { name: locale === "ru" ? "Назад" : "Back", exact: true }).click();
+        await expect(page).toHaveURL(base + `/${locale}/materials`);
+      });
+    }
     await withPage(browser, async (page) => {
+      await page.clock.install();
       await page.goto(`http://127.0.0.1:${upstreamPort}/prototype/`);
-      await expect(
-        page.getByRole("heading", { name: "Загрузка материала" })
-      ).toBeVisible();
+      const beginParsing = async () => {
+        await page.locator("#gdocsUrl").fill("https://docs.google.com/document/d/example/edit");
+        await page.locator("#btnImport").click();
+      };
+      await beginParsing();
+      await page.locator("#btnCancelParsing").click();
       await page.locator("#btnBackToE1").click();
+      await page.clock.runFor(4500);
+      await expect(page.locator("#screen-e1")).toBeVisible();
       await page.getByRole("button", { name: "Загрузить материал" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Загрузка материала" })
-      ).toBeVisible();
+      await beginParsing();
+      await page.clock.runFor(4500);
+      await expect(page.locator("#screen-e3")).toBeVisible();
+      await page.locator(".topic-checkbox").first().check();
+      await page.locator("#scenario-quota-ok").uncheck();
+      await expect(page.locator("#e3QuotaText")).toHaveText("Нужно 1 генераций, доступно 0. Не хватает 1.");
+      await expect(page.locator("#btnE3Next")).toBeDisabled();
     });
     console.log(
       "Wizard smoke passed, including quota recovery, outcomes, SSE resume and the prototype."

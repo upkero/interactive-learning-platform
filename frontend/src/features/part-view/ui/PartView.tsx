@@ -4,10 +4,10 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
 import { ActionLink } from "@/shared/ui/action-link/ActionLink";
-import { usePart } from "@/entities/part";
+import { isTerminalLoadError, usePart } from "@/entities/part";
 import { useDocument } from "@/entities/document";
 import { PartMarkdown, type MarkdownHeading } from "./PartMarkdown";
-import { isApiError, useApiErrorMessage } from "@/shared/api";
+import { useApiErrorMessage } from "@/shared/api";
 import { PageShell } from "@/shared/ui/page-shell/PageShell";
 import { Surface } from "@/shared/ui/surface/Surface";
 import type { Quiz } from "@/entities/part";
@@ -18,15 +18,6 @@ interface PartViewProps {
   renderWidgetActions?: (widgetId: string, partId: string) => React.ReactNode;
   renderQuiz?: (quiz: Quiz) => React.ReactNode;
   renderShareAction?: (documentId: string) => React.ReactNode;
-}
-
-function isTerminalLoadError(error: unknown) {
-  return (
-    isApiError(error) &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 429
-  );
 }
 
 export function PartView({

@@ -64,10 +64,7 @@ export function QuotaCard() {
     total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
   const exhausted = available <= 0;
 
-  // period_end is exclusive bound (first day of next period), so show period_end - 1 day
-  const periodEndDate = new Date(period_end);
-  periodEndDate.setUTCDate(periodEndDate.getUTCDate() - 1);
-  const formattedPeriodEnd = format.dateTime(periodEndDate, {
+  const formattedPeriodEnd = format.dateTime(new Date(period_end), {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",

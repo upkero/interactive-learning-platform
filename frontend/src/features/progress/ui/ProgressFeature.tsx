@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "@/shared/i18n/navigation-client";
 import { useMe } from "@/entities/user";
@@ -31,13 +32,15 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
 
   const { state, sseStatus, connectionLost, reconnect, documentQuery } =
     useProgressState(documentId);
+  const [cachedDataUpdatedAt] = useState(documentQuery.dataUpdatedAt);
+  const hasEntrySnapshot = documentQuery.dataUpdatedAt !== cachedDataUpdatedAt;
   const handleRetry = () => {
     void documentQuery.refetch();
     reconnect();
   };
 
-  // Loading state
-  if (isLoading) {
+  // Wait for the entry request before showing an outcome from the cache.
+  if (isLoading || (!hasEntrySnapshot && documentQuery.isFetching)) {
     return (
       <PageShell title={t("title")}>
         <ProgressSkeleton tCommon={tCommon} />
@@ -45,8 +48,10 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     );
   }
 
-  // Error state from document guard
-  if (error && !documentQuery.data) {
+  if (
+    (error && !documentQuery.data) ||
+    (!hasEntrySnapshot && documentQuery.isError)
+  ) {
     return (
       <PageShell title={t("title")}>
         <Surface>
@@ -79,33 +84,30 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     return null;
   }
 
-  const finished =
-    state.documentStatus === "done" || state.documentStatus === "failed";
-  // The document lists parts from all launches. Only a known current range
-  // can determine this launch's refund count.
-  const [firstPartId, count] = (searchParams.get("run") ?? "").split(".");
-  const firstPart = state.parts.find((part) => part.id === firstPartId);
-  const runSize = Number(count);
-  const runParts =
-    firstPart && Number.isSafeInteger(runSize) && runSize > 0
-      ? state.parts.filter((part) => part.index >= firstPart.index)
-      : [];
-  const currentParts =
-    runParts.length > 0 && runParts.length === runSize ? runParts : null;
-  const failedParts =
-    currentParts?.filter((part) => part.status === "failed").length ?? 0;
-  const failed = currentParts
-    ? failedParts === currentParts.length
-    : state.documentStatus === "failed";
+  const latest = documentQuery.data?.latest_generation;
+  const outcome = latest?.outcome;
+  const finished = outcome
+    ? outcome !== "generating"
+    : state.documentStatus === "done" || state.documentStatus === "failed";
   const canRetry =
-    finished &&
-    (failed || failedParts > 0) &&
+    (outcome === "failed" ||
+      outcome === "partial" ||
+      (!latest && documentQuery.data?.status === "failed")) &&
     documentQuery.data?.role === "owner" &&
     !documentQuery.data.error_code;
-  const previousParts =
-    currentParts && firstPart
-      ? state.parts.filter((part) => part.index < firstPart.index)
-      : [];
+  const currentParts = latest
+    ? state.parts.filter((part) => part.index >= latest.start_index)
+    : state.parts;
+  const previousParts = latest
+    ? state.parts.filter((part) => part.index < latest.start_index)
+    : [];
+  const refunded = latest?.refunded_credits ?? 0;
+  const outcomeTitle = {
+    succeeded: "completedOutcome",
+    partial: "partialOutcome",
+    failed: "failedOutcome",
+    generating: "unknownOutcome",
+  } as const;
   const notifyByEmail =
     documentQuery.data?.role === "owner" && me.data?.notify_email;
 
@@ -120,16 +122,10 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     >
       {finished && (
         <Surface
-          title={t(
-            failed
-              ? "failedOutcome"
-              : failedParts > 0
-                ? "partialOutcome"
-                : "completedOutcome"
-          )}
+          title={t(outcome ? outcomeTitle[outcome] : "unknownOutcome")}
         >
-          {failedParts > 0 && (
-            <p role="status">{t("refundedParts", { count: failedParts })}</p>
+          {refunded > 0 && (
+            <p role="status">{t("refundedParts", { count: refunded })}</p>
           )}
           {canRetry && (
             <ActionLink href={retryHref}>{t("retryTopics")}</ActionLink>
@@ -168,7 +164,7 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
       </Surface>
 
       <Surface title={t("partsTitle")}>
-        <PartCards parts={currentParts ?? state.parts} />
+        <PartCards parts={currentParts} />
       </Surface>
 
       {previousParts.length > 0 && (

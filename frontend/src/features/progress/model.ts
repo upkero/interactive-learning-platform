@@ -46,6 +46,7 @@ export interface PartInfo {
   errorCode?: string;
   startedAt?: number;
   publishedAt?: number;
+  statusChangedAt?: number;
   lastEventAt?: number;
   lastEventStatus?: PartStatus;
 }
@@ -125,6 +126,7 @@ export function initializeProgressState(document: {
     index: p.index,
     title: p.title,
     status: p.status,
+    statusChangedAt: snapshotTime(p),
   }));
 
   return {
@@ -162,6 +164,11 @@ const partStatusOrder: Record<PartStatus, number> = {
   failed: 4,
 };
 
+function snapshotTime(part: PartSummaryOut): number | undefined {
+  const timestamp = Date.parse(part.stage_changed_at ?? "");
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
 function calculateEta(parts: PartInfo[], status: DocumentStatus) {
   if (status !== "generating") return null;
   const durations = parts.flatMap(({ status, startedAt, publishedAt }) =>
@@ -191,13 +198,31 @@ export function progressReducer(
       const previousParts = new Map(state.parts.map((part) => [part.id, part]));
       const parts = document.parts.map((part) => {
         const previous = previousParts.get(part.id);
-        const status =
+        const statusChangedAt = snapshotTime(part);
+        const previousTime = previous?.statusChangedAt;
+        if (
           previous &&
-          partStatusOrder[previous.status] === 4 &&
-          partStatusOrder[part.status] < 4
-            ? previous.status
-            : part.status;
-        return { ...previous, ...part, status };
+          ((previousTime !== undefined && statusChangedAt !== undefined &&
+            previousTime > statusChangedAt) ||
+            (partStatusOrder[previous.status] === 4 &&
+              partStatusOrder[part.status] < 4))
+        ) {
+          return previous;
+        }
+        const requeued = part.status === "queued" && previous?.status !== "queued";
+        return {
+          ...previous,
+          id: part.id,
+          index: part.index,
+          title: part.title,
+          status: part.status,
+          statusChangedAt: statusChangedAt ?? previousTime,
+          ...(requeued && {
+            startedAt: undefined,
+            publishedAt: undefined,
+            errorCode: undefined,
+          }),
+        };
       });
       return {
         ...state,
@@ -257,19 +282,30 @@ export function progressReducer(
         existing?.lastEventStatus !== undefined &&
         partStatusOrder[existing.lastEventStatus] >=
           partStatusOrder[existing.status];
-      // A requeue clears timing even during replay. Keep the snapshot's visible
-      // stage until the stream catches up, and preserve terminal snapshots.
+      const previousTime = existing?.statusChangedAt;
+      const olderThanSnapshot = previousTime !== undefined && timestamp < previousTime;
+      // Preserve the visible snapshot during replay, while accepting a fresh retry
+      // even when the stream has not yet sent the stage shown in the snapshot.
       const applyRequeue =
-        requeued && streamCaughtUp && partStatusOrder[existing.status] < 4;
+        requeued &&
+        existing &&
+        partStatusOrder[existing.status] < 4 &&
+        (streamCaughtUp || (previousTime !== undefined && timestamp > previousTime));
       const status =
         existing &&
-        partStatusOrder[existing.status] >= partStatusOrder[part.status] &&
-        !applyRequeue
+        (olderThanSnapshot ||
+          (partStatusOrder[existing.status] >= partStatusOrder[part.status] &&
+            !applyRequeue))
           ? existing.status
           : part.status;
+      const statusChangedAt =
+        !olderThanSnapshot && status === part.status
+          ? timestamp
+          : existing?.statusChangedAt;
       const startedAt = requeued
         ? undefined
-        : part.status === "main_pass"
+        : part.status === "main_pass" &&
+            !(olderThanSnapshot && existing?.status === "queued")
           ? (existing?.startedAt ?? timestamp)
           : existing?.startedAt;
       const publishedAt = requeued
@@ -286,6 +322,7 @@ export function progressReducer(
         startedAt === existing.startedAt &&
         publishedAt === existing.publishedAt &&
         errorCode === existing.errorCode &&
+        existing.statusChangedAt === statusChangedAt &&
         existing.lastEventAt === timestamp &&
         existing.lastEventStatus === part.status
       ) {
@@ -300,6 +337,7 @@ export function progressReducer(
         startedAt,
         publishedAt,
         errorCode,
+        statusChangedAt,
         lastEventAt: timestamp,
         lastEventStatus: part.status,
       };

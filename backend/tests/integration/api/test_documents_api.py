@@ -52,6 +52,7 @@ from src.app.repositories.widget_usage_repository import WidgetUsageRepository
 from src.app.storage.object_keys import parsed_markdown_key
 from src.main import create_app
 from tests.support.fakes.services.task_dispatcher import FakeTaskDispatcher
+from tests.support.fakes.storage.object_storage_client import FakeObjectStorageClient
 
 pytestmark = pytest.mark.integration
 
@@ -831,6 +832,67 @@ async def test_generate_reserves_creates_parts_and_dispatches(
     assert part.profile == {"level": "novice", "goal": "exam", "depth": "standard"}
     assert document is not None and document.status is DocumentStatus.GENERATING
     assert [(entry.op, entry.delta) for entry in entries] == [(LedgerOp.RESERVE.value, -1)]
+
+
+async def test_latest_generation_counts_only_refunds_from_the_current_run(
+    client: TestClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    container = cast(ApplicationContainer, cast(FastAPI, client.app).state.container)
+    container.__dict__["object_storage"] = FakeObjectStorageClient()
+    document_id = await _new_parsed_document(client, session_factory)
+    path = f"/api/v1/documents/{document_id}"
+    assert client.get(path).json()["latest_generation"] is None
+
+    async with session_factory() as session, session.begin():
+        documents = DocumentRepository(session)
+        parts = DocumentPartRepository(session)
+        (current,) = await parts.add_many(
+            document_id,
+            [
+                PartDraft(
+                    index=3,
+                    title="Current part",
+                    topic_ids=["topic-adaptive"],
+                    source_markdown="New content",
+                    token_count=4,
+                    quota_period_start=None,
+                    profile={},
+                ),
+            ],
+        )
+        await documents.set_generation_start(document_id, current.index)
+        await documents.set_status(document_id, DocumentStatus.GENERATING)
+    active = client.get(path).json()
+    assert active["latest_generation"] == {"start_index": 3, "outcome": "generating", "refunded_credits": 0}
+    assert active["parts"][-1]["stage_changed_at"].endswith("Z")
+
+    async with session_factory() as session, session.begin():
+        documents = DocumentRepository(session)
+        parts = DocumentPartRepository(session)
+        journal = GenerationLedgerRepository(session)
+        document = await documents.get(document_id)
+        assert document is not None
+        published, old_failed, *_ = await parts.list_by_document(document_id)
+        for part_id, status in (
+            (published.id, PartStatus.PUBLISHED),
+            (old_failed.id, PartStatus.FAILED),
+            (current.id, PartStatus.FAILED),
+        ):
+            await parts.transition(part_id, frozenset({PartStatus.QUEUED}), status)
+        for part_id in (old_failed.id, current.id):
+            await journal.add(
+                user_id=document.owner_id,
+                document_id=document_id,
+                part_id=part_id,
+                op=LedgerOp.REFUND,
+                delta=1,
+                period_start=date(2026, 12, 1),
+            )
+        await documents.refresh_status(document_id, generation_start_index=3)
+
+    completed = client.get(path).json()
+    assert completed["status"] == "done"
+    assert completed["latest_generation"] == {"start_index": 3, "outcome": "failed", "refunded_credits": 1}
 
 
 async def test_upload_parse_topics_plan_generate_without_existing_parts(

@@ -11,3 +11,4 @@ export {
 } from "./api";
 
 export { PartImage } from "./ui/PartImage";
+export { isTerminalLoadError } from "./load-error";

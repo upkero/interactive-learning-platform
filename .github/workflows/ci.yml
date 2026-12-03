@@ -198,7 +198,17 @@ jobs:
       - name: Lint and test packages
         run: pnpm -r lint && pnpm -r typecheck && pnpm -r test
 
-      - name: Test SSE through the Next dev proxy
+      - name: Select Chromium for SSE reconnection tests
+        timeout-minutes: 3
+        run: |
+          if browser_path="$(command -v google-chrome || command -v chromium)"; then
+            "$browser_path" --version
+            echo "CHROMIUM_EXECUTABLE_PATH=$browser_path" >> "$GITHUB_ENV"
+          else
+            pnpm --dir frontend exec playwright install --with-deps chromium
+          fi
+
+      - name: Test SSE through the Next dev proxy in Chromium
         run: pnpm --dir frontend test:sse-proxy
 
       - name: Check design token contrast

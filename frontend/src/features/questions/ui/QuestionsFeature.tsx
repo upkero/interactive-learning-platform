@@ -121,18 +121,12 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     const { level, depth, goal } = formData;
     const answers = { level, depth, goal };
     try {
-      const generation = await generateMutation.mutateAsync({
+      await generateMutation.mutateAsync({
         documentId,
         topicIds: selectedTopicIds,
         answers,
       });
-      const firstPartId = generation.part_ids.at(0);
-      const run = firstPartId
-        ? `&run=${encodeURIComponent(firstPartId)}.${String(generation.part_ids.length)}`
-        : "";
-      router.replace(
-        `/documents/${documentId}/progress?${selectionParam}${run}`
-      );
+      router.replace(`/documents/${documentId}/progress?${selectionParam}`);
     } catch (error) {
       if (error instanceof ApiError && error.code === "quota_exceeded") {
         router.replace(`${topicsHref}?error=quota_exceeded&${selectionParam}`);

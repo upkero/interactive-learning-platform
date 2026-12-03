@@ -30,8 +30,12 @@ export function useProgressState(documentId: string) {
   const queryClient = useQueryClient();
   const documentResult = useQuery({
     ...documentQuery(documentId),
+    refetchOnMount: "always",
     refetchInterval: (query) =>
-      query.state.data?.status === "generating" ? 5_000 : false,
+      query.state.data?.status === "generating" ||
+      query.state.data?.latest_generation?.outcome === "generating"
+        ? 5_000
+        : false,
   });
   const document = documentResult.data;
   const [state, dispatch] = useReducer(

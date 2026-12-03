@@ -16,7 +16,7 @@ export default async function UploadPage({
     <PageShell
       title={t("title")}
       actions={
-        <ActionLink href={`/${locale}/materials`} variant="secondary">
+        <ActionLink href="/materials" variant="secondary">
           {tCommon("back")}
         </ActionLink>
       }

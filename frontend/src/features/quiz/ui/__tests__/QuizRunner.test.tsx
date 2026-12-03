@@ -20,7 +20,8 @@ const { mockUsePart, mockUseSubmitQuizAttempt } = vi.hoisted(() => ({
   mockUseSubmitQuizAttempt: vi.fn(),
 }));
 
-vi.mock("@/entities/part", () => ({
+vi.mock("@/entities/part", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/entities/part")>()),
   usePart: mockUsePart,
 }));
 
@@ -70,6 +71,8 @@ const messages = {
   },
   errors: {
     unknown_error: "An unexpected error occurred.",
+    queue_unavailable: "Queue temporarily unavailable.",
+    part_not_found: "Part not found.",
   },
 };
 
@@ -247,6 +250,72 @@ describe("QuizRunner", () => {
       expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     });
   });
+
+  it("preserves a decimal draft during a background failure and after retry", async () => {
+    const data = {
+      ...mockPart,
+      content: {
+        ...mockPart.content,
+        quizzes: [
+          {
+            key: "numeric",
+            ref: "n",
+            type: "numeric",
+            prompt: "Enter the result",
+            options: [],
+          },
+        ],
+      },
+    };
+    const quiz = <QuizRunner partId="part-123" />;
+    mockUsePart.mockReturnValue(createMockUsePart({ data }));
+    const { rerender } = render(quiz, { wrapper: createWrapper() });
+    const input = screen.getByPlaceholderText("Enter a number");
+    fireEvent.change(input, { target: { value: "17,5" } });
+
+    const failed = createMockUsePart({
+      data,
+      isError: true,
+      error: new ApiError(503, "queue_unavailable"),
+    });
+    mockUsePart.mockReturnValue(failed);
+    rerender(<QuizRunner partId="part-123" />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Queue temporarily unavailable."
+    );
+    expect(screen.getByPlaceholderText("Enter a number")).toBe(input);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(failed.refetch).toHaveBeenCalledOnce();
+
+    mockUsePart.mockReturnValue(createMockUsePart({ data }));
+    rerender(<QuizRunner partId="part-123" />);
+    expect(input).toHaveValue("17,5");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
+    await waitFor(() => {
+      expect(mockUseSubmitQuizAttempt().mutateAsync).toHaveBeenCalledWith({
+        partId: "part-123",
+        quizKey: "numeric",
+        answer: 17.5,
+      });
+    });
+  });
+
+  it.each([403, 404])(
+    "shows a full error for status %s even with cached questions",
+    (status) => {
+      mockUsePart.mockReturnValue(
+        createMockUsePart({
+          data: mockPart,
+          isError: true,
+          error: new ApiError(status, "part_not_found"),
+        })
+      );
+      renderComponent();
+      expect(screen.getByRole("alert")).toHaveTextContent("Part not found.");
+      expect(screen.queryByText("What is 2+2?")).toBeNull();
+    }
+  );
 
   describe("Empty state", () => {
     it("shows empty message when no quizzes", () => {

@@ -45,6 +45,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "0.28.2",
     "@types/unist": "^3.0.3",
     "eslint": "^9.0.0",
     "eslint-import-resolver-typescript": "^4.4.5",

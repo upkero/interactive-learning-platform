@@ -377,7 +377,7 @@ describe("QuestionsFeature", () => {
 
       // Should not redirect to progress
       expect(mockRouter.replace).not.toHaveBeenCalledWith(
-        "/documents/doc-123/progress?topics=topic-1%2Ctopic-2&run=part-1.1"
+        "/documents/doc-123/progress?topics=topic-1%2Ctopic-2"
       );
     });
 
@@ -462,7 +462,7 @@ describe("QuestionsFeature", () => {
 
       await waitFor(() => {
         expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/progress?topics=topic-1%2Ctopic-2&run=part-1.1"
+          "/documents/doc-123/progress?topics=topic-1%2Ctopic-2"
         );
       });
     });
@@ -503,7 +503,7 @@ describe("QuestionsFeature", () => {
 
       await waitFor(() => {
         expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/progress?topics=topic-1%2Ctopic-2&run=part-1.1"
+          "/documents/doc-123/progress?topics=topic-1%2Ctopic-2"
         );
       });
     });

@@ -700,7 +700,15 @@ function updateUrlBar() {
   screenBadge.className = 'screen-badge ' + (badges[state.currentScreen] || '');
 }
 
+const parsingTimers = [];
+
+function cancelParsingTimers() {
+  parsingTimers.forEach(timer => clearTimeout(timer));
+  parsingTimers.length = 0;
+}
+
 function showScreen(screenKey) {
+  if (state.currentScreen === 'e2' && screenKey !== 'e2') cancelParsingTimers();
   Object.values(screens).forEach(s => s.classList.remove('active'));
   if (screens[screenKey]) screens[screenKey].classList.add('active');
   state.currentScreen = screenKey;
@@ -717,13 +725,20 @@ function calcCost() {
   return cost;
 }
 
+function availableGenerations(step) {
+  return state.scenarios.quotaOk && !(step === 'e4' && state.scenarios.raceCondition)
+    ? totalGenerations
+    : 0;
+}
+
 function updateE3UI() {
   const cost = calcCost();
   const used = state.selectedTopics.size;
-  const remaining = totalGenerations - cost;
+  const available = availableGenerations('e3');
+  const remaining = available - cost;
   
   costValue.textContent = cost;
-  costValue.className = 'cost-value' + (cost > totalGenerations ? ' warning' : cost > 0 ? ' success' : '');
+  costValue.className = 'cost-value' + (cost > available ? ' warning' : cost > 0 ? ' success' : '');
   usedCount.textContent = used;
   quotaDisplay.textContent = `Остаток: ${Math.max(0, remaining)} генераций`;
   quotaDisplay.className = 'cost-quota' + (remaining < 0 ? ' warning' : '');
@@ -749,32 +764,22 @@ function updateE3UI() {
     planParts.innerHTML = '<div class="plan-part" style="color:var(--g-text-muted); justify-content:center;">Выберите темы для превью структуры</div>';
   }
   
-  // Quota warning
-  const quotaOk = state.scenarios.quotaOk;
-  const hasQuota = cost <= totalGenerations && quotaOk;
-  e3QuotaWarning.style.display = (!quotaOk || cost > totalGenerations) ? 'flex' : 'none';
-  if (!quotaOk || cost > totalGenerations) {
-    const needed = cost - totalGenerations;
-    e3QuotaText.textContent = `Нужно ${cost} генераций, доступно ${totalGenerations}. Не хватает ${needed}.`;
+  const hasQuota = cost <= available;
+  e3QuotaWarning.style.display = hasQuota ? 'none' : 'flex';
+  if (!hasQuota) {
+    e3QuotaText.textContent = `Нужно ${cost} генераций, доступно ${available}. Не хватает ${cost - available}.`;
   }
-  
   btnE3Next.disabled = used === 0 || !hasQuota;
 }
 
 function updateE4UI() {
   const cost = calcCost();
+  const available = availableGenerations('e4');
   spendCost.textContent = cost;
-  spendRemaining.textContent = Math.max(0, totalGenerations - cost);
-  spendTotal.textContent = totalGenerations;
-  
-  // Race condition warning
-  if (state.scenarios.raceCondition) {
-    e4RaceWarning.style.display = 'flex';
-    btnE4Start.disabled = true;
-  } else {
-    e4RaceWarning.style.display = 'none';
-    btnE4Start.disabled = false;
-  }
+  spendRemaining.textContent = Math.max(0, available - cost);
+  spendTotal.textContent = available;
+  e4RaceWarning.style.display = cost > available ? 'flex' : 'none';
+  btnE4Start.disabled = state.selectedTopics.size === 0 || cost > available;
 }
 
 function renderTopics() {
@@ -890,15 +895,6 @@ function showE6Preview(part) {
     state.scenarios.gdocsError = scenarioGdocsError.checked;
     state.scenarios.partFailed = scenarioPartFailed.checked;
     
-    // Mutually exclusive: race condition implies quota not ok on E4
-    if (state.scenarios.raceCondition) {
-      scenarioQuotaOk.checked = false;
-      state.scenarios.quotaOk = false;
-    }
-    if (state.scenarios.gdocsError) {
-      scenarioQuotaOk.checked = false;
-      state.scenarios.quotaOk = false;
-    }
     updateE3UI();
     updateE4UI();
   });
@@ -938,42 +934,31 @@ btnImport.addEventListener('click', () => {
 });
 
 function startParsing(type) {
+  cancelParsingTimers();
   e2UploadForm.style.display = 'none';
   e2Parsing.classList.add('active');
   e2GdocsError.style.display = 'none';
   state.parsingStage = 0;
   updateParsingUI();
   
-  const steps = [
-    { stage: 'uploaded', delay: 800 },
-    { stage: 'parsing', delay: 1500 },
-    { stage: 'parsed', delay: 1200 }
-  ];
-  
-  let totalDelay = 0;
-  steps.forEach((step, idx) => {
-    totalDelay += step.delay;
-    setTimeout(() => {
-      state.parsingStage = idx + 1;
+  [800, 2300, 3500].forEach((delay, index) => {
+    parsingTimers.push(setTimeout(() => {
+      state.parsingStage = index + 1;
       updateParsingUI();
-      if (idx === steps.length - 1) {
-        // Check for gdocs error
-        if (type === 'gdocs' && state.scenarios.gdocsError) {
-          setTimeout(() => {
-            e2Parsing.classList.remove('active');
-            e2GdocsError.style.display = 'flex';
-          }, 500);
-        } else {
-          setTimeout(() => {
-            state.selectedTopics.clear();
-            renderTopics();
-            updateE3UI();
-            showScreen('e3');
-          }, 500);
-        }
-      }
-    }, totalDelay);
+    }, delay));
   });
+  parsingTimers.push(setTimeout(() => {
+    if (type === 'gdocs' && state.scenarios.gdocsError) {
+      cancelParsingTimers();
+      e2Parsing.classList.remove('active');
+      e2GdocsError.style.display = 'flex';
+      return;
+    }
+    state.selectedTopics.clear();
+    renderTopics();
+    updateE3UI();
+    showScreen('e3');
+  }, 4000));
 }
 
 function updateParsingUI() {
@@ -987,6 +972,7 @@ function updateParsingUI() {
 }
 
 btnCancelParsing.addEventListener('click', () => {
+  cancelParsingTimers();
   e2Parsing.classList.remove('active');
   e2UploadForm.style.display = 'block';
 });
@@ -1135,6 +1121,7 @@ btnE6OpenQuiz.addEventListener('click', () => alert('Переход на Э7: /p
 
 // ==================== INIT ====================
 function resetWizard() {
+  cancelParsingTimers();
   state.selectedTopics.clear();
   state.answers = { level: 'intermediate', depth: 'standard', goal: 'exam' };
   state.parts = [];

@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
-import { usePart } from "@/entities/part";
+import { isTerminalLoadError, usePart } from "@/entities/part";
 import {
   useSubmitQuizAttempt,
   type QuizAttemptRequest,
@@ -80,7 +80,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
     );
   }
 
-  if (partQuery.isError) {
+  if (partQuery.isError && (!part || isTerminalLoadError(partQuery.error))) {
     return (
       <div className={styles.errorState} role="alert">
         <h2 className={styles.errorTitle}>{t("loadError")}</h2>
@@ -140,6 +140,19 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
       </header>
 
       <main className={styles.main}>
+        {partQuery.isError && (
+          <div className={styles.refreshError} role="alert">
+            <p>{partQueryErrorMessage}</p>
+            <button
+              type="button"
+              className={styles.retryBtn}
+              onClick={() => void partQuery.refetch()}
+            >
+              {tCommon("retry")}
+            </button>
+          </div>
+        )}
+
         <QuizCard
           key={currentQuiz.key}
           quiz={currentQuiz}

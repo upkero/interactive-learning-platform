@@ -21,8 +21,7 @@ export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: login,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: qk.me, exact: true }),
+    onSuccess: () => queryClient.resetQueries({ queryKey: qk.me, exact: true }),
   });
 }
 
@@ -30,8 +29,7 @@ export function useRegister() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: register,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: qk.me, exact: true }),
+    onSuccess: () => queryClient.resetQueries({ queryKey: qk.me, exact: true }),
   });
 }
 

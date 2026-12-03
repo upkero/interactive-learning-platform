@@ -162,7 +162,7 @@
       "published": "Published",
       "failed": "Generation failed"
     },
-    "partFailedHint": "This part could not be generated. The generation credit was refunded.",
+    "partFailedHint": "This part could not be generated.",
     "connectionLost": "Connection lost. Reconnecting...",
     "reconnecting": "Reconnecting...",
     "openMaterialButton": "Open material",
@@ -176,6 +176,7 @@
     "previousParts": "Parts from earlier generations",
     "failedOutcome": "Generation failed",
     "partialOutcome": "Generation completed with failures",
+    "unknownOutcome": "Latest generation result unavailable",
     "completedOutcome": "Generation complete",
     "refundedParts": "{count, plural, one {# generation credit refunded} other {# generation credits refunded}}",
     "retryTopics": "Return to topic selection",

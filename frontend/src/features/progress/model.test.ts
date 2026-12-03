@@ -357,6 +357,41 @@ describe("progressReducer", () => {
     expect(state.eta).toBe(3);
   });
 
+  it("ignores a delayed snapshot but applies a newer requeue", () => {
+    const part = createMockPart({
+      status: "main_pass",
+      stage_changed_at: new Date(1000).toISOString(),
+    });
+    let state = initializeProgressState(createMockDocument([part]));
+    const resolving = progressActions.partStatus("resolving", 2000, {
+      ...part,
+      status: "resolving",
+    });
+    state = progressReducer(state, resolving);
+    state = progressReducer(state, progressActions.hydrate(createMockDocument([part])));
+    expect(state.parts[0].status).toBe("resolving");
+
+    const queued = { ...part, status: "queued" as const, stage_changed_at: new Date(3000).toISOString() };
+    state = progressReducer(state, progressActions.hydrate(createMockDocument([queued])));
+    expect(state.parts[0].status).toBe("queued");
+    state = progressReducer(state, resolving);
+    expect(state.parts[0].status).toBe("queued");
+  });
+
+  it("accepts a fresh requeue SSE as the first event after hydration", () => {
+    const part = createMockPart({
+      status: "resolving",
+      stage_changed_at: new Date(2000).toISOString(),
+    });
+    let state = initializeProgressState(createMockDocument([part]));
+    state = progressReducer(
+      state,
+      progressActions.partStatus("retry", 3000, { ...part, status: "queued" })
+    );
+    expect(state.parts[0].status).toBe("queued");
+    expect(state.parts[0].startedAt).toBeUndefined();
+  });
+
   it("keeps a published card after an older active snapshot arrives", () => {
     const part = createMockPart({ status: "assembling" });
     let state = initializeProgressState(createMockDocument([part]));

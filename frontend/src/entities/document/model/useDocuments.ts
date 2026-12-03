@@ -12,6 +12,7 @@ export type MaterialStatus = MaterialOut["status"];
 export function useMaterials(filter: "mine" | "shared" = "mine") {
   return useQuery({
     queryKey: qk.materials(filter),
+    meta: { refreshOnMount: true },
     queryFn: async ({ signal }) => {
       return unwrap(
         apiClient.GET("/api/v1/me/materials", {

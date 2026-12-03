@@ -244,3 +244,10 @@
   margin: 0;
   color: var(--g-color-text-secondary);
 }
+
+.refreshError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--g-space-3);
+}
