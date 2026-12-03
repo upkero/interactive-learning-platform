@@ -16,7 +16,7 @@ const script = fileURLToPath(import.meta.url);
 const cwd = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
 
-function startFixture(port, events, silent = false) {
+function startFixture(port, events) {
   const connections = new Set();
   const server = createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
@@ -45,15 +45,14 @@ function startFixture(port, events, silent = false) {
     response.flushHeaders();
     connections.add(response);
     response.on("close", () => connections.delete(response));
-    for (const event of (silent && !cursor ? events.slice(0, 1) : events).slice(
+    for (const event of events.slice(
       events.findIndex(({ id }) => id === cursor) + 1
     )) {
       writeEvent(response, event);
     }
   });
   const heartbeat = setInterval(() => {
-    if (!silent)
-      for (const response of connections) response.write(": heartbeat\n\n");
+    for (const response of connections) response.write(": heartbeat\n\n");
   }, 15_000);
   process.on("message", (event) => {
     events.push(event);
@@ -93,12 +92,11 @@ const secondEvent = {
 const answers = { level: "novice", depth: "standard", goal: "exam" };
 let fixture;
 
-async function spawnFixture(port = 0, events = [], silent = false) {
+async function spawnFixture(port = 0, events = []) {
   const child = fork(script, [
     "--fixture",
     String(port),
     JSON.stringify(events),
-    String(silent),
   ]);
   fixture = child;
   fixture.requests = [];
@@ -144,7 +142,9 @@ async function mockApi(page, options = {}) {
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/v1", "");
-    if (path === "/me") {
+    if (path.endsWith("/events")) {
+      await route.fallback();
+    } else if (path === "/me") {
       if (request.method() === "PATCH")
         Object.assign(state.me, request.postDataJSON());
       await route.fulfill({ json: state.me });
@@ -446,22 +446,6 @@ async function run() {
       });
     }
 
-    await stopFixture();
-    upstreamPort = await spawnFixture(
-      upstreamPort,
-      [firstEvent, secondEvent],
-      true
-    );
-    await withPage(browser, async (page) => {
-      await mockApi(page, { statuses: { [documentId]: "generating" } });
-      await page.goto(base + stepUrl("progress"));
-      await expect(page.getByText(firstEvent.message)).toHaveCount(1);
-      await expect(page.getByText(secondEvent.message)).toHaveCount(1, {
-        timeout: 36_000,
-      });
-      assert.ok(fixture.requests.includes(firstEvent.id));
-    });
-
     await withPage(browser, async (page) => {
       await mockApi(page, {
         statuses: { [documentId]: "failed", [otherDocument]: "failed" },
@@ -504,11 +488,7 @@ async function run() {
 }
 
 if (process.argv[2] === "--fixture") {
-  startFixture(
-    Number(process.argv[3]),
-    JSON.parse(process.argv[4]),
-    process.argv[5] === "true"
-  );
+  startFixture(Number(process.argv[3]), JSON.parse(process.argv[4]));
 } else {
   await run();
 }

@@ -16,6 +16,7 @@ export interface UseEventStreamOptions<T = unknown> {
   url: string | null;
   enabled?: boolean;
   eventTypes?: readonly string[];
+  parse: (message: SseEventMessage) => SseEventMessage<T> | null;
   isFinal?: (message: SseEventMessage<T>) => boolean;
   onEvent?: (message: SseEventMessage<T>) => void;
   maxBackoffMs?: number;
@@ -35,6 +36,7 @@ export function useEventStream<T = unknown>({
   url,
   enabled = true,
   eventTypes = contractEvents,
+  parse,
   isFinal,
   onEvent,
   maxBackoffMs = 30_000,
@@ -45,8 +47,8 @@ export function useEventStream<T = unknown>({
   const [lastEventId, setLastEventId] = useState<string | null>(null);
   const [failures, setFailures] = useState(0);
   const retryRef = useRef<(() => void) | null>(null);
-  const callbacks = useRef({ onEvent, isFinal });
-  callbacks.current = { onEvent, isFinal };
+  const callbacks = useRef({ onEvent, isFinal, parse });
+  callbacks.current = { onEvent, isFinal, parse };
   // Compare event names by value so inline arrays don't restart an active stream.
   const eventNames = eventTypes.join(",");
 
@@ -82,21 +84,26 @@ export function useEventStream<T = unknown>({
         stream.addEventListener(event, (raw) => {
           // A transport failure also dispatches "error", but carries no SSE payload.
           if (source !== stream || !(raw instanceof MessageEvent)) return;
-          let data: T;
+          let data: unknown;
           try {
-            data = JSON.parse(String(raw.data)) as T;
+            data = JSON.parse(String(raw.data));
           } catch {
             return;
           }
-          if (raw.lastEventId) {
-            cursor = raw.lastEventId;
+          const message = callbacks.current.parse({
+            event,
+            data,
+            id: raw.lastEventId || undefined,
+          });
+          if (!message) return;
+          if (message.id) {
+            cursor = message.id;
             setLastEventId(cursor);
           }
-          const message = { event, data, id: raw.lastEventId || undefined };
           callbacks.current.onEvent?.(message);
           if (
             callbacks.current.isFinal?.(message) ??
-            event === "document_done"
+            message.event === "document_done"
           ) {
             stream.close();
             source = undefined;

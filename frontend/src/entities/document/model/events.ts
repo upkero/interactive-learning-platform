@@ -11,8 +11,8 @@ export const SseEventType = z.enum([
 const progressPayload = z.object({
   type: SseEventType,
   message: z.string(),
-  ts: z.string().datetime({ offset: true }),
-  part_id: z.string().uuid().optional(),
+  ts: z.iso.datetime({ offset: true }),
+  part_id: z.uuid().optional(),
   stage: z.string().optional(),
   error_code: z.string().optional(),
   key_terms: z.array(z.string()).optional(),

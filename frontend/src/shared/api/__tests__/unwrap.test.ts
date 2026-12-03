@@ -67,15 +67,42 @@ describe("unwrap", () => {
   });
 
   it("throws ApiError with server error code on 4xx with payload", async () => {
-    const apiError = new ApiError(402, "quota_exceeded", "Quota exceeded");
+    const payload = {
+      detail: "Quota exceeded",
+      error_code: "quota_exceeded",
+      available: 2,
+      requested: 3,
+    };
     const promise = Promise.resolve(
-      createMockResponse(false, 402, null, apiError)
+      createMockResponse(false, 402, null, payload)
     );
 
-    await expect(unwrap(promise)).rejects.toThrow(ApiError);
     await expect(unwrap(promise)).rejects.toMatchObject({
       status: 402,
       code: "quota_exceeded",
+      message: "Quota exceeded",
+      detail: payload.detail,
+      details: { available: 2, requested: 3 },
+    });
+  });
+
+  it("preserves structured validation detail", async () => {
+    const detail = [
+      { loc: ["body", "email"], msg: "Invalid email", type: "value_error" },
+    ];
+    await expect(
+      unwrap(
+        Promise.resolve(
+          createMockResponse(false, 422, null, {
+            detail,
+            error_code: "request_validation_error",
+          })
+        )
+      )
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "request_validation_error",
+      detail,
     });
   });
 });

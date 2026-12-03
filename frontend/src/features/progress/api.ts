@@ -10,7 +10,6 @@ import {
   documentQuery,
   DOCUMENT_QUERY_KEY,
 } from "@/entities/document";
-import { apiOrigin } from "@/shared/config/env";
 import { qk } from "@/shared/api";
 import {
   initializeProgressState,
@@ -61,19 +60,15 @@ export function useProgressState(documentId: string) {
     failures,
     reconnect,
   } = useEventStream({
-    url: apiOrigin
-      ? `/api/v1/documents/${documentId}/events`
-      : `/api/wizard-events?document=${encodeURIComponent(documentId)}`,
+    url: `/api/v1/documents/${documentId}/events`,
+    parse: parseSseEvent,
     enabled:
       document?.status === "generating" ||
       document?.status === "done" ||
       (document?.status === "failed" && !document.error_code),
     maxReconnectAttempts: 5,
     isFinal: isFinalEvent,
-    onEvent: (messageEvent) => {
-      const parsed = parseSseEvent(messageEvent);
-      if (!parsed) return;
-      const { id, event, data } = parsed;
+    onEvent: ({ id, event, data }) => {
       const { ts, message, part_id, stage, error_code, key_terms } = data;
       const timestamp = Date.parse(ts);
       const eventId = id ?? `${event}:${String(timestamp)}`;

@@ -13,17 +13,47 @@ import {
   useEffect,
   useRef,
   useState,
+  useTransition,
 } from "react";
 import {
   useLocalizedPathname,
   useRootRouter,
 } from "@/shared/i18n/navigation-client";
-import { localeFromPath } from "@/shared/i18n/config";
+import { isAuthPage, loginPath } from "@/shared/i18n/auth-navigation";
 import { apiClient } from "./client";
-import { isApiError, unwrap } from "./errors";
+import { ApiError, isApiError, unwrap } from "./errors";
 
-function isAuthPage(pathname: string) {
-  return /^(?:\/(?:ru|en))?\/(?:login|register)\/?$/.test(pathname);
+const LOGOUT_TIMEOUT_MS = 4_000;
+
+async function requestLogout() {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      unwrap(
+        apiClient.POST("/api/v1/auth/logout", { signal: controller.signal })
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new ApiError(0, "network_error", "Logout timed out"));
+          controller.abort();
+        }, LOGOUT_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const LocaleTransitionContext = createContext<{
+  pending: boolean;
+  changeLocale: (target: string, navigate: () => void) => void;
+} | null>(null);
+
+export function useLocaleTransition() {
+  const transition = useContext(LocaleTransitionContext);
+  if (!transition) throw new Error("Missing QueryProvider");
+  return transition;
 }
 
 const SessionContext = createContext<{
@@ -40,25 +70,29 @@ export function useSession() {
 export function QueryProvider({ children }: { children: ReactNode }) {
   const router = useRootRouter();
   const pathname = useLocalizedPathname();
+  const [localePending, startLocaleTransition] = useTransition();
+  const localeNavigation = useRef<{
+    from: string;
+    to: string;
+    expiresAt: number;
+  } | null>(null);
   const [ending, setEnding] = useState(false);
   const leaving = useRef(false);
-  const logoutRequest = useRef<Promise<unknown> | null>(null);
+  const logoutRequest = useRef<Promise<void> | null>(null);
 
   function logout() {
-    logoutRequest.current ??= unwrap(apiClient.POST("/api/v1/auth/logout"));
+    logoutRequest.current ??= requestLogout();
     return logoutRequest.current;
   }
 
   function goToLogin(next?: string) {
-    const locale = localeFromPath(window.location.pathname);
-    const search = next ? `?${new URLSearchParams({ next })}` : "";
     queryClient.clear();
-    router.replace(`/${locale}/login${search}`);
+    router.replace(loginPath(window.location.pathname, next));
   }
 
   function handleUnauthorized(error: unknown) {
     if (!isApiError(error) || error.status !== 401 || leaving.current) return;
-    const { pathname, search } = window.location;
+    const { pathname, search, hash } = window.location;
     // A 401 from the public auth page's session check is expected.
     if (isAuthPage(pathname)) return;
     leaving.current = true;
@@ -70,7 +104,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         // Redirect even if the expired session could not be cleared remotely.
       }
       await queryClient.cancelQueries();
-      goToLogin(pathname + search);
+      goToLogin(pathname + search + hash);
     })();
   }
 
@@ -80,6 +114,14 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         defaultOptions: {
           queries: {
             staleTime: 30_000,
+            // A locale change remounts observers; cached data is shared.
+            refetchOnMount: () => {
+              const navigation = localeNavigation.current;
+              if (!navigation || performance.now() >= navigation.expiresAt)
+                return true;
+              const current = window.location.pathname;
+              return current !== navigation.from && current !== navigation.to;
+            },
             retry: (count, error) =>
               count < 3 &&
               isApiError(error) &&
@@ -99,6 +141,29 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     }
   }, [ending, pathname]);
 
+  useEffect(() => {
+    const navigation = localeNavigation.current;
+    if (navigation && pathname !== navigation.from) {
+      // Keep the marker through the destination's observer subscriptions.
+      const clear = setTimeout(() => {
+        if (localeNavigation.current === navigation)
+          localeNavigation.current = null;
+      }, 0);
+      return () => {
+        clearTimeout(clear);
+      };
+    }
+  }, [pathname]);
+
+  function changeLocale(target: string, navigate: () => void) {
+    localeNavigation.current = {
+      from: window.location.pathname,
+      to: target,
+      expiresAt: performance.now() + 30_000,
+    };
+    startLocaleTransition(navigate);
+  }
+
   async function signOut() {
     try {
       await logout();
@@ -114,9 +179,13 @@ export function QueryProvider({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SessionContext.Provider value={{ ending, signOut }}>
-        {children}
-      </SessionContext.Provider>
+      <LocaleTransitionContext.Provider
+        value={{ pending: localePending, changeLocale }}
+      >
+        <SessionContext.Provider value={{ ending, signOut }}>
+          {children}
+        </SessionContext.Provider>
+      </LocaleTransitionContext.Provider>
     </QueryClientProvider>
   );
 }

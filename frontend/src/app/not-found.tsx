@@ -1,30 +1,19 @@
-export const dynamic = "force-dynamic";
-
-import { getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getTranslations } from "next-intl/server";
+import { ActionLink } from "@/shared/ui";
+import styles from "./not-found.module.css";
 
 export default async function NotFound() {
-  const t = await getTranslations({ locale: "ru", namespace: "common" });
-  const materialsPath = "/ru/materials";
+  const locale = await getLocale();
+  const t = await getTranslations({ locale, namespace: "common" });
 
   return (
-    <div style={{ padding: "2rem", textAlign: "center" }}>
-      <h1 style={{ fontSize: "2rem", marginBottom: "1rem" }}>
-        {t("notFound")}
-      </h1>
-      <p style={{ marginBottom: "2rem" }}>{t("notFoundDescription")}</p>
-      <a
-        href={materialsPath}
-        style={{
-          display: "inline-block",
-          padding: "0.5rem 1rem",
-          backgroundColor: "#0066cc",
-          color: "white",
-          borderRadius: "4px",
-          textDecoration: "none",
-        }}
-      >
-        {t("goToMaterials")}
-      </a>
-    </div>
+    <main className={styles.page}>
+      <h1>{t("notFound")}</h1>
+      <p>{t("notFoundDescription")}</p>
+      <NextIntlClientProvider locale={locale} messages={null}>
+        <ActionLink href="/materials">{t("goToMaterials")}</ActionLink>
+      </NextIntlClientProvider>
+    </main>
   );
 }

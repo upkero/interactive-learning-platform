@@ -7,7 +7,7 @@ import {
   useEventStream,
   type SseEventMessage,
 } from "@/shared/lib/sse/useEventStream";
-import { useDocument } from "@/entities/document";
+import { parseSseEvent, useDocument, type SseEvent } from "@/entities/document";
 import { apiOrigin } from "@/shared/config/env";
 import { localeFromPath } from "@/shared/i18n/config";
 
@@ -136,19 +136,15 @@ export function useImportGdocs() {
   });
 }
 
-interface ParsingEventData {
-  stage?: string;
-  error_code?: string;
-}
-
 export function useParsingProgress(
   documentId: string,
   active: boolean,
-  onEvent: (event: SseEventMessage<ParsingEventData>) => void
+  onEvent: (event: SseEventMessage<SseEvent["data"]>) => void
 ) {
   const { status: sseStatus } = useEventStream({
     url: `/api/v1/documents/${documentId}/events`,
     enabled: active,
+    parse: parseSseEvent,
     isFinal: ({ event }) => event === "error" || event === "document_done",
     onEvent,
   });

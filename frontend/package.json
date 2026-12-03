@@ -9,6 +9,7 @@
     "lint": "next lint && tsx scripts/check-messages.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --reporter=verbose && node --test tests/*.test.mjs",
+    "test:sse-proxy": "node --test tests/integration/sse-proxy.test.mjs",
     "api:gen": "openapi-typescript ../backend/openapi.json -o src/shared/api/schema.d.ts",
     "format:check": "prettier --check .",
     "test:wizard": "node tests/wizard-smoke.mjs"
@@ -21,7 +22,7 @@
     "openapi-fetch": "^0.13.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "zod": "^3.23.0"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@next/eslint-plugin-next": "15.5.29",
