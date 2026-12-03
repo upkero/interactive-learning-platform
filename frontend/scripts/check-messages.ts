@@ -2,7 +2,7 @@
 /**
  * Check that all translation keys are synchronized between ru.json and en.json.
  * Also validates:
- * - Completeness of errors.* relative to ClientErrorCode (ErrorCode + network_error + unknown_error)
+ * - Completeness of errors.* relative to client, HTTP and document parsing error codes
  * - That all literal keys from t('...') / tErrors('...') / tCommon('...') / useTranslations('ns')
  *   calls in frontend/src/ exist in both dictionaries.
  * Exits with non-zero code if keys are missing in either file.
@@ -42,14 +42,15 @@ function getAllKeys(obj: Record<string, unknown>, prefix = ""): Set<string> {
   return keys;
 }
 
-function extractErrorCodesFromSchema(): string[] {
+function extractErrorCodesFromSchema(
+  enumName: "ErrorCode" | "DocumentErrorCode"
+): string[] {
   const content = fs.readFileSync(schemaPath, "utf-8");
-  // Find the ErrorCode enum (not DocumentErrorCode) - it's the one with "ErrorCode:" followed by the list
   const errorCodeMatch = content.match(
-    /\/\*\* @enum \{string\} \*\/\s+ErrorCode:\s*([\s\S]*?);/
+    new RegExp(`^\\s+${enumName}:\\s*([^;]+);`, "m")
   );
   if (!errorCodeMatch) {
-    throw new Error("Could not find ErrorCode enum in schema.d.ts");
+    throw new Error(`Could not find ${enumName} enum in schema.d.ts`);
   }
   const enumContent = errorCodeMatch[1];
   const codes = enumContent
@@ -153,9 +154,15 @@ function checkTranslationCalls() {
 
 checkTranslationCalls();
 
-// Validate errors.* completeness against ClientErrorCode
-const errorCodes = extractErrorCodesFromSchema();
-const clientErrorCodes = [...errorCodes, "network_error", "unknown_error"];
+// A failed document and an HTTP response expose separate enums.
+const translatedErrorCodes = [
+  ...new Set([
+    ...extractErrorCodesFromSchema("ErrorCode"),
+    ...extractErrorCodesFromSchema("DocumentErrorCode"),
+    "network_error",
+    "unknown_error",
+  ]),
+];
 const errorKeysInRu = [...ruKeys]
   .filter((k) => k.startsWith("errors."))
   .map((k) => k.replace("errors.", ""));
@@ -163,17 +170,17 @@ const errorKeysInEn = [...enKeys]
   .filter((k) => k.startsWith("errors."))
   .map((k) => k.replace("errors.", ""));
 
-const missingErrorKeysInRu = clientErrorCodes.filter(
+const missingErrorKeysInRu = translatedErrorCodes.filter(
   (code) => !errorKeysInRu.includes(code)
 );
-const missingErrorKeysInEn = clientErrorCodes.filter(
+const missingErrorKeysInEn = translatedErrorCodes.filter(
   (code) => !errorKeysInEn.includes(code)
 );
 const extraErrorKeysInRu = errorKeysInRu.filter(
-  (code) => !clientErrorCodes.includes(code)
+  (code) => !translatedErrorCodes.includes(code)
 );
 const extraErrorKeysInEn = errorKeysInEn.filter(
-  (code) => !clientErrorCodes.includes(code)
+  (code) => !translatedErrorCodes.includes(code)
 );
 
 if (missingErrorKeysInRu.length > 0) {
@@ -193,7 +200,9 @@ if (missingErrorKeysInEn.length > 0) {
 }
 
 if (extraErrorKeysInRu.length > 0) {
-  console.error("❌ Extra error codes in ru.json not in ClientErrorCode:");
+  console.error(
+    "❌ Extra error codes in ru.json not in the HTTP or document error contracts:"
+  );
   for (const code of extraErrorKeysInRu) {
     console.error(`  - errors.${code}`);
   }
@@ -201,7 +210,9 @@ if (extraErrorKeysInRu.length > 0) {
 }
 
 if (extraErrorKeysInEn.length > 0) {
-  console.error("❌ Extra error codes in en.json not in ClientErrorCode:");
+  console.error(
+    "❌ Extra error codes in en.json not in the HTTP or document error contracts:"
+  );
   for (const code of extraErrorKeysInEn) {
     console.error(`  - errors.${code}`);
   }
@@ -212,7 +223,9 @@ if (!hasErrors) {
   console.log(
     "✅ All translation keys are synchronized between ru.json and en.json"
   );
-  console.log("✅ All ClientErrorCode values are covered in errors.*");
+  console.log(
+    "✅ All HTTP, document and client error codes are covered in errors.*"
+  );
   console.log("✅ All translation namespaces and literal keys are valid");
 }
 
