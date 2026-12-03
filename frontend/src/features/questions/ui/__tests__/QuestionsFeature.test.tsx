@@ -60,6 +60,10 @@ vi.mock("@/shared/i18n/navigation-client", () => ({
 
 // Test messages
 const messages = {
+  topics: {
+    planPreviewTitle: "Study guide part structure",
+    partTokens: "{tokens} tokens",
+  },
   questions: {
     title: "Generation Options",
     levelLabel: "Background level",

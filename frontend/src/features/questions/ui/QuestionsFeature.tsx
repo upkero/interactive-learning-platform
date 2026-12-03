@@ -43,6 +43,7 @@ const GOALS: { value: Goal; labelKey: string }[] = [
 
 export function QuestionsFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("questions");
+  const tTopics = useTranslations("topics");
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
 
@@ -311,7 +312,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
             {plan.parts.length > 0 && (
               <div className={styles.planPartsPreview}>
                 <div className={styles.planPartsTitle}>
-                  {t("planPreviewTitle")}
+                  {tTopics("planPreviewTitle")}
                 </div>
                 <ul className={styles.planPartsList}>
                   {plan.parts.map((part) => (
@@ -321,7 +322,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
                       </span>
                       <span className={styles.planPartTitle}>{part.title}</span>
                       <span className={styles.planPartTokens}>
-                        {t("partTokens", { tokens: part.tokens })}
+                        {tTopics("partTokens", { tokens: part.tokens })}
                       </span>
                     </li>
                   ))}
