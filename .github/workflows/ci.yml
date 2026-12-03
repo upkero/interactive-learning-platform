@@ -246,19 +246,7 @@ jobs:
         run: |
           pnpm --filter @grasp/primitives build-storybook
           pnpm --filter @grasp/primitives build-profile
-          pnpm --filter @grasp/primitives exec playwright test tests/storybook/readability.spec.ts -g adjacent-log-endpoints --update-snapshots
-          pnpm --filter @grasp/primitives exec playwright test tests/storybook/profiling.spec.ts
           pnpm --filter @grasp/primitives test-storybook
-
-      - name: Export corrected adjacent-domain references
-        if: always()
-        run: |
-          python - <<'PY_ASSETS'
-          import base64
-          from pathlib import Path
-          for path in sorted(Path('primitives/tests/storybook/readability.spec.ts-snapshots').glob('adjacent*.png')):
-              print('GRASP_ASSET ' + str(path) + ' ' + base64.b64encode(path.read_bytes()).decode())
-          PY_ASSETS
 
       - uses: actions/upload-artifact@v4
         with:

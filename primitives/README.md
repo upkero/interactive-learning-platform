@@ -284,22 +284,30 @@ record maximum-size array/graph timings; these measurements are specific to the
 machine running them. CI uploads coverage, screenshots and the Playwright HTML
 report (browser artifacts are uploaded on test failure too).
 
-Validation completed on 2026-12-02: **176 unit tests**, **87 backend checks**,
-**120 browser tests** and **18 live model scenarios** passed. The browser run
-covered every intermediate frame, both locales/themes and widths 320/800, with
-10 dedicated review regressions. It completed in 347.31 seconds with no failures,
-skips or flaky outcomes. The live scenarios completed in 82.45 seconds.
+CI [#316](https://github.com/upkero/interactive-learning-platform/actions/runs/47110957766)
+validated commit `45cdc0c03b3169d542182fc7d874d1087d2a2ca1` on 2026-12-03:
+**221 primitive unit tests**, **130 browser tests**, **2482 backend tests**
+(one skipped), and **160 repeated quota checks** passed. All four container
+images built. The workflow's e2e task is a placeholder.
 
-Every `frames.ts` has 100% line coverage; branch coverage is at least 97.61%.
-Typecheck, lint, contrast, Ruff and the focused backend Mypy checks passed.
-The browser run saved **1080 captures**: 464 initial views, 152 prediction
-questions and 464 final views. Maximum measured React Profiler update duration
-was **0.50ms** for both the maximum-size array and graph.
+Each frame builder and extracted tree module exceeded the per-file 90% coverage
+threshold for all four metrics. In this run every file reached 100% lines,
+statements and functions, with at least 97.56% branches. Typecheck, lint,
+contrast, catalog synchronization, Ruff, full Mypy, OpenAPI and migration checks
+passed. Shared tests cover 35 parameter relationships and 37 rule-format cases;
+the backend CI unit selection includes the grammar and corpus modules.
 
-The verification results are recorded in
-[`acceptance-report.json`](acceptance-report.json). The research-corpus criterion
-is described above; remote CI status is shown on the pull request.
+All-frame browser traversal covers locales/themes and widths 320/800. Ten
+critical PNG references cover graph directions/label separation and precise
+plot axes. Maximum-size scenarios also export real React DevTools profiles for
+every navigation transition and enforce 16ms on React render `actualDuration`.
+The profile and metric logs are attachments in the `storybook-test-report`
+artifact. This threshold does not measure the whole commit phase.
 
+The report records its measured SHA explicitly in
+[`acceptance-report.json`](acceptance-report.json). Authored live scenarios and
+the separate real-corpus acceptance criterion have their own provenance and
+status in that report.
 
 Compose imports the published catalog through the mandatory `primitive-catalog`
 service after migrations and before API/worker/beat/demo seed. The production

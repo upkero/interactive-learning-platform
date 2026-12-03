@@ -36,6 +36,10 @@ for (const id of ["array-ops", "graph-messages"])
     await expect
       .poll(() => page.evaluate(() => window.graspDevtools.ready()))
       .toBe(true);
+    const mountMeasurements = await page.evaluate(() =>
+      window.renderMeasurements.filter((row) => row.phase === "mount")
+    );
+    expect(mountMeasurements.length).toBeGreaterThan(0);
     await page.evaluate(() => {
       window.renderMeasurements = [];
       window.graspDevtools.start();
@@ -78,6 +82,7 @@ for (const id of ["array-ops", "graph-messages"])
         id,
         viewport: 800,
         frames,
+        mountMeasurements,
         measurements,
       }),
       contentType: "application/json",
