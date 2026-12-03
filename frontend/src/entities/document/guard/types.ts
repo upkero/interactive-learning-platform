@@ -4,24 +4,25 @@ import type { MaterialOut } from "../model/useDocuments";
  * Wizard step identifiers corresponding to routes
  */
 export type WizardStep =
-  | "upload" // /upload?doc=[id]
+  | "upload" // /upload?document=[id]
   | "topics" // /documents/[id]/topics
   | "questions" // /documents/[id]/questions
   | "progress" // /documents/[id]/progress
-  | "document"; // /documents/[id]
+  | "document"; // /parts/[id]
 
 /**
  * Map of wizard step to its route pattern (without locale prefix)
  */
 export const WIZARD_STEP_ROUTES: Record<
   WizardStep,
-  (documentId: string) => string
+  (documentId: string, partId?: string) => string
 > = {
-  upload: (documentId) => `/upload?doc=${documentId}`,
+  upload: (documentId) => `/upload?document=${documentId}`,
   topics: (documentId) => `/documents/${documentId}/topics`,
   questions: (documentId) => `/documents/${documentId}/questions`,
   progress: (documentId) => `/documents/${documentId}/progress`,
-  document: (documentId) => `/documents/${documentId}`,
+  document: (documentId, partId) =>
+    partId ? `/parts/${partId}` : `/documents/${documentId}/progress`,
 };
 
 /**
@@ -37,7 +38,7 @@ export type MaterialStatus = MaterialOut["status"];
  * - parsed -> topics allowed, questions/progress/document redirect to topics
  * - generating -> progress allowed, others redirect to progress
  * - done -> document allowed, others redirect to document
- * - failed -> none allowed, stay on materials (handled elsewhere)
+ * - failed -> topics to retry
  */
 export const ALLOWED_STEPS_BY_STATUS: Record<MaterialStatus, WizardStep[]> = {
   uploaded: ["upload"],
@@ -45,7 +46,7 @@ export const ALLOWED_STEPS_BY_STATUS: Record<MaterialStatus, WizardStep[]> = {
   parsed: ["topics"],
   generating: ["progress"],
   done: ["document"],
-  failed: [],
+  failed: ["topics"],
 };
 
 /**
@@ -57,7 +58,7 @@ export const REDIRECT_TARGET_BY_STATUS: Record<MaterialStatus, WizardStep> = {
   parsed: "topics",
   generating: "progress",
   done: "document",
-  failed: "document", // fallback, error handled elsewhere
+  failed: "topics",
 };
 
 /**
@@ -70,7 +71,10 @@ export function getRedirectForStatus(
 ): WizardStep | null {
   const allowedSteps = ALLOWED_STEPS_BY_STATUS[materialStatus];
 
-  if (allowedSteps.includes(currentStep)) {
+  if (
+    !Object.hasOwn(ALLOWED_STEPS_BY_STATUS, materialStatus) ||
+    allowedSteps.includes(currentStep)
+  ) {
     return null;
   }
 
@@ -80,6 +84,10 @@ export function getRedirectForStatus(
 /**
  * Get the route string for a wizard step.
  */
-export function getRouteForStep(step: WizardStep, documentId: string): string {
-  return WIZARD_STEP_ROUTES[step](documentId);
+export function getRouteForStep(
+  step: WizardStep,
+  documentId: string,
+  partId?: string
+): string {
+  return WIZARD_STEP_ROUTES[step](documentId, partId);
 }

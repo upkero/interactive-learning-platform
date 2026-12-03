@@ -13,9 +13,7 @@ export default async function MaterialsPage({
   return (
     <PageShell
       title={t("title")}
-      actions={
-        <ActionLink href={`/${locale}/upload`}>{t("uploadButton")}</ActionLink>
-      }
+      actions={<ActionLink href="/upload">{t("uploadButton")}</ActionLink>}
     >
       <MaterialsContent />
     </PageShell>

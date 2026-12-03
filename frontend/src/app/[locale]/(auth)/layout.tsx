@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
+import { Link } from "@/shared/i18n/navigation";
 import styles from "./layout.module.css";
 
 interface AuthLayoutProps {
@@ -20,8 +21,8 @@ export default async function AuthLayout({
       <aside className={styles.leftPanel} aria-hidden="true">
         <div className={styles.leftContent}>
           <div className={styles.brandTop}>
-            <a
-              href={`/${locale}/materials`}
+            <Link
+              href="/materials"
               className={styles.brand}
               aria-label={tCommon("appName")}
             >
@@ -45,7 +46,7 @@ export default async function AuthLayout({
                 </svg>
               </span>
               <span className={styles.brandText}>{tCommon("appName")}</span>
-            </a>
+            </Link>
           </div>
 
           <div className={styles.centerSymbol} aria-hidden="true">

@@ -13,9 +13,9 @@ their real ranges (durations up to 180 s, token counts up to 50000). One
 INFO log line per call.
 
 Expected errors are mapped to log level and outcome via a single table
-(``_ERROR_HANDLERS``); every failure is one log line without a traceback —
-the provider error text goes into the ``error`` field (5xx handlers log
-the traceback themselves).
+(``_ERROR_HANDLERS``). Every failure is one log line without a traceback.
+The ``error`` field uses a fixed message for schema errors because validation
+details can include model output. Other errors retain their exception text.
 
 Metrics are optional: with ``metrics=None`` no metric is written and the
 logs are always emitted. Implementations arrive with story 1.8.1.
@@ -184,7 +184,7 @@ class InstrumentedLLMClient(LLMClient):
                         "purpose": purpose,
                         "model": self.model_name,
                         "duration_s": round(duration, 3),
-                        "error": str(exc),
+                        "error": LLMSchemaError.default_detail if isinstance(exc, LLMSchemaError) else str(exc),
                     },
                 )
                 break

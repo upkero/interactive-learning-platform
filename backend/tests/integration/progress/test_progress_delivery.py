@@ -16,14 +16,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
-from sqlalchemy import update
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import event, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Session
 
 from src.app.api.v1.middleware.rate_limit import limiter
 from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import DocumentStatus, MaterialRole, PartStatus, SourceType
-from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress import ProgressEvent, ProgressEventType
 from src.app.contracts.progress.stream import stream_key
 from src.app.core.settings.app import get_app_settings
 from src.app.core.settings.progress import ProgressSettings, get_progress_settings
@@ -33,6 +35,7 @@ from src.app.observability.notification_claims import RedisNotificationClaims
 from src.app.observability.progress_notifier import RedisProgressNotifier
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.services.notifications.email_sender import EmailSender
@@ -142,6 +145,66 @@ async def test_real_redis_stream_maxlen_ttl_and_failure_warning(
         assert "Progress event was not published" in caplog.text
     finally:
         await broken.aclose()
+
+
+async def test_durable_progress_event_is_appended_once(progress_redis: Redis) -> None:
+    document_id, event_id = uuid4(), uuid4()
+    notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
+    event = ProgressEvent(document_id, ProgressEventType.PART_READY, stage="published", key_terms=("SYN",))
+    key = stream_key(document_id)
+
+    try:
+        first, second = await asyncio.gather(
+            notifier.publish_once(event, event_id), notifier.publish_once(event, event_id)
+        )
+        assert first is not None and first == second
+        [(entry_id, fields)] = await progress_redis.xrange(key)
+        assert entry_id.decode() == first
+        assert json.loads(fields[b"data"]) == event.to_payload()
+        assert await progress_redis.ttl(key) > 0
+        assert await progress_redis.ttl(f"{key}:event:{event_id}") > 0
+    finally:
+        await progress_redis.delete(key, f"{key}:event:{event_id}")
+
+
+@pytest.mark.parametrize("still_pending", [False, True])
+async def test_finished_reader_delivers_queued_part_event_before_document_done(
+    progress_redis: Redis, still_pending: bool
+) -> None:
+    document_id = uuid4()
+    notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
+    looked_up = asyncio.Event()
+
+    async def append_events() -> None:
+        await notifier.emit(document_id, ProgressEventType.PART_READY, stage="published")
+        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, stage="done")
+
+    async def has_pending(checked_document: UUID, generation_start_index: int) -> bool:
+        assert checked_document == document_id and generation_start_index == 7
+        looked_up.set()
+        if not still_pending:
+            await append_events()  # The relay drained after the first XREAD.
+        return still_pending
+
+    async def read_entries() -> list[tuple[str, str]]:
+        return [
+            (entry.id, entry.type)
+            async for entry in ProgressReader(progress_redis, has_pending).follow(
+                document_id, "0-0", finished_status=DocumentStatus.DONE, run_outcome="ready", generation_start_index=7
+            )
+        ]
+
+    try:
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            delivered = tasks.create_task(read_entries())
+            if still_pending:
+                await looked_up.wait()
+                await append_events()
+        entries = delivered.result()
+        assert [kind for _, kind in entries] == ["part_ready", "document_done"]
+        assert all(entry_id != "0-0" for entry_id, _ in entries)
+    finally:
+        await progress_redis.delete(stream_key(document_id))
 
 
 async def test_real_progress_reset_deletes_stream(progress_redis: Redis) -> None:
@@ -378,13 +441,16 @@ async def test_http_second_run_without_cursor_only_returns_new_stream(
         await progress_redis.delete(key)
 
 
-async def test_http_second_generate_resets_stream_and_returns_only_new_events(
+@pytest.mark.parametrize("fail_commit", [False, True])
+async def test_http_repeat_generation_keeps_progress_isolated(
     client: TestClient,
     session_factory: async_sessionmaker[AsyncSession],
     progress_redis: Redis,
     dispatcher: FakeTaskDispatcher,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_commit: bool,
 ) -> None:
-    """Two real ``POST /generate`` calls: the second one clears the first run's stream."""
+    """A second start never deletes or reads the progress of the first run."""
     registered = client.post(
         "/api/v1/auth/register", json={"email": f"generate-{uuid4()}@example.com", "password": "long-password"}
     )
@@ -415,42 +481,131 @@ async def test_http_second_generate_resets_stream_and_returns_only_new_events(
         content_type="text/markdown",
     )
     body = {"topic_ids": ["topic-0"], "answers": {"level": "novice", "goal": "exam", "depth": "standard"}}
-    notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
-    key = stream_key(document.id)
+    legacy_key, first_key, second_key = (stream_key(document.id, index) for index in (None, 0, 1))
+    delete = container.progress_redis.delete
+    progress_deletes: list[str] = []
+
+    async def deny_progress_deletion(*keys: str) -> int:
+        if any(key in (legacy_key, first_key, second_key) for key in keys):
+            progress_deletes.extend(keys)
+            raise RedisConnectionError("injected progress reset failure")
+        return int(await delete(*keys))
+
+    await RedisProgressNotifier(progress_redis, ProgressSettings()).emit(
+        document.id, ProgressEventType.STAGE, stage="parsing", message="legacy parsing"
+    )
     try:
         first = client.post(f"/api/v1/documents/{document.id}/generate", json=body)
         assert first.status_code == 202, first.text
         first_part = UUID(first.json()["part_ids"][0])
-        async with session_factory() as session, session.begin():
-            await DocumentPartRepository(session).transition(
-                first_part, frozenset({PartStatus.QUEUED}), PartStatus.PUBLISHED
-            )
-            await DocumentRepository(session).refresh_status(document.id)
-        await notifier.emit(document.id, ProgressEventType.PART_STATUS, message="first run")
-        await notifier.emit(document.id, ProgressEventType.DOCUMENT_DONE, stage="done", message="first run done")
-        assert await progress_redis.exists(key) == 1
+        await asyncio.to_thread(process_part.run, str(first_part))
+        prior_stream = await progress_redis.xrange(first_key)
+        first_events = _sse(client.get(f"/api/v1/documents/{document.id}/events", timeout=3))
+        assert len(first_events) == len(prior_stream) == 6
+        assert {event_id.split(":")[0] for event_id, _ in first_events} == {"0"}
+        assert json.loads(first_events[-1][1])["type"] == "document_done"
 
+        if fail_commit:
+            attempt_to_commit = []
+            service = container.generation_service
+            factory = service._session_factory
+
+            def aborting_session() -> AsyncSession:
+                session = factory()
+
+                @event.listens_for(session.sync_session, "before_commit")
+                def abort(_session: Session) -> None:
+                    attempt_to_commit.append(True)
+                    raise RuntimeError("injected before PostgreSQL commit")
+
+                return session
+
+            monkeypatch.setattr(service, "_session_factory", aborting_session)
+            second = client.post(f"/api/v1/documents/{document.id}/generate", json=body)
+            assert second.status_code == 500
+            assert attempt_to_commit == [True]
+            async with session_factory() as session:
+                documents = DocumentRepository(session)
+                saved = await documents.get(document.id)
+                assert saved is not None and saved.status is DocumentStatus.DONE
+                assert saved.generation_start_index == 0
+                assert len(await DocumentPartRepository(session).list_by_document(document.id)) == 1
+            assert await progress_redis.xrange(first_key) == prior_stream
+            assert _sse(client.get(f"/api/v1/documents/{document.id}/events", timeout=3)) == first_events
+            return
+
+        monkeypatch.setattr(container.progress_redis, "delete", deny_progress_deletion)
         second = client.post(f"/api/v1/documents/{document.id}/generate", json=body)
         assert second.status_code == 202, second.text
-        # The reset happened inside the HTTP request, before the response.
-        assert await progress_redis.exists(key) == 0
-
+        assert progress_deletes == []
         second_part = UUID(second.json()["part_ids"][0])
-        async with session_factory() as session, session.begin():
-            await DocumentPartRepository(session).transition(
-                second_part, frozenset({PartStatus.QUEUED}), PartStatus.PUBLISHED
-            )
-            await DocumentRepository(session).refresh_status(document.id)
-        await notifier.emit(document.id, ProgressEventType.PART_STATUS, message="second run")
-        await notifier.emit(document.id, ProgressEventType.DOCUMENT_DONE, stage="done", message="second run done")
+        await asyncio.to_thread(process_part.run, str(second_part))
 
-        started = time.monotonic()
-        response = client.get(f"/api/v1/documents/{document.id}/events", timeout=3)
-        elapsed = time.monotonic() - started
-        assert response.status_code == 200 and elapsed < 1
-        assert [json.loads(data)["message"] for _, data in _sse(response)] == ["second run", "second run done"]
+        # A cursor from an older run cannot hide any event even when its Redis ID is newer.
+        url = f"/api/v1/documents/{document.id}/events"
+        stale_cursor = "0:999999999999999-0"
+        resumed = _sse(client.get(url, headers={"Last-Event-ID": stale_cursor}, timeout=3))
+        assert len(resumed) == 6
+        assert all(event_id.startswith("1:") for event_id, _ in resumed)
+        payloads = [json.loads(data) for _, data in resumed]
+        assert {event["part_id"] for event in payloads if "part_id" in event} == {str(second_part)}
+        assert payloads[-1]["type"] == "document_done"
+        assert not any("generation_index" in event for event in payloads)
+        assert _sse(client.get(url, params={"last_event_id": resumed[2][0]}, timeout=3)) == resumed[3:]
+        assert await progress_redis.xrange(first_key) == prior_stream
+        assert await progress_redis.xlen(legacy_key) == 1
     finally:
-        await progress_redis.delete(key)
+        await progress_redis.delete(legacy_key, first_key, second_key)
+
+
+@pytest.mark.parametrize("first_index", [None, 0])
+async def test_relay_delivers_older_committed_outbox_to_its_original_stream(
+    container: ApplicationContainer,
+    session_factory: async_sessionmaker[AsyncSession],
+    progress_redis: Redis,
+    first_index: int | None,
+) -> None:
+    document_id, _ = await _document(session_factory, status=DocumentStatus.GENERATING)
+    async with session_factory() as session, session.begin():
+        documents = DocumentRepository(session)
+        if first_index is not None:
+            await documents.set_generation_start(document_id, first_index)
+        await GenerationProgressRepository(session).enqueue(
+            0,
+            [
+                ProgressEvent(document_id, ProgressEventType.PART_READY, message="first part"),
+                ProgressEvent(document_id, ProgressEventType.DOCUMENT_DONE, message="first done"),
+            ],
+        )
+        await documents.set_generation_start(document_id, 1)
+        await GenerationProgressRepository(session).enqueue(
+            1, [ProgressEvent(document_id, ProgressEventType.STAGE, message="second run")]
+        )
+    old_stream, new_stream = stream_key(document_id, first_index), stream_key(document_id, 1)
+
+    async def follow_first() -> list[str]:
+        return [
+            json.loads(entry.data)["message"]
+            async for entry in container.progress_reader.follow(
+                document_id,
+                "0-0",
+                finished_status=DocumentStatus.GENERATING,
+                run_outcome="ready",
+                generation_start_index=0,
+                generation_index=first_index,
+            )
+        ]
+
+    try:
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            first = tasks.create_task(follow_first())
+            await container.generation_progress.flush(document_id)
+        assert first.result() == ["first part", "first done"]
+        assert await progress_redis.xlen(old_stream) == 2
+        second = await progress_redis.xrange(new_stream)
+        assert [json.loads(fields[b"data"])["message"] for _, fields in second] == ["second run"]
+    finally:
+        await progress_redis.delete(old_stream, new_stream)
 
 
 async def test_synthetic_document_done_uses_current_run_outcome(

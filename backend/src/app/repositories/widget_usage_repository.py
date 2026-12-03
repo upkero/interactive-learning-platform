@@ -1,9 +1,11 @@
 """Repository of widget usages."""
 
 from collections.abc import Sequence
-from uuid import UUID
+from typing import Any
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +43,10 @@ class WidgetUsageRepository(WidgetUsageRepositoryProtocol):
         row = await self._session.get(WidgetUsage, usage_id)
         return self._to_record(row) if row is not None else None
 
+    async def list_ready_for_part(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        stmt = select(WidgetUsage).where(WidgetUsage.part_id == part_id, WidgetUsage.status == UsageStatus.READY.value)
+        return [self._to_record(row) for row in await self._session.scalars(stmt)]
+
     async def find_accessible_part(self, widget_id: UUID, user_id: UUID, part_id: UUID | None) -> UUID | None:
         stmt = (
             select(WidgetUsage.part_id)
@@ -74,8 +80,90 @@ class WidgetUsageRepository(WidgetUsageRepositoryProtocol):
             raise WidgetsIntegrityError from exc
         return [self._to_record(row) for row in created]
 
+    async def upsert_many(self, part_id: UUID, usages: Sequence[WidgetUsageDraft]) -> list[WidgetUsageRecord]:
+        """Upsert widget_usages by (part_id, directive_ref).
+
+        Updates the existing row and preserves its id and created_at.
+        """
+        records: list[WidgetUsageRecord] = []
+        for draft in usages:
+            stmt = (
+                insert(WidgetUsage)
+                .values(
+                    part_id=part_id,
+                    widget_id=draft.widget_id,
+                    directive_ref=draft.directive_ref,
+                    params=draft.params,
+                    position=draft.position,
+                    status=draft.status.value,
+                )
+                .on_conflict_do_update(
+                    index_elements=["part_id", "directive_ref"],
+                    set_={
+                        "widget_id": draft.widget_id,
+                        "params": draft.params,
+                        "position": draft.position,
+                        "status": draft.status.value,
+                    },
+                )
+                .returning(WidgetUsage)
+            )
+            result = await self._session.execute(stmt)
+            records.extend(self._to_record(row) for row in result.scalars().all())
+        return records
+
     async def set_status(self, usage_id: UUID, status: UsageStatus) -> None:
         row = await self._session.get(WidgetUsage, usage_id)
         if row is not None:
             row.status = status.value
             await self._session.flush()
+
+    async def list_pending(self, part_id: UUID) -> list[WidgetUsageRecord]:
+        """Pending usages of one part, ordered by their position in the page."""
+        rows = await self._session.scalars(
+            select(WidgetUsage)
+            .where(
+                WidgetUsage.part_id == part_id,
+                WidgetUsage.status == UsageStatus.PENDING.value,
+            )
+            .order_by(WidgetUsage.position, WidgetUsage.directive_ref)
+        )
+        return [self._to_record(row) for row in rows.all()]
+
+    async def upsert(
+        self,
+        part_id: UUID,
+        directive_ref: str,
+        *,
+        widget_id: UUID | None,
+        params: dict[str, Any] | None,
+        position: int,
+        status: UsageStatus,
+    ) -> WidgetUsageRecord:
+        """Atomic upsert by (part_id, directive_ref) using PostgreSQL ON CONFLICT."""
+        stmt = (
+            insert(WidgetUsage)
+            .values(
+                # The ORM default of ``id`` does not apply to a Core insert.
+                id=uuid4(),
+                part_id=part_id,
+                directive_ref=directive_ref,
+                widget_id=widget_id,
+                params=params,
+                position=position,
+                status=status.value,
+            )
+            .on_conflict_do_update(
+                index_elements=["part_id", "directive_ref"],
+                set_={
+                    "widget_id": widget_id,
+                    "params": params,
+                    "position": position,
+                    "status": status.value,
+                },
+            )
+            .returning(WidgetUsage)
+        )
+        result = await self._session.execute(stmt)
+        row = result.scalars().one()
+        return self._to_record(row)

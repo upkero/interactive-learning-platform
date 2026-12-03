@@ -26,6 +26,11 @@
     "mobileNavigation": "Mobile navigation"
   },
   "auth": {
+    "displayNameLabel": "Name (optional)",
+    "invalid_email": "Enter a valid email address.",
+    "password_too_short": "Enter at least 8 characters.",
+    "display_name_too_long": "Enter a name of at most 100 characters.",
+    "validation_error": "Check the details you entered.",
     "loginTitle": "Sign in",
     "registerTitle": "Create an account",
     "emailLabel": "Email",
@@ -50,7 +55,7 @@
     "partsLabel": "Parts",
     "statusLabel": "Status",
     "roleLabel": "Role",
-    "createdAtLabel": "Created",
+    "createdAtLabel": "Updated",
     "actionsLabel": "Actions",
     "sharedLabel": "Shared",
     "ownerLabel": "Owner",
@@ -60,6 +65,7 @@
     "retryAction": "Retry",
     "deleteAction": "Delete",
     "retryNotImplemented": "Retry functionality will be available later.",
+    "statusUnknown": "Unknown status",
     "status": {
       "uploaded": "Uploaded",
       "parsing": "Parsing file",
@@ -195,6 +201,7 @@
     "failed": "Quiz failed"
   },
   "share": {
+    "forMaterial": "Share “{title}”",
     "title": "Share material",
     "emailLabel": "Recipient email",
     "emailPlaceholder": "student@example.com",

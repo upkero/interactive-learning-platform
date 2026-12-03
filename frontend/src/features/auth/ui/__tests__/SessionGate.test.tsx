@@ -1,262 +1,155 @@
-import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-  QueryClient,
-  QueryClientProvider,
-  UseQueryResult,
-} from "@tanstack/react-query";
-import { SessionGate } from "../SessionGate";
-import { useMe } from "@/entities/user";
-import { apiClient } from "@/shared/api/client";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useQuery } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
+import { SessionGate } from "../SessionGate";
+import { AuthPage } from "../AuthPage";
+import { apiClient, qk, unwrap } from "@/shared/api";
+import { QueryProvider } from "@/shared/api/query-provider";
+import messages from "@/shared/i18n/messages/en.json";
 
-// Mock next/navigation BEFORE next-intl/navigation is imported
-const { mockUseRouter, mockUsePathname, mockUseSearchParams } = vi.hoisted(
-  () => ({
-    mockUseRouter: vi.fn(),
-    mockUsePathname: vi.fn(),
-    mockUseSearchParams: vi.fn(),
-  })
-);
+const { replace, router } = vi.hoisted(() => {
+  const replace = vi.fn();
+  return { replace, router: { replace } };
+});
 
-vi.mock("next/navigation", () => ({
-  useRouter: mockUseRouter,
-  usePathname: mockUsePathname,
-  useSearchParams: mockUseSearchParams,
-  useParams: vi.fn(),
-  redirect: vi.fn(),
-  notFound: vi.fn(),
-  permanentRedirect: vi.fn(),
+vi.mock("@/shared/i18n/navigation-client", () => ({
+  useRootRouter: () => router,
+  useRouter: () => router,
+  useLocalizedPathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(location.search),
 }));
-
-// Mock next-intl/navigation BEFORE it's imported by shared/i18n/navigation
-vi.mock("next-intl/navigation", () => ({
-  createNavigation: () => ({
-    Link: ({
-      children,
-      href,
-      ...props
-    }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-      <a href={href} {...props}>
-        {children}
-      </a>
-    ),
-    usePathname: mockUsePathname,
-    useRouter: mockUseRouter,
-    useSearchParams: mockUseSearchParams,
-    getPathname: vi.fn(),
-    redirect: vi.fn(),
-  }),
-}));
-
-// Mock dependencies
-vi.mock("@/entities/user");
 vi.mock("@/shared/api/client");
 
-const mockUseMe = vi.mocked(useMe);
-const mockApiClient = vi.mocked(apiClient);
-
-const createWrapper = () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <NextIntlClientProvider locale="ru" messages={{ common: {}, errors: {} }}>
-        {children}
-      </NextIntlClientProvider>
-    </QueryClientProvider>
-  );
-};
-
-const mockUser = {
+const api = vi.mocked(apiClient);
+const user = {
   id: "1",
-  email: "test@example.com",
-  locale: "ru" as const,
+  email: "student@example.com",
   display_name: null,
-  created_at: new Date().toISOString(),
+  created_at: "2026-12-03T00:00:00Z",
+  locale: "en",
   notify_email: false,
   last_answers: null,
+} as const;
+const unauthorized = {
+  error: { error_code: "not_authenticated", detail: "Expired" },
+  response: new Response(null, { status: 401 }),
 };
 
-type MeQueryResult = UseQueryResult<typeof mockUser>;
+function wrap(children: React.ReactNode) {
+  return render(
+    <QueryProvider>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        {children}
+      </NextIntlClientProvider>
+    </QueryProvider>,
+    { reactStrictMode: true }
+  );
+}
 
-const createMockUseMe = (
-  overrides: Partial<{
-    data: typeof mockUser;
-    isLoading: boolean;
-    isError: boolean;
-    error: Error | null;
-    isSuccess: boolean;
-  }> = {}
-): MeQueryResult => {
-  const isLoading = overrides.isLoading ?? false;
-  const isError = overrides.isError ?? false;
-  const isSuccess = overrides.isSuccess ?? (!isLoading && !isError);
-  const data = overrides.data ?? (isSuccess ? mockUser : undefined);
-  const error = overrides.error ?? null;
+function ConcurrentQueries() {
+  useQuery({
+    queryKey: qk.quota,
+    queryFn: () => unwrap(apiClient.GET("/api/v1/me/quota")),
+  });
+  useQuery({
+    queryKey: qk.materials("mine"),
+    queryFn: () =>
+      unwrap(
+        apiClient.GET("/api/v1/me/materials", {
+          params: { query: { filter: "mine" } },
+        })
+      ),
+  });
+  return null;
+}
 
-  return {
-    data,
-    isLoading,
-    isError,
-    error,
-    isSuccess,
-    isPending: isLoading,
-    refetch: vi.fn(),
-    status: isLoading ? "pending" : isError ? "error" : "success",
-    fetchStatus: "idle",
-    failureCount: 0,
-    failureReason: null,
-    dataUpdatedAt: 0,
-    errorUpdatedAt: 0,
-    isStale: false,
-    isFetching: false,
-    isRefetching: false,
-    isLoadingError: isError,
-    isRefetchError: false,
-    isPlaceholderData: false,
-    remove: vi.fn(),
-    errorUpdateCount: 0,
-    isFetched: true,
-    isFetchedAfterMount: true,
-    isPaused: false,
-    isEnabled: true,
-  } as unknown as MeQueryResult;
-};
-
-describe("SessionGate", () => {
+describe("API session", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockUseRouter.mockReturnValue({ replace: vi.fn(), push: vi.fn() });
-    mockUsePathname.mockReturnValue("/ru/materials");
-    mockUseSearchParams.mockReturnValue(new URLSearchParams());
-  });
-
-  afterEach(() => {
     vi.resetAllMocks();
+    window.history.replaceState(null, "", "/en/materials?filter=shared");
   });
 
-  it("shows loader while loading", () => {
-    mockUseMe.mockReturnValue(
-      createMockUseMe({ isLoading: true, isSuccess: false })
-    );
-
-    render(
-      <SessionGate>
-        <div>Children</div>
-      </SessionGate>,
-      { wrapper: createWrapper() }
-    );
-    expect(screen.getByRole("status")).toBeInTheDocument();
+  it("renders a protected page after GET /me succeeds without a frontend cookie", async () => {
+    api.GET.mockResolvedValue({ data: user, response: new Response() });
+    wrap(<SessionGate>Private screen</SessionGate>);
+    expect(await screen.findByText("Private screen")).toBeInTheDocument();
+    expect(api.GET.mock.calls.flat()).toContain("/api/v1/me");
+    expect(api.POST).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
-  it("redirects to login on 401 error", async () => {
-    const apiError = new Error("Unauthorized") as Error & { status: number };
-    apiError.status = 401;
-
-    mockUseMe.mockReturnValue(
-      createMockUseMe({
-        isLoading: false,
-        isError: true,
-        error: apiError,
-        isSuccess: false,
-      })
+  it("waits for one logout before redirecting an expired session with its query string", async () => {
+    api.GET.mockResolvedValue(unauthorized);
+    let resolveLogout!: (
+      response: Awaited<ReturnType<typeof api.POST>>
+    ) => void;
+    const logout = new Promise<Awaited<ReturnType<typeof api.POST>>>(
+      (resolve) => {
+        resolveLogout = resolve;
+      }
     );
-
-    mockApiClient.POST.mockResolvedValue({
-      data: { status: "ok" },
-      response: { ok: true },
-    });
-
-    render(
-      <SessionGate>
-        <div>Children</div>
-      </SessionGate>,
-      { wrapper: createWrapper() }
-    );
+    api.POST.mockReturnValue(logout);
+    wrap(<SessionGate>Private screen</SessionGate>);
 
     await waitFor(() => {
-      expect(mockApiClient.POST).toHaveBeenCalledWith("/api/v1/auth/logout");
+      expect(api.POST).toHaveBeenCalledExactlyOnceWith("/api/v1/auth/logout");
     });
+    expect(screen.queryByText("Private screen")).toBeNull();
+    expect(replace).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveLogout({ data: { status: "ok" }, response: new Response() });
+      await logout;
+    });
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      "/en/login?next=%2Fen%2Fmaterials%3Ffilter%3Dshared"
+    );
+    expect(api.POST).toHaveBeenCalledTimes(1);
   });
 
-  it("shows error message on non-401 error", () => {
-    const apiError = new Error("Server Error") as Error & {
-      status: number;
-      code: string;
-    };
-    apiError.status = 500;
-    apiError.code = "internal_server_error";
-
-    mockUseMe.mockReturnValue(
-      createMockUseMe({
-        isLoading: false,
-        isError: true,
-        error: apiError,
-        isSuccess: false,
-      })
-    );
-
-    render(
+  it("coalesces concurrent background 401s even when logout fails", async () => {
+    api.GET.mockImplementation(async (path) => {
+      await Promise.resolve();
+      return path === "/api/v1/me"
+        ? { data: user, response: new Response() }
+        : unauthorized;
+    });
+    api.POST.mockRejectedValue(new Error("offline"));
+    wrap(
       <SessionGate>
-        <div>Children</div>
-      </SessionGate>,
-      { wrapper: createWrapper() }
+        <ConcurrentQueries />
+      </SessionGate>
     );
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/en/login?next=%2Fen%2Fmaterials%3Ffilter%3Dshared"
+      );
+    });
+    expect(api.POST).toHaveBeenCalledExactlyOnceWith("/api/v1/auth/logout");
+    expect(api.GET.mock.calls.flat()).toContain("/api/v1/me/quota");
+  });
 
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    // The error is not an ApiError instance, so it falls back to unknown_error
-    expect(screen.getByText("errors.unknown_error")).toBeInTheDocument();
+  it("shows login on the public page's 401 without triggering logout again", async () => {
+    window.history.replaceState(null, "", "/en/login");
+    api.GET.mockResolvedValue(unauthorized);
+    wrap(<AuthPage mode="login" />);
     expect(
-      screen.getByRole("button", { name: "common.retry" })
+      await screen.findByRole("textbox", { name: messages.auth.emailLabel })
     ).toBeInTheDocument();
+    expect(api.POST).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
-  it("renders children when user is authenticated", () => {
-    mockUseMe.mockReturnValue(createMockUseMe());
-
-    render(
-      <SessionGate>
-        <div>Children</div>
-      </SessionGate>,
-      { wrapper: createWrapper() }
+  it("redirects an authenticated visitor from login to a safe destination", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/en/login?next=%2F%2Fexternal.example"
     );
-    expect(screen.getByText("Children")).toBeInTheDocument();
-  });
-
-  it("does not call logout twice on 401 (single flight)", async () => {
-    const apiError = new Error("Unauthorized") as Error & { status: number };
-    apiError.status = 401;
-
-    mockUseMe.mockReturnValue(
-      createMockUseMe({
-        isLoading: false,
-        isError: true,
-        error: apiError,
-        isSuccess: false,
-      })
-    );
-
-    mockApiClient.POST.mockResolvedValue({
-      data: { status: "ok" },
-      response: { ok: true },
-    });
-
-    render(
-      <SessionGate>
-        <div>Children</div>
-      </SessionGate>,
-      { wrapper: createWrapper() }
-    );
-
+    api.GET.mockResolvedValue({ data: user, response: new Response() });
+    wrap(<AuthPage mode="login" />);
     await waitFor(() => {
-      expect(mockApiClient.POST).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledExactlyOnceWith("/materials");
     });
-
-    // The single-flight protection is handled by the logoutInProgress flag in query-provider
-    // and the useEffect dependency array in SessionGate
-    expect(mockApiClient.POST).toHaveBeenCalledTimes(1);
   });
 });

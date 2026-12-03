@@ -1,5 +1,6 @@
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
+import { DocumentLanguage } from "@/shared/i18n/DocumentLanguage";
 import type { ReactNode } from "react";
 
 export default async function LocaleLayout({
@@ -13,12 +14,9 @@ export default async function LocaleLayout({
   const messages = await getMessages({ locale });
 
   return (
-    <html lang={locale}>
-      <body>
-        <NextIntlClientProvider locale={locale} messages={messages}>
-          {children}
-        </NextIntlClientProvider>
-      </body>
-    </html>
+    <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+      <DocumentLanguage locale={locale} />
+      {children}
+    </NextIntlClientProvider>
   );
 }

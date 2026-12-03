@@ -26,6 +26,11 @@
     "mobileNavigation": "Мобильная навигация"
   },
   "auth": {
+    "displayNameLabel": "Имя (необязательно)",
+    "invalid_email": "Введите корректный email.",
+    "password_too_short": "Введите не менее 8 символов.",
+    "display_name_too_long": "Введите имя длиной не более 100 символов.",
+    "validation_error": "Проверьте введённые данные.",
     "loginTitle": "Вход в аккаунт",
     "registerTitle": "Регистрация",
     "emailLabel": "Электронная почта",
@@ -50,7 +55,7 @@
     "partsLabel": "Части",
     "statusLabel": "Статус",
     "roleLabel": "Роль",
-    "createdAtLabel": "Дата создания",
+    "createdAtLabel": "Обновлено",
     "actionsLabel": "Действия",
     "sharedLabel": "Общий доступ",
     "ownerLabel": "Владелец",
@@ -60,6 +65,7 @@
     "retryAction": "Повторить",
     "deleteAction": "Удалить",
     "retryNotImplemented": "Функция повтора будет доступна позже.",
+    "statusUnknown": "Неизвестный статус",
     "status": {
       "uploaded": "Загружен",
       "parsing": "Разбор файла",
@@ -195,6 +201,7 @@
     "failed": "Тест не пройден"
   },
   "share": {
+    "forMaterial": "Поделиться материалом «{title}»",
     "title": "Поделиться материалом",
     "emailLabel": "Email получателя",
     "emailPlaceholder": "student@example.com",

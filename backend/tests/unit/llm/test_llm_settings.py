@@ -10,7 +10,7 @@ import os
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from src.app.core.settings.llm import CheapLLMSettings, LLMSettings
+from src.app.core.settings.llm import CheapLLMSettings, CodeDescriptionLLMSettings, LLMProvider, LLMSettings
 
 pytestmark = pytest.mark.unit
 
@@ -146,3 +146,39 @@ def test_cheap_settings_are_all_optional() -> None:
     # Empty model in the overrides is forbidden
     with pytest.raises(ValidationError):
         CheapLLMSettings(_env_file=None, model="")
+
+
+def test_code_description_requires_explicit_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_CODE_DESCRIBE_TIMEOUT_SECONDS", "15")
+    assert CodeDescriptionLLMSettings(_env_file=None).resolve(_fallback()) is None
+
+    monkeypatch.setenv("LLM_CODE_DESCRIBE_MODEL", "vision-model")
+    profile = CodeDescriptionLLMSettings(_env_file=None).resolve(_fallback())
+
+    assert profile is not None
+    assert profile.model == "vision-model"
+    assert profile.timeout_seconds == 15
+    assert profile.api_key == SecretStr("sk-main")
+
+
+@pytest.mark.parametrize(
+    ("provider", "base_url"),
+    [
+        ("openai_compatible", None),
+        (None, "https://different-endpoint.test"),
+    ],
+)
+def test_code_description_requires_own_key_for_different_provider_or_url(
+    provider: LLMProvider | None, base_url: str | None
+) -> None:
+    with pytest.raises(ValidationError, match="api_key is required"):
+        CodeDescriptionLLMSettings(_env_file=None, model="vision-model", provider=provider, base_url=base_url).resolve(
+            _fallback()
+        )
+
+    profile = CodeDescriptionLLMSettings(
+        _env_file=None, model="vision-model", api_key=SecretStr("sk-description"), provider=provider, base_url=base_url
+    ).resolve(_fallback())
+
+    assert profile is not None
+    assert profile.api_key == SecretStr("sk-description")

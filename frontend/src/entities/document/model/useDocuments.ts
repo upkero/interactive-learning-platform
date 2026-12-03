@@ -12,10 +12,11 @@ export type MaterialStatus = MaterialOut["status"];
 export function useMaterials(filter: "mine" | "shared" = "mine") {
   return useQuery({
     queryKey: qk.materials(filter),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       return unwrap(
         apiClient.GET("/api/v1/me/materials", {
           params: { query: { filter } },
+          signal,
         })
       );
     },
@@ -28,9 +29,9 @@ export function getMaterialRoute(material: MaterialOut): string {
   switch (status) {
     case "uploaded":
     case "parsing":
-    case "failed":
       return `/upload?document=${id}`;
     case "parsed":
+    case "failed":
       return `/documents/${id}/topics`;
     case "generating":
       return `/documents/${id}/progress`;
@@ -38,6 +39,6 @@ export function getMaterialRoute(material: MaterialOut): string {
       // List response doesn't include parts array, fall back to progress page
       return `/documents/${id}/progress`;
     default:
-      return `/documents/${id}`;
+      return `/documents/${id}/progress`;
   }
 }

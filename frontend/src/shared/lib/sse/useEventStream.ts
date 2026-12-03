@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiOrigin } from "@/shared/config/env";
 
 export type StreamConnectionStatus =
   "idle" | "connecting" | "open" | "reconnecting" | "closed";
@@ -14,164 +15,114 @@ export interface SseEventMessage<T = unknown> {
 export interface UseEventStreamOptions<T = unknown> {
   url: string | null;
   enabled?: boolean;
-  eventTypes?: string[];
+  eventTypes?: readonly string[];
+  isFinal?: (message: SseEventMessage<T>) => boolean;
   onEvent?: (message: SseEventMessage<T>) => void;
   maxBackoffMs?: number;
   initialBackoffMs?: number;
 }
 
-/**
- * Contract 1.7 event types:
- * stage, part_status, part_ready, document_done, error
- */
-const CONTRACT_EVENT_TYPES = [
+const contractEvents = [
   "stage",
   "part_status",
   "part_ready",
   "document_done",
   "error",
-] as const;
-const TERMINAL_EVENTS = ["document_done", "error"] as const;
+];
 
 export function useEventStream<T = unknown>({
   url,
   enabled = true,
-  eventTypes = [...CONTRACT_EVENT_TYPES],
+  eventTypes = contractEvents,
+  isFinal,
   onEvent,
   maxBackoffMs = 30_000,
   initialBackoffMs = 1_000,
 }: UseEventStreamOptions<T>) {
   const [status, setStatus] = useState<StreamConnectionStatus>("idle");
   const [lastEventId, setLastEventId] = useState<string | null>(null);
-
-  const lastEventIdRef = useRef<string | null>(null);
-  const retryAttemptRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const esRef = useRef<EventSource | null>(null);
-  const isTerminalRef = useRef(false);
-  const onEventRef = useRef(onEvent);
-  onEventRef.current = onEvent;
-  const eventTypesRef = useRef(eventTypes);
-  eventTypesRef.current = eventTypes;
-
-  const cleanup = useCallback(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
-  }, []);
-
-  const connect = useCallback(() => {
-    if (!url || !enabled) return;
-
-    cleanup();
-    isTerminalRef.current = false;
-    setStatus(retryAttemptRef.current === 0 ? "connecting" : "reconnecting");
-
-    const targetUrl = new URL(
-      url,
-      typeof window !== "undefined"
-        ? window.location.origin
-        : "http://localhost"
-    );
-    if (lastEventIdRef.current) {
-      targetUrl.searchParams.set("last_event_id", lastEventIdRef.current);
-    }
-
-    // Contract 1.7: no withCredentials (relative URL, same-origin)
-    const es = new EventSource(targetUrl.toString());
-    esRef.current = es;
-
-    es.onopen = () => {
-      retryAttemptRef.current = 0;
-      setStatus("open");
-    };
-
-    const handleRawEvent = (
-      eventType: string,
-      rawEvent: MessageEvent<unknown>
-    ) => {
-      if (rawEvent.lastEventId) {
-        lastEventIdRef.current = rawEvent.lastEventId;
-        setLastEventId(rawEvent.lastEventId);
-      }
-
-      let parsedData: T;
-      try {
-        parsedData = JSON.parse(String(rawEvent.data)) as T;
-      } catch {
-        parsedData = rawEvent.data as T;
-      }
-
-      onEventRef.current?.({
-        id: rawEvent.lastEventId || undefined,
-        event: eventType,
-        data: parsedData,
-      });
-
-      if (
-        TERMINAL_EVENTS.includes(eventType as (typeof TERMINAL_EVENTS)[number])
-      ) {
-        isTerminalRef.current = true;
-        cleanup();
-        setStatus("closed");
-      }
-    };
-
-    // Listen for message event (no event type)
-    es.onmessage = (e) => {
-      handleRawEvent("message", e);
-    };
-
-    // Listen for specific event types
-    for (const evtName of eventTypesRef.current) {
-      es.addEventListener(evtName, (e) => {
-        handleRawEvent(evtName, e);
-      });
-    }
-
-    es.onerror = () => {
-      es.close();
-      esRef.current = null;
-
-      if (isTerminalRef.current) {
-        setStatus("closed");
-        return;
-      }
-
-      setStatus("reconnecting");
-      // Exponential backoff with ±20% jitter
-      const baseDelay = Math.min(
-        maxBackoffMs,
-        initialBackoffMs * 2 ** retryAttemptRef.current
-      );
-      const jitter = baseDelay * 0.2 * (Math.random() * 2 - 1); // ±20%
-      const delay = Math.min(maxBackoffMs, Math.max(0, baseDelay + jitter));
-      retryAttemptRef.current += 1;
-
-      timerRef.current = setTimeout(() => {
-        connect();
-      }, delay);
-    };
-  }, [url, enabled, cleanup, initialBackoffMs, maxBackoffMs]);
+  const [failures, setFailures] = useState(0);
+  const callbacks = useRef({ onEvent, isFinal });
+  callbacks.current = { onEvent, isFinal };
+  // Compare event names by value so inline arrays don't restart an active stream.
+  const eventNames = eventTypes.join(",");
 
   useEffect(() => {
+    setLastEventId(null);
+    setFailures(0);
     if (!url || !enabled) {
-      cleanup();
       setStatus("idle");
       return;
     }
+    const target = new URL(url, apiOrigin || window.location.origin);
+    let source: EventSource | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cursor: string | undefined;
+    let attempts = 0;
+    setStatus("connecting");
+
+    function connect() {
+      if (cursor) target.searchParams.set("last_event_id", cursor);
+      const eventUrl = target.pathname + target.search;
+      const stream =
+        target.origin === window.location.origin
+          ? new EventSource(eventUrl)
+          : new EventSource(target.href, { withCredentials: true });
+      source = stream;
+      stream.onopen = () => {
+        if (source !== stream) return;
+        attempts = 0;
+        setFailures(0);
+        setStatus("open");
+      };
+      for (const event of eventNames.split(",").filter(Boolean)) {
+        stream.addEventListener(event, (raw) => {
+          // A transport failure also dispatches "error", but carries no SSE payload.
+          if (source !== stream || !(raw instanceof MessageEvent)) return;
+          let data: T;
+          try {
+            data = JSON.parse(String(raw.data)) as T;
+          } catch {
+            return;
+          }
+          if (raw.lastEventId) {
+            cursor = raw.lastEventId;
+            setLastEventId(cursor);
+          }
+          const message = { event, data, id: cursor };
+          callbacks.current.onEvent?.(message);
+          if (
+            callbacks.current.isFinal?.(message) ??
+            event === "document_done"
+          ) {
+            stream.close();
+            source = undefined;
+            setStatus("closed");
+          }
+        });
+      }
+      stream.onerror = (error) => {
+        if (source !== stream || error instanceof MessageEvent) return;
+        stream.close();
+        source = undefined;
+        const delay = Math.min(maxBackoffMs, initialBackoffMs * 2 ** attempts);
+        attempts += 1;
+        setFailures(attempts);
+        setStatus("reconnecting");
+        timer = setTimeout(
+          connect,
+          Math.min(maxBackoffMs, delay * (0.8 + Math.random() * 0.4))
+        );
+      };
+    }
 
     connect();
-
     return () => {
-      cleanup();
+      clearTimeout(timer);
+      source?.close();
+      source = undefined;
     };
-  }, [url, enabled, connect, cleanup]);
+  }, [url, enabled, eventNames, initialBackoffMs, maxBackoffMs]);
 
-  return { status, lastEventId, close: cleanup };
+  return { status, lastEventId, failures };
 }

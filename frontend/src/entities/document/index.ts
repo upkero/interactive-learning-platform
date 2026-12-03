@@ -17,6 +17,8 @@ export {
   type PlanRequest,
   type PlanResponse,
   type DocumentPart,
+  documentQuery,
+  getFirstPublishedPart,
   useDocument,
   useDocumentTopics,
   useDocumentParts,
@@ -38,11 +40,6 @@ export {
 
 export {
   SseEventType,
-  type StageEventData,
-  type PartStatusEventData,
-  type PartReadyEventData,
-  type DocumentDoneEventData,
-  type ErrorEventData,
   type SseEvent,
   isFinalEvent,
   parseSseEvent,

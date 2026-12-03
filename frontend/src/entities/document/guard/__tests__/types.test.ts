@@ -25,10 +25,10 @@ describe("DocumentStatusGuard - types", () => {
         expect(ALLOWED_STEPS_BY_STATUS[status].length).toBeGreaterThan(0);
       }
 
-      // failed status should have empty allowed steps (no wizard steps allowed)
+      // Failed documents can return to topic selection.
       expect(ALLOWED_STEPS_BY_STATUS.failed).toBeDefined();
       expect(Array.isArray(ALLOWED_STEPS_BY_STATUS.failed)).toBe(true);
-      expect(ALLOWED_STEPS_BY_STATUS.failed.length).toBe(0);
+      expect(ALLOWED_STEPS_BY_STATUS.failed.length).toBe(1);
     });
 
     it("uploaded should only allow upload", () => {
@@ -51,8 +51,8 @@ describe("DocumentStatusGuard - types", () => {
       expect(ALLOWED_STEPS_BY_STATUS.done).toEqual(["document"]);
     });
 
-    it("failed should allow no steps", () => {
-      expect(ALLOWED_STEPS_BY_STATUS.failed).toEqual([]);
+    it("failed should allow topics", () => {
+      expect(ALLOWED_STEPS_BY_STATUS.failed).toEqual(["topics"]);
     });
   });
 
@@ -92,8 +92,8 @@ describe("DocumentStatusGuard - types", () => {
       expect(REDIRECT_TARGET_BY_STATUS.done).toBe("document");
     });
 
-    it("failed should redirect to document (fallback)", () => {
-      expect(REDIRECT_TARGET_BY_STATUS.failed).toBe("document");
+    it("failed should redirect to topics", () => {
+      expect(REDIRECT_TARGET_BY_STATUS.failed).toBe("topics");
     });
   });
 
@@ -186,23 +186,23 @@ describe("DocumentStatusGuard - types", () => {
       { status: "done", currentStep: "progress", expectedRedirect: "document" },
       { status: "done", currentStep: "document", expectedRedirect: null },
 
-      // failed status - no steps allowed
-      { status: "failed", currentStep: "upload", expectedRedirect: "document" },
-      { status: "failed", currentStep: "topics", expectedRedirect: "document" },
+      // failed status - restart from topics
+      { status: "failed", currentStep: "upload", expectedRedirect: "topics" },
+      { status: "failed", currentStep: "topics", expectedRedirect: null },
       {
         status: "failed",
         currentStep: "questions",
-        expectedRedirect: "document",
+        expectedRedirect: "topics",
       },
       {
         status: "failed",
         currentStep: "progress",
-        expectedRedirect: "document",
+        expectedRedirect: "topics",
       },
       {
         status: "failed",
         currentStep: "document",
-        expectedRedirect: "document",
+        expectedRedirect: "topics",
       },
     ];
 
@@ -220,7 +220,7 @@ describe("DocumentStatusGuard - types", () => {
 
     it("should return correct route for upload step", () => {
       expect(getRouteForStep("upload", documentId)).toBe(
-        `/upload?doc=${documentId}`
+        `/upload?document=${documentId}`
       );
     });
 
@@ -243,8 +243,11 @@ describe("DocumentStatusGuard - types", () => {
     });
 
     it("should return correct route for document step", () => {
+      expect(getRouteForStep("document", documentId, "part-123")).toBe(
+        "/parts/part-123"
+      );
       expect(getRouteForStep("document", documentId)).toBe(
-        `/documents/${documentId}`
+        `/documents/${documentId}/progress`
       );
     });
   });

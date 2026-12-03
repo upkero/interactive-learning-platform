@@ -1,34 +1,30 @@
-import { describe, it, expect } from "vitest";
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import middleware from "../middleware";
 
-const locales = ["ru", "en"] as const;
-const defaultLocale = "ru";
+describe("locale middleware", () => {
+  it.each(["", "grasp_session=expired", "xgrasp_session=1"])(
+    "passes a localized route to the application with Cookie: %s",
+    (cookie) => {
+      const response = middleware(
+        new NextRequest("https://app.example/en/materials?filter=shared", {
+          headers: { cookie },
+        })
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.has("location")).toBe(false);
+    }
+  );
 
-function extractLocale(pathname: string): string {
-  const localeMatch = locales.find((l) => pathname.startsWith(`/${l}/`));
-  return localeMatch || defaultLocale;
-}
-
-function getLocalePathname(pathname: string): string {
-  const locale = extractLocale(pathname);
-  const localePrefix = `/${locale}`;
-  return pathname.slice(localePrefix.length) || "/";
-}
-
-describe("middleware locale logic", () => {
-  it("extracts locale from pathname using routing locales", () => {
-    expect(extractLocale("/ru/materials")).toBe("ru");
-    expect(extractLocale("/en/upload")).toBe("en");
-    expect(extractLocale("/ru/documents/123")).toBe("ru");
-    expect(extractLocale("/invalid/path")).toBe("ru"); // default
-    expect(extractLocale("/")).toBe("ru"); // default
-  });
-
-  it("strips locale prefix correctly", () => {
-    expect(getLocalePathname("/ru/materials")).toBe("/materials");
-    expect(getLocalePathname("/en/upload")).toBe("/upload");
-    expect(getLocalePathname("/ru/documents/123/topics")).toBe(
-      "/documents/123/topics"
+  it("redirects an unprefixed route to its locale and preserves its search", () => {
+    const response = middleware(
+      new NextRequest("https://app.example/materials?filter=shared", {
+        headers: { "accept-language": "en" },
+      })
     );
-    expect(getLocalePathname("/ru/")).toBe("/");
+    expect(response.headers.get("location")).toBe(
+      "https://app.example/en/materials?filter=shared"
+    );
   });
 });

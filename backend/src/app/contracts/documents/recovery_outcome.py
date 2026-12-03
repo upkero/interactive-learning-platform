@@ -1,13 +1,17 @@
-"""Outcome of one recovery attempt, with events published only after commit."""
+"""Outcome of one recovery attempt."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from src.app.contracts.progress.event import ProgressEvent
+if TYPE_CHECKING:
+    from src.app.contracts.progress.event import ProgressEvent
 
 
 @dataclass(frozen=True, slots=True)
 class RecoveryOutcome:
-    """What a recovery attempt changed and which events the caller may publish."""
+    """What recovery changed and any requeue events to publish after commit."""
 
     requeued: bool = False
     failed: bool = False

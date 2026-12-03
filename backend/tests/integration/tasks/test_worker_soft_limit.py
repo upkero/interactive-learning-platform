@@ -98,7 +98,7 @@ async def test_soft_limit_retries_then_refunds(
                 await asyncio.sleep(0.1)
             stages = [(event["type"], event.get("stage")) for event in events]
             assert ("part_status", "queued") in stages
-            assert ("part_status", "failed") in stages
+            assert ("error", "failed") in stages
             assert events[-1]["type"] == "document_done"
         finally:
             await progress.delete(f"progress:{document_id}")

@@ -5,5 +5,5 @@ build
 *.log
 .DS_Store
 coverage
-*.tsbuildinfosrc/shared/api/schema.d.ts
+*.tsbuildinfo
 **/schema.d.ts
