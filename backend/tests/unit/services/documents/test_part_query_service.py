@@ -97,6 +97,11 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
                 "labels": {"title": "Published label"},
             },
             "w2": {"status": "ready", "kind": "config", "title": "Config", "widget_id": str(config.id)},
+            "w3": {
+                "status": "fallback",
+                "title": "Image only",
+                "fallback": {"type": "image", "image_id": str(image.id)},
+            },
         },
         "quizzes": [
             {
@@ -125,6 +130,12 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
     assert details.content is not None
     public = PartContentOut.model_validate(details.content).model_dump()
     assert public["images"]["img"]["url"].startswith("http://storage.local/images/img.png")
+    assert public["widgets"]["w3"]["fallback"] == {
+        "type": "image",
+        "image_id": str(image.id),
+        "url": public["images"]["img"]["url"],
+    }
+    assert "url" not in original["widgets"]["w3"]["fallback"]
     assert public["widgets"]["w1"]["compiled_js"] == "export default 1"
     assert public["widgets"]["w1"]["params"] == {"image_id": str(image.id)}
     assert public["widgets"]["w1"]["labels"] == {"title": "Published label"}

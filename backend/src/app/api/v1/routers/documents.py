@@ -6,6 +6,7 @@ caught here — the exception handlers (1.4.1) turn them into the unified
 error format.
 """
 
+from datetime import UTC
 from typing import Annotated
 from uuid import UUID
 
@@ -27,6 +28,7 @@ from src.app.schemas.documents import (
     DocumentOut,
     GenerateRequest,
     GenerateResponse,
+    LatestGenerationOut,
     PartSummaryOut,
     PlannedPartOut,
     PlanRequest,
@@ -167,6 +169,7 @@ async def get_document(
 ) -> DocumentOut:
     details: DocumentDetails = await service.get_document(user_id=user.id, document_id=document_id)
     document = details.document
+    latest = details.latest_generation
     return DocumentOut(
         id=document.id,
         title=document.title,
@@ -176,9 +179,22 @@ async def get_document(
         role=details.role.value,
         source_url=details.source_url,
         parts=[
-            PartSummaryOut(id=part.id, index=part.index, title=part.title, status=part.status.value)
+            PartSummaryOut(
+                id=part.id,
+                index=part.index,
+                title=part.title,
+                status=part.status.value,
+                stage_changed_at=part.stage_changed_at.astimezone(UTC),
+            )
             for part in details.parts
         ],
+        latest_generation=LatestGenerationOut(
+            start_index=latest.start_index,
+            outcome=latest.outcome,
+            refunded_credits=latest.refunded_credits,
+        )
+        if latest
+        else None,
         shared_with=[
             SharedWithOut(
                 display_name=shared.display_name,

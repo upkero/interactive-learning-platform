@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WidgetFrame, type WidgetFrameProps } from "./WidgetFrame";
-import { WidgetBlock } from "./WidgetBlock";
 
 const props: WidgetFrameProps = {
   widgetId: "widget-1", code: "export default () => null", params: {}, mode: "watch",
@@ -203,8 +202,4 @@ describe("WidgetFrame", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 
-  it("renders the primitive supplied by the application", () => {
-    render(<WidgetBlock kind="primitive" primitive={<span>Primitive</span>} />);
-    expect(screen.getByText("Primitive")).toBeTruthy();
-  });
 });

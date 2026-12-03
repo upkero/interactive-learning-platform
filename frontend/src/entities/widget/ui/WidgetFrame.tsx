@@ -1,7 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { isConnectedMessage, isWidgetToHost, type InitMessage, type UpdateMessage } from "@grasp/primitives/widget-protocol";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  isConnectedMessage,
+  isWidgetToHost,
+  type InitMessage,
+  type UpdateMessage,
+} from "@grasp/primitives/widget-protocol";
 import styles from "./WidgetFrame.module.css";
 
 export interface WidgetFrameProps {
@@ -22,15 +34,32 @@ export interface WidgetFrameProps {
 
 const READY_TIMEOUT_MS = 5000;
 
-type WidgetInputs = Pick<InitMessage, "params" | "labels" | "mode" | "locale" | "theme">;
+type WidgetInputs = Pick<
+  InitMessage,
+  "params" | "labels" | "mode" | "locale" | "theme"
+>;
 
 export function WidgetFrame(props: WidgetFrameProps) {
-  const identity = JSON.stringify([props.widgetId, props.code, props.widgetsOrigin]);
+  const identity = JSON.stringify([
+    props.widgetId,
+    props.code,
+    props.widgetsOrigin,
+  ]);
   return <WidgetFrameInstance key={identity} {...props} />;
 }
 
 function WidgetFrameInstance(props: WidgetFrameProps) {
-  const { widgetId, params, mode, labels, theme, locale, widgetsOrigin, title, fallback } = props;
+  const {
+    widgetId,
+    params,
+    mode,
+    labels,
+    theme,
+    locale,
+    widgetsOrigin,
+    title,
+    fallback,
+  } = props;
   const frame = useRef<HTMLIFrameElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loaded = useRef(false);
@@ -55,14 +84,17 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     port.current = null;
     sentInputs.current = null;
   }, []);
-  const fail = useCallback((message: string) => {
-    if (failed.current) return;
-    failed.current = true;
-    clearTimer();
-    closePort();
-    console.error("widget.error", { widgetId, message });
-    setHasError(true);
-  }, [clearTimer, closePort, widgetId]);
+  const fail = useCallback(
+    (message: string) => {
+      if (failed.current) return;
+      failed.current = true;
+      clearTimer();
+      closePort();
+      console.error("widget.error", { widgetId, message });
+      setHasError(true);
+    },
+    [clearTimer, closePort, widgetId]
+  );
 
   const connect = useCallback(() => {
     const iframe = frame.current;
@@ -72,19 +104,31 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     const channel = new MessageChannel();
     port.current = channel.port1;
     channel.port1.onmessage = (event: MessageEvent<unknown>) => {
-      if (!iframe.isConnected || failed.current || port.current !== channel.port1) return;
+      if (
+        !iframe.isConnected ||
+        failed.current ||
+        port.current !== channel.port1
+      )
+        return;
       if (!sentInputs.current) {
         if (!isConnectedMessage(event.data)) return;
         const current = latest.current;
         const message: InitMessage = {
-          type: "grasp:init", code: current.code, params: current.params, mode: current.mode,
-          labels: current.labels, theme: current.theme, locale: current.locale,
+          type: "grasp:init",
+          code: current.code,
+          params: current.params,
+          mode: current.mode,
+          labels: current.labels,
+          theme: current.theme,
+          locale: current.locale,
         };
         clearTimer();
         try {
           channel.port1.postMessage(message);
           sentInputs.current = message;
-          timer.current = setTimeout(() => fail("Widget ready timeout"), READY_TIMEOUT_MS);
+          timer.current = setTimeout(() => {
+            fail("Widget ready timeout");
+          }, READY_TIMEOUT_MS);
         } catch {
           fail("Widget initialization could not be sent");
         }
@@ -98,16 +142,27 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
         setHeight(Math.min(2000, Math.max(80, message.height)));
       } else if (message.type === "grasp:state") {
         latest.current.onState?.(message.state);
-      } else if (message.type === "grasp:error") {
+      } else {
         fail(message.message);
       }
     };
-    timer.current = setTimeout(() => fail("Widget connection timeout"), READY_TIMEOUT_MS);
-    target.postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
+    timer.current = setTimeout(() => {
+      fail("Widget connection timeout");
+    }, READY_TIMEOUT_MS);
+    try {
+      // The exact frame-src policy restricts navigation, and the sandboxed document has an opaque origin.
+      target.postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
+    } catch {
+      channel.port2.close();
+      fail("Widget connection could not be sent");
+    }
   }, [clearTimer, fail]);
 
   useEffect(() => {
-    if (!loaded.current) timer.current = setTimeout(() => fail("Widget load timeout"), READY_TIMEOUT_MS);
+    if (!loaded.current)
+      timer.current = setTimeout(() => {
+        fail("Widget load timeout");
+      }, READY_TIMEOUT_MS);
     return () => {
       clearTimer();
       closePort();
@@ -120,11 +175,23 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     if (!channel || !previous) return;
 
     try {
-      if (!Object.is(previous.params, params) || previous.labels !== labels || previous.mode !== mode || previous.locale !== locale) {
-        const message: UpdateMessage = { type: "grasp:update", params, mode, labels, locale };
+      if (
+        !Object.is(previous.params, params) ||
+        previous.labels !== labels ||
+        previous.mode !== mode ||
+        previous.locale !== locale
+      ) {
+        const message: UpdateMessage = {
+          type: "grasp:update",
+          params,
+          mode,
+          labels,
+          locale,
+        };
         channel.postMessage(message);
       }
-      if (previous.theme !== theme) channel.postMessage({ type: "grasp:theme", theme });
+      if (previous.theme !== theme)
+        channel.postMessage({ type: "grasp:theme", theme });
       sentInputs.current = { params, mode, labels, locale, theme };
     } catch {
       fail("Widget update could not be sent");
@@ -133,21 +200,23 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
 
   if (hasError) return <>{fallback}</>;
 
-  return <iframe
-    ref={frame}
-    src={`${widgetsOrigin.replace(/\/$/, "")}/host.html`}
-    sandbox="allow-scripts"
-    referrerPolicy="no-referrer"
-    title={title}
-    className={styles.frame}
-    style={{ height }}
-    onLoad={() => {
-      if (loaded.current) {
-        fail("Widget navigated");
-        return;
-      }
-      loaded.current = true;
-      connect();
-    }}
-  />;
+  return (
+    <iframe
+      ref={frame}
+      src={`${widgetsOrigin.replace(/\/$/, "")}/host.html`}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      title={title}
+      className={styles.frame}
+      style={{ height }}
+      onLoad={() => {
+        if (loaded.current) {
+          fail("Widget navigated");
+          return;
+        }
+        loaded.current = true;
+        connect();
+      }}
+    />
+  );
 }

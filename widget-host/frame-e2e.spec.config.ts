@@ -10,7 +10,7 @@ export default defineConfig({
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
   webServer: {
-    command: "../frontend/node_modules/.bin/vite .. --host 127.0.0.1 --port 4174 --strictPort",
+    command: "./node_modules/.bin/vite .. --config ./vite.config.ts --host 127.0.0.1 --port 4174 --strictPort",
     url: "http://127.0.0.1:4174/widget-host/frame-e2e/",
     reuseExistingServer: false,
   },
