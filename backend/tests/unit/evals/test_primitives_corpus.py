@@ -9,6 +9,8 @@ import pytest
 
 from evals.primitives_corpus import build_cases, load_cases, primitive_ids
 
+pytestmark = pytest.mark.unit
+
 
 def inputs(root: Path) -> tuple[Path, Path, list[dict[str, str]]]:
     rows = [

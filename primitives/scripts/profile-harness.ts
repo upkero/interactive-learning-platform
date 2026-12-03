@@ -1,6 +1,10 @@
 /** Real React DevTools backend + store; no synthesized fiber/profile measurements. */
 import * as backend from "react-devtools-inline/backend";
-import { createBridge, createStore } from "react-devtools-inline/frontend";
+import {
+  createBridge,
+  createStore,
+  initialize as initializeFrontend,
+} from "react-devtools-inline/frontend";
 const frame = document.createElement("iframe");
 frame.title = "Maximum primitive scenario";
 frame.style.cssText = "border:0;width:850px;height:1100px";
@@ -28,9 +32,12 @@ const backendBridge = backend.createBridge(
   target,
   wall(backendListeners, frontendListeners)
 );
-const store = createStore(
-  createBridge(target, wall(frontendListeners, backendListeners))
+const frontendBridge = createBridge(
+  target,
+  wall(frontendListeners, backendListeners)
 );
+const store = createStore(frontendBridge);
+initializeFrontend(target, { bridge: frontendBridge, store });
 backend.activate(target, { bridge: backendBridge });
 Object.assign(window, {
   graspDevtools: {

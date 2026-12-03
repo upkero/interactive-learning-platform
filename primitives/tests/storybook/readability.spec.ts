@@ -83,6 +83,17 @@ for (const width of [320, 800]) {
       }
       expect(positions.at(-1)! - positions[0]).toBeGreaterThan(200);
       await disjointLabels(ticks);
+      const outside = await ticks.evaluateAll((elements) =>
+        elements
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            return box.left < 0 || box.right > window.innerWidth;
+          })
+          .map((element) => element.textContent)
+      );
+      expect(outside, "Axis labels must remain inside the viewport").toEqual(
+        []
+      );
       await expect(svg).toHaveScreenshot(`${domain.story}-${width}.png`, {
         animations: "disabled",
         maxDiffPixelRatio: 0.005,

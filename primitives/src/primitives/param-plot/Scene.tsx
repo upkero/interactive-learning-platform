@@ -26,6 +26,7 @@ export function Scene({
               ? Math.log1p((value - p.xMin) / p.xMin) / logSpan
               : (value - p.xMin) / span);
   let tickValues = tickScale.ticks(4).filter((v) => v >= p.xMin && v <= p.xMax);
+  tickValues = Array.from(new Set(tickValues));
   if (tickValues.length < 2) tickValues = [p.xMin, p.xMax];
   // Shortest round-trip decimal strings distinguish every distinct tick.
   const ticks: {

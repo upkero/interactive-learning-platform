@@ -4,6 +4,10 @@ declare module "react-devtools-inline/backend" {
   export function createBridge(target: Window, wall: unknown): unknown;
 }
 declare module "react-devtools-inline/frontend" {
+  export function initialize(
+    target: Window,
+    options: { bridge: unknown; store: ReturnType<typeof createStore> }
+  ): unknown;
   export function createBridge(target: Window, wall: unknown): unknown;
   export function createStore(bridge: unknown): {
     roots: number[];

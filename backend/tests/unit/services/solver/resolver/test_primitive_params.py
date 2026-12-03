@@ -17,6 +17,9 @@ from src.app.services.solver.resolver.config_validator import ConfigValidator
 from src.app.services.solver.resolver.primitive_params import constraint_spec_issues, validate_primitive_params
 from tests.support.fakes.llm.llm_client import FakeLLMClient
 
+pytestmark = pytest.mark.unit
+
+
 BACKEND = Path(__file__).resolve().parents[5]
 CATALOG = {row["id"]: row for row in json.loads((BACKEND / "resources/catalog.json").read_text())["primitives"]}
 CASES = json.loads((BACKEND / "tests/support/fixtures/primitives/semantic_cases.json").read_text())["cases"]
