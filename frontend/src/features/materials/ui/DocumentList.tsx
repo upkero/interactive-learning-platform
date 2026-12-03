@@ -1,0 +1,290 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@/shared/i18n/navigation-client";
+import { Link } from "@/shared/i18n/navigation";
+import { useFormatter, useTranslations } from "next-intl";
+import {
+  useMaterials,
+  type MaterialOut,
+  getMaterialRoute,
+  documentQuery,
+  getFirstPublishedPart,
+} from "@/entities/document";
+import { useApiErrorMessage } from "@/shared/api";
+import { ShareAction } from "./ShareAction";
+import styles from "./DocumentList.module.css";
+
+type Scope = "mine" | "shared" | "all";
+
+interface DocumentListProps {
+  scope?: Scope;
+}
+
+const STATUS_STYLES: Record<MaterialOut["status"], string> = {
+  uploaded: "status-parsing",
+  parsing: "status-parsing",
+  parsed: "status-topics",
+  generating: "status-generating",
+  done: "status-ready",
+  failed: "status-error",
+};
+
+function getStatusLabel(
+  t: ReturnType<typeof useTranslations>,
+  doc: MaterialOut
+): string {
+  const { status, parts_published, parts_total } = doc;
+  if (status === "generating") {
+    return t(`status.${status}`, {
+      published: parts_published,
+      total: parts_total,
+    });
+  }
+  return t.has(`status.${status}`) ? t(`status.${status}`) : t("statusUnknown");
+}
+
+function getRoleLabel(
+  t: ReturnType<typeof useTranslations>,
+  doc: MaterialOut
+): string {
+  if (doc.role === "owner") {
+    return t("ownerLabel");
+  }
+  return t("sharedByLabel", { email: doc.shared_by_email || "—" });
+}
+
+export function DocumentList({ scope = "mine" }: DocumentListProps) {
+  const t = useTranslations("materials");
+  const tCommon = useTranslations("common");
+  const tEmpty = useTranslations("empty");
+  const format = useFormatter();
+
+  // For "all" scope, we need to fetch both mine and shared
+  const mineQuery = useMaterials("mine");
+  const sharedQuery = useMaterials("shared");
+
+  const showMine = scope !== "shared";
+  const showShared = scope !== "mine";
+  const isPending =
+    (showMine && mineQuery.isPending) || (showShared && sharedQuery.isPending);
+  const mineError = showMine ? mineQuery.error : null;
+  const sharedError = showShared ? sharedQuery.error : null;
+  const error = mineError ?? sharedError;
+  const errorMessage = useApiErrorMessage(error);
+
+  // Combine and deduplicate documents for "all" scope
+  const documents = useMemo(() => {
+    if (scope === "mine") return mineQuery.data || [];
+    if (scope === "shared") return sharedQuery.data || [];
+
+    // scope === "all"
+    const mine = mineQuery.data || [];
+    const shared = sharedQuery.data || [];
+    const seen = new Set<string>();
+    const combined: MaterialOut[] = [];
+
+    for (const doc of [...mine, ...shared]) {
+      if (!seen.has(doc.document_id)) {
+        seen.add(doc.document_id);
+        combined.push(doc);
+      }
+    }
+
+    // Sort by updated_at descending
+    combined.sort(
+      (a, b) =>
+        new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+    );
+    return combined;
+  }, [scope, mineQuery.data, sharedQuery.data]);
+
+  if (isPending) {
+    return (
+      <div
+        className={styles.skeletonList}
+        role="status"
+        aria-label={tCommon("loading")}
+      >
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className={styles.skeletonRow}>
+            <div className={styles.skeletonCell} style={{ width: "30%" }} />
+            <div className={styles.skeletonCell} style={{ width: "15%" }} />
+            <div className={styles.skeletonCell} style={{ width: "20%" }} />
+            <div className={styles.skeletonCell} style={{ width: "15%" }} />
+            <div className={styles.skeletonCell} style={{ width: "10%" }} />
+            <div className={styles.skeletonCell} style={{ width: "10%" }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={styles.errorState} role="alert">
+        <p className={styles.errorMessage}>{errorMessage}</p>
+        <button
+          type="button"
+          className={styles.retryButton}
+          onClick={() => {
+            if (mineError) void mineQuery.refetch();
+            if (sharedError) void sharedQuery.refetch();
+          }}
+        >
+          {tCommon("retry")}
+        </button>
+      </div>
+    );
+  }
+
+  if (documents.length === 0) {
+    let emptyKey: string;
+    let actionLink: React.ReactNode | null = null;
+
+    if (scope === "shared") {
+      emptyKey = "materialsShared";
+    } else if (scope === "mine") {
+      emptyKey = "materialsMine";
+      actionLink = (
+        <Link href="/upload" className={styles.emptyAction}>
+          {t("uploadButton")}
+        </Link>
+      );
+    } else {
+      emptyKey = "materialsAll";
+      actionLink = (
+        <Link href="/upload" className={styles.emptyAction}>
+          {t("uploadButton")}
+        </Link>
+      );
+    }
+
+    return (
+      <div className={styles.emptyState}>
+        <p className={styles.emptyText}>{tEmpty(emptyKey)}</p>
+        {actionLink}
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.tableWrapper}>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th scope="col" className={styles.headerCell}>
+              {t("titleLabel")}
+            </th>
+            <th scope="col" className={styles.headerCell}>
+              {t("partsLabel")}
+            </th>
+            <th scope="col" className={styles.headerCell}>
+              {t("statusLabel")}
+            </th>
+            <th scope="col" className={styles.headerCell}>
+              {t("roleLabel")}
+            </th>
+            <th scope="col" className={styles.headerCell}>
+              {t("createdAtLabel")}
+            </th>
+            <th scope="col" className={styles.headerCell}>
+              {t("actionsLabel")}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {documents.map((doc) => (
+            <DocumentRow key={doc.document_id} doc={doc} format={format} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+interface DocumentRowProps {
+  doc: MaterialOut;
+  format: ReturnType<typeof useFormatter>;
+}
+
+function DocumentRow({ doc, format }: DocumentRowProps) {
+  const t = useTranslations("materials");
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<unknown>(null);
+  const openErrorMessage = useApiErrorMessage(openError);
+
+  async function openPublishedPart() {
+    setOpening(true);
+    setOpenError(null);
+    try {
+      const document = await queryClient.query(documentQuery(doc.document_id));
+      const firstPart = getFirstPublishedPart(document.parts);
+      router.push(firstPart ? `/parts/${firstPart.id}` : route);
+    } catch (error) {
+      setOpenError(error);
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  const statusStyle = STATUS_STYLES[doc.status];
+  const route = getMaterialRoute(doc);
+  const statusLabel = getStatusLabel(t, doc);
+  const roleLabel = getRoleLabel(t, doc);
+  const formattedDate = format.dateTime(new Date(doc.updated_at), {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  return (
+    <tr className={styles.row}>
+      <td className={styles.cell}>
+        {doc.status === "done" ? (
+          <button
+            type="button"
+            className={styles.titleLink}
+            disabled={opening}
+            onClick={() => void openPublishedPart()}
+          >
+            {doc.title}
+          </button>
+        ) : (
+          <Link href={route} className={styles.titleLink}>
+            {doc.title}
+          </Link>
+        )}
+        {openError !== null && <span role="alert">{openErrorMessage}</span>}
+      </td>
+      <td className={styles.cell}>
+        <span className={styles.partsCount}>
+          {doc.parts_published}/{doc.parts_total}
+        </span>
+      </td>
+      <td className={styles.cell}>
+        <span className={`${styles.statusBadge} ${styles[statusStyle]}`}>
+          {statusLabel}
+        </span>
+      </td>
+      <td className={styles.cell}>
+        <span className={styles.roleBadge}>{roleLabel}</span>
+      </td>
+      <td className={styles.cell}>
+        <time dateTime={doc.updated_at}>{formattedDate}</time>
+      </td>
+      <td className={styles.cell}>
+        <div className={styles.actions}>
+          {doc.role === "owner" && (
+            <ShareAction documentId={doc.document_id} title={doc.title} />
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}

@@ -5,7 +5,10 @@ import remarkDirective from "remark-directive";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-const fixture = new URL("../../backend/tests/support/fixtures/main_pass/directives.md", import.meta.url);
+const fixture = new URL(
+  "../../backend/tests/support/fixtures/main_pass/directives.md",
+  import.meta.url
+);
 const parts = readFileSync(fixture, "utf8")
   .replaceAll("\r\n", "\n")
   .split(/<!-- case: ([\w-]+) -->\n/);
@@ -16,7 +19,11 @@ for (let i = 1; i < parts.length; i += 2) {
 const parser = unified().use(remarkParse).use(remarkDirective);
 
 function collect(node, types) {
-  if (node.type.endsWith("Directive") || node.type === "code" || node.type === "inlineCode") {
+  if (
+    node.type.endsWith("Directive") ||
+    node.type === "code" ||
+    node.type === "inlineCode"
+  ) {
     types.push([node.type, node.name ?? node.value]);
   }
   for (const child of node.children ?? []) {
@@ -58,12 +65,19 @@ for (const [name, nodes] of Object.entries(expected)) {
 }
 
 function links(node) {
-  return [...(node.type === "link" ? [node.url] : []), ...(node.children ?? []).flatMap(links)];
+  return [
+    ...(node.type === "link" ? [node.url] : []),
+    ...(node.children ?? []).flatMap(links),
+  ];
 }
 
 for (const [name, count, urls] of [
   ["inline-syntax", 2, []],
-  ["preserved-urls", 1, ["/guide/:quiz[example]", "https://example.com/:quiz[ok]"]],
+  [
+    "preserved-urls",
+    1,
+    ["/guide/:quiz[example]", "https://example.com/:quiz[ok]"],
+  ],
   ["unquoted-brace", 1, []],
   ["shortcut-attributes", 6, []],
 ]) {
@@ -75,7 +89,10 @@ for (const [name, count, urls] of [
     const cleanedNodes = [];
     collect(before, originalNodes);
     collect(after, cleanedNodes);
-    assert.deepEqual(originalNodes, Array.from({ length: count }, () => ["textDirective", "quiz"]));
+    assert.deepEqual(
+      originalNodes,
+      Array.from({ length: count }, () => ["textDirective", "quiz"])
+    );
     assert.deepEqual(cleanedNodes, []);
     assert.deepEqual(links(before), urls);
     assert.deepEqual(links(after), urls);
@@ -83,20 +100,32 @@ for (const [name, count, urls] of [
 }
 
 test("remark keeps the widget and visible paragraph after inline cleanup", () => {
-  const [source, cleaned] = cases.get("exposed-fence").split("\n<!-- cleaned -->\n");
+  const [source, cleaned] = cases
+    .get("exposed-fence")
+    .split("\n<!-- cleaned -->\n");
   const before = parser.parse(source);
   const after = parser.parse(cleaned);
-  assert.deepEqual(after.children.map((node) => node.type), before.children.map((node) => node.type));
+  assert.deepEqual(
+    after.children.map((node) => node.type),
+    before.children.map((node) => node.type)
+  );
   const nodes = [];
   collect(after, nodes);
   assert.deepEqual(nodes, [["leafDirective", "widget"]]);
   assert.equal(after.children[0].children[0].value.trimStart(), "```text");
-  assert.equal(after.children[2].children[0].value, "This paragraph should stay visible.");
+  assert.equal(
+    after.children[2].children[0].value,
+    "This paragraph should stay visible."
+  );
 });
 
 test("remark recognizes the full shortcut attributes including literal braces", () => {
-  const [source] = cases.get("shortcut-attributes").split("\n<!-- cleaned -->\n");
-  const directives = parser.parse(source).children[0].children.filter((node) => node.type === "textDirective");
+  const [source] = cases
+    .get("shortcut-attributes")
+    .split("\n<!-- cleaned -->\n");
+  const directives = parser
+    .parse(source)
+    .children[0].children.filter((node) => node.type === "textDirective");
   assert.deepEqual(
     directives.map((node) => node.attributes),
     [

@@ -1,0 +1,9 @@
+.next
+node_modules
+dist
+build
+*.log
+.DS_Store
+coverage
+*.tsbuildinfo
+**/schema.d.ts
