@@ -151,7 +151,7 @@
       "published": "Published",
       "failed": "Generation failed"
     },
-    "partFailedHint": "Failed to generate this part. Retrying does not consume generations.",
+    "partFailedHint": "This part could not be generated. The generation credit was refunded.",
     "connectionLost": "Connection lost. Reconnecting...",
     "reconnecting": "Reconnecting...",
     "openMaterialButton": "Open material",

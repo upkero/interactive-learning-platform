@@ -65,7 +65,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
       : undefined;
   const canProceed = !!plan && plan.cost <= plan.available;
   const quotaExhausted = (plan?.available ?? quota?.available) === 0;
-  const quotaResetDate = quota?.resets_at ? new Date(quota.resets_at) : null;
+  const quotaResetDate = quota ? new Date(quota.period_end) : null;
 
   // Centralized status guard - topics step allows 'parsed' status
   const {
@@ -247,7 +247,10 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
           {quotaResetDate && (
             <p>
               {tMaterials("quotaPeriodEnd", {
-                date: dateTime(quotaResetDate, { dateStyle: "long" }),
+                date: dateTime(quotaResetDate, {
+                  dateStyle: "long",
+                  timeZone: "UTC",
+                }),
               })}
             </p>
           )}
