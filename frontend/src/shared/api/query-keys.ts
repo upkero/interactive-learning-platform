@@ -1,12 +1,18 @@
+const documentPlans = ["document-plan"] as const;
+
 // Base query keys
 export const qk = {
   me: ["me"] as const,
   quota: ["me", "quota"] as const,
+  materialsPrefix: ["materials"] as const,
   materials: (filter: "mine" | "shared" = "mine") =>
     ["materials", filter] as const,
   document: (documentId: string | null) => ["document", documentId] as const,
   documentTopics: (documentId: string | null) =>
     ["document", documentId, "topics"] as const,
+  documentPlans,
+  documentPlan: (documentId: string | null, sortedTopicIds: string[]) =>
+    [...documentPlans, documentId, sortedTopicIds] as const,
   part: (partId: string | null) => ["part", partId] as const,
 } as const;
 

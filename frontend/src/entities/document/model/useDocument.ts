@@ -51,8 +51,11 @@ export function documentQuery(documentId: string | null) {
   };
 }
 
-export function useDocument(documentId: string | null) {
-  return useQuery(documentQuery(documentId));
+export function useDocument(
+  documentId: string | null,
+  options?: { refetchInterval?: number | false }
+) {
+  return useQuery({ ...documentQuery(documentId), ...options });
 }
 
 export function useDocumentTopics(documentId: string | null) {

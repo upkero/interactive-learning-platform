@@ -20,6 +20,7 @@ export interface UseEventStreamOptions<T = unknown> {
   isFinal?: (message: SseEventMessage<T>) => boolean;
   onEvent?: (message: SseEventMessage<T>) => void;
   maxBackoffMs?: number;
+  maxReconnectAttempts?: number;
   initialBackoffMs?: number;
 }
 
@@ -39,11 +40,13 @@ export function useEventStream<T = unknown>({
   isFinal,
   onEvent,
   maxBackoffMs = 30_000,
+  maxReconnectAttempts = Infinity,
   initialBackoffMs = 1_000,
 }: UseEventStreamOptions<T>) {
   const [status, setStatus] = useState<StreamConnectionStatus>("idle");
   const [lastEventId, setLastEventId] = useState<string | null>(null);
   const [failures, setFailures] = useState(0);
+  const retryRef = useRef<(() => void) | null>(null);
   const callbacks = useRef({ onEvent, isFinal, parse });
   callbacks.current = { onEvent, isFinal, parse };
   // Compare event names by value so inline arrays don't restart an active stream.
@@ -115,6 +118,10 @@ export function useEventStream<T = unknown>({
         const delay = Math.min(maxBackoffMs, initialBackoffMs * 2 ** attempts);
         attempts += 1;
         setFailures(attempts);
+        if (attempts >= maxReconnectAttempts) {
+          setStatus("closed");
+          return;
+        }
         setStatus("reconnecting");
         timer = setTimeout(
           connect,
@@ -123,13 +130,38 @@ export function useEventStream<T = unknown>({
       };
     }
 
+    retryRef.current = () => {
+      clearTimeout(timer);
+      source?.close();
+      source = undefined;
+      attempts = 0;
+      setFailures(0);
+      setStatus("connecting");
+      connect();
+    };
+
     connect();
     return () => {
+      retryRef.current = null;
       clearTimeout(timer);
       source?.close();
       source = undefined;
     };
-  }, [url, enabled, eventNames, initialBackoffMs, maxBackoffMs]);
+  }, [
+    url,
+    enabled,
+    eventNames,
+    initialBackoffMs,
+    maxBackoffMs,
+    maxReconnectAttempts,
+  ]);
 
-  return { status, lastEventId, failures };
+  return {
+    status,
+    lastEventId,
+    failures,
+    reconnect: () => {
+      retryRef.current?.();
+    },
+  };
 }

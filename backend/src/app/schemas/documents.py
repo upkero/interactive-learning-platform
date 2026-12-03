@@ -36,12 +36,19 @@ class PartSummaryOut(BaseModel):
     index: int
     title: str
     status: Literal["queued", "main_pass", "resolving", "assembling", "published", "failed"]
+    stage_changed_at: datetime | None = None
 
 
 class SharedWithOut(BaseModel):
     display_name: str | None
     email: str
     shared_at: datetime
+
+
+class LatestGenerationOut(BaseModel):
+    start_index: int
+    outcome: Literal["generating", "succeeded", "partial", "failed"]
+    refunded_credits: int
 
 
 class DocumentOut(BaseModel):
@@ -56,6 +63,7 @@ class DocumentOut(BaseModel):
     role: Literal["owner", "shared"]
     source_url: str | None = Field(description="Presigned URL of the source file; for gdocs — the original link.")
     parts: list[PartSummaryOut]
+    latest_generation: LatestGenerationOut | None = None
     shared_with: list[SharedWithOut] = Field(
         default_factory=list,
         description="Filled only for the owner; shared users see an empty list.",

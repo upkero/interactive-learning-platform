@@ -17,6 +17,7 @@ describe("DocumentStatusGuard - types", () => {
         "parsed",
         "generating",
         "done",
+        "failed",
       ];
 
       for (const status of statusesWithSteps) {
@@ -24,11 +25,6 @@ describe("DocumentStatusGuard - types", () => {
         expect(Array.isArray(ALLOWED_STEPS_BY_STATUS[status])).toBe(true);
         expect(ALLOWED_STEPS_BY_STATUS[status].length).toBeGreaterThan(0);
       }
-
-      // Failed documents can return to topic selection.
-      expect(ALLOWED_STEPS_BY_STATUS.failed).toBeDefined();
-      expect(Array.isArray(ALLOWED_STEPS_BY_STATUS.failed)).toBe(true);
-      expect(ALLOWED_STEPS_BY_STATUS.failed.length).toBe(1);
     });
 
     it("uploaded should only allow upload", () => {
@@ -39,20 +35,33 @@ describe("DocumentStatusGuard - types", () => {
       expect(ALLOWED_STEPS_BY_STATUS.parsing).toEqual(["upload"]);
     });
 
-    it("parsed should only allow topics", () => {
-      expect(ALLOWED_STEPS_BY_STATUS.parsed).toEqual(["topics"]);
+    it("parsed should allow topics, questions and the completed upload", () => {
+      expect(ALLOWED_STEPS_BY_STATUS.parsed).toEqual([
+        "topics",
+        "questions",
+        "upload",
+      ]);
     });
 
     it("generating should only allow progress", () => {
       expect(ALLOWED_STEPS_BY_STATUS.generating).toEqual(["progress"]);
     });
 
-    it("done should only allow document", () => {
-      expect(ALLOWED_STEPS_BY_STATUS.done).toEqual(["document"]);
+    it("done should allow progress, the ready part and re-planning", () => {
+      expect(ALLOWED_STEPS_BY_STATUS.done).toEqual([
+        "document",
+        "progress",
+        "topics",
+        "questions",
+      ]);
     });
 
-    it("failed should allow topics", () => {
-      expect(ALLOWED_STEPS_BY_STATUS.failed).toEqual(["topics"]);
+    it("failed generation should allow topics, questions and progress", () => {
+      expect(ALLOWED_STEPS_BY_STATUS.failed).toEqual([
+        "topics",
+        "questions",
+        "progress",
+      ]);
     });
   });
 
@@ -141,14 +150,10 @@ describe("DocumentStatusGuard - types", () => {
         expectedRedirect: "upload",
       },
 
-      // parsed status
-      { status: "parsed", currentStep: "upload", expectedRedirect: "topics" },
+      // parsed status - allows topics and questions
+      { status: "parsed", currentStep: "upload", expectedRedirect: null },
       { status: "parsed", currentStep: "topics", expectedRedirect: null },
-      {
-        status: "parsed",
-        currentStep: "questions",
-        expectedRedirect: "topics",
-      },
+      { status: "parsed", currentStep: "questions", expectedRedirect: null },
       { status: "parsed", currentStep: "progress", expectedRedirect: "topics" },
       { status: "parsed", currentStep: "document", expectedRedirect: "topics" },
 
@@ -177,27 +182,27 @@ describe("DocumentStatusGuard - types", () => {
 
       // done status
       { status: "done", currentStep: "upload", expectedRedirect: "document" },
-      { status: "done", currentStep: "topics", expectedRedirect: "document" },
+      { status: "done", currentStep: "topics", expectedRedirect: null },
       {
         status: "done",
         currentStep: "questions",
-        expectedRedirect: "document",
+        expectedRedirect: null,
       },
-      { status: "done", currentStep: "progress", expectedRedirect: "document" },
+      { status: "done", currentStep: "progress", expectedRedirect: null },
       { status: "done", currentStep: "document", expectedRedirect: null },
 
-      // failed status - restart from topics
+      // failed generation can be retried from topics and questions
       { status: "failed", currentStep: "upload", expectedRedirect: "topics" },
       { status: "failed", currentStep: "topics", expectedRedirect: null },
       {
         status: "failed",
         currentStep: "questions",
-        expectedRedirect: "topics",
+        expectedRedirect: null,
       },
       {
         status: "failed",
         currentStep: "progress",
-        expectedRedirect: "topics",
+        expectedRedirect: null,
       },
       {
         status: "failed",

@@ -144,6 +144,44 @@ describe("useEventStream", () => {
     expect(MockEventSource.instances.length).toBe(1);
   });
 
+  it("stops after five transport failures and resumes manually with the same cursor", () => {
+    const onEvent = vi.fn();
+    const { result } = renderHook(() =>
+      useEventStream({
+        url: "/api/v1/documents/1/events",
+        initialBackoffMs: 100,
+        maxBackoffMs: 100,
+        maxReconnectAttempts: 5,
+        parse: (message) => message,
+        onEvent,
+      })
+    );
+    act(() => {
+      MockEventSource.instances[0].emit(
+        "stage",
+        { stage: "parsing" },
+        "evt-42"
+      );
+    });
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      act(() => {
+        MockEventSource.instances[attempt].onerror?.(new Event("error"));
+        vi.advanceTimersByTime(100);
+      });
+    }
+    expect(onEvent).toHaveBeenCalledTimes(1);
+    expect(result.current.failures).toBe(5);
+    expect(result.current.status).toBe("closed");
+    expect(MockEventSource.instances).toHaveLength(5);
+
+    act(() => {
+      result.current.reconnect();
+    });
+    expect(result.current.status).toBe("connecting");
+    expect(MockEventSource.instances[5].url).toContain("last_event_id=evt-42");
+  });
+
   it("uses relative URL without withCredentials", () => {
     renderHook(() =>
       useEventStream({

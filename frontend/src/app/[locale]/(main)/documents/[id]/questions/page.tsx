@@ -1,13 +1,11 @@
-import { getTranslations } from "next-intl/server";
-import { PageShell } from "@/shared/ui";
+import { QuestionsFeature } from "@/features/questions";
 
 export default async function QuestionsPage({
   params,
 }: {
   params: Promise<{ locale: string; id: string }>;
 }) {
-  const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: "questions" });
+  const { id } = await params;
 
-  return <PageShell title={t("title")} />;
+  return <QuestionsFeature documentId={id} />;
 }

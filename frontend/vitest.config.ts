@@ -8,6 +8,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "next/navigation": path.resolve(
+        __dirname,
+        "./vitest.mocks/next-navigation.ts"
+      ),
       "next/server": require.resolve("next/server"),
     },
   },

@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "@/shared/i18n/navigation-client";
-import { useDocument, getFirstPublishedPart } from "../model/useDocument";
-import { isApiError } from "@/shared/api/errors";
+import { getFirstPublishedPart, useDocument } from "../model/useDocument";
 import type { MaterialStatus } from "./types";
 import {
   getRedirectForStatus,
@@ -19,6 +18,7 @@ interface UseDocumentStatusGuardOptions {
   onRedirect?: (fromStep: WizardStep, toStep: WizardStep) => void;
   /** If true, redirect will use router.replace instead of router.push */
   useReplace?: boolean;
+  suspendRedirect?: boolean;
 }
 
 interface UseDocumentStatusGuardResult {
@@ -57,47 +57,76 @@ export function useDocumentStatusGuard({
   currentStep,
   onRedirect,
   useReplace = true,
+  suspendRedirect = false,
 }: UseDocumentStatusGuardOptions): UseDocumentStatusGuardResult {
   const router = useRouter();
 
-  const { data: document, isLoading, error } = useDocument(documentId);
+  const {
+    data: document,
+    isLoading,
+    isFetching,
+    error,
+  } = useDocument(documentId);
 
   const status = document?.status ?? null;
-  const hasRedirectedRef = useRef(false);
+  const isFailedParse = status === "failed" && !!document?.error_code;
+  const isGenerationStep =
+    currentStep === "topics" || currentStep === "questions";
+  const isSharedGenerationStep =
+    document?.role === "shared" && isGenerationStep;
+  const redirectStep = (() => {
+    if (status === null || suspendRedirect) return null;
+    if (isFailedParse) return currentStep === "upload" ? null : "upload";
+    if (isSharedGenerationStep) return "progress";
+    return getRedirectForStatus(status, currentStep);
+  })();
+  const redirectRef = useRef<string | null>(null);
 
   // Check if redirect is needed and perform it
   useEffect(() => {
-    if (isLoading || !document || hasRedirectedRef.current) return;
-
-    const redirectStep = getRedirectForStatus(document.status, currentStep);
+    if (isFetching || error || !document) return;
 
     if (redirectStep) {
-      hasRedirectedRef.current = true;
-      onRedirect?.(currentStep, redirectStep);
-
       const partId =
         redirectStep === "document"
           ? getFirstPublishedPart(document.parts)?.id
           : undefined;
-      const targetRoute = getRouteForStep(redirectStep, documentId, partId);
+      const targetRoute =
+        (redirectStep === "document" && !partId) ||
+        (isSharedGenerationStep && status === "parsed")
+          ? "/materials"
+          : getRouteForStep(redirectStep, documentId, partId);
 
+      if (redirectRef.current === targetRoute) return;
+      redirectRef.current = targetRoute;
+      onRedirect?.(currentStep, redirectStep);
       if (useReplace) {
         router.replace(targetRoute);
       } else {
         router.push(targetRoute);
       }
+    } else {
+      redirectRef.current = null;
     }
-  }, [document, isLoading, currentStep, router, onRedirect, useReplace]);
-
-  // Handle error states (404, 403, etc.) using isApiError and error.code/error.status
-  const isNotFound = isApiError(error) && error.code === "document_not_found";
-  const isForbidden = isApiError(error) && error.status === 403;
+  }, [
+    document,
+    redirectStep,
+    isSharedGenerationStep,
+    status,
+    isFetching,
+    error,
+    currentStep,
+    documentId,
+    router,
+    onRedirect,
+    useReplace,
+  ]);
 
   return {
     status,
-    isLoading,
-    error: isNotFound || isForbidden ? error : null,
-    hasRedirected: hasRedirectedRef.current,
+    isLoading: isLoading || (isFetching && redirectStep !== null),
+    error,
+    hasRedirected: !isFetching && !error && redirectStep !== null,
   };
 }
 
