@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useDocumentStatusGuard } from "@/entities/document";
 import { useProgressState } from "@/features/progress/api";
@@ -15,7 +14,7 @@ import styles from "./ProgressFeature.module.css";
 export function ProgressFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("progress");
   const tCommon = useTranslations("common");
-  const tUpload = useTranslations("upload");
+  const tErrors = useTranslations("errors");
 
   const {
     isLoading,
@@ -26,65 +25,17 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     currentStep: "progress",
   });
 
-  const { state, sseStatus, documentQuery } = useProgressState(documentId);
-
-  // Track part durations for ETA calculation
-  const partDurations = useRef<number[]>([]);
-
-  // Handle part status changes to track durations
-  useEffect(() => {
-    // This effect runs when state.parts changes
-    // We need to track when parts start generating and when they complete
-    // The SSE handler in useProgressState already dispatches PART_STATUS actions
-    // We'll use a separate effect to track timing
-  }, [state.parts]);
-
-  // Calculate ETA based on completed part durations
-  const eta = useMemo(() => {
-    const publishedParts = state.parts.filter((p) => p.status === "published");
-    const remainingParts = state.parts.filter(
-      (p) => p.status !== "published" && p.status !== "failed"
-    );
-
-    if (publishedParts.length === 0 || remainingParts.length === 0) {
-      return null;
-    }
-
-    if (partDurations.current.length === 0) {
-      return null;
-    }
-
-    const avgDuration =
-      partDurations.current.reduce((a, b) => a + b, 0) /
-      partDurations.current.length;
-    return Math.ceil(avgDuration * remainingParts.length);
-  }, [state.parts]);
-
-  // Track connection lost state
-  const [showConnectionLost, setShowConnectionLost] = useState(false);
-
-  useEffect(() => {
-    if (state.connectionLost) {
-      setShowConnectionLost(true);
-    } else if (sseStatus === "open") {
-      setShowConnectionLost(false);
-    }
-  }, [state.connectionLost, sseStatus]);
-
-  // Handle retry when connection lost
-  const handleRetry = useCallback(() => {
-    // Force a refetch of the document and restart SSE
+  const { state, sseStatus, reconnect, documentQuery } =
+    useProgressState(documentId);
+  const handleRetry = () => {
     void documentQuery.refetch();
-    setShowConnectionLost(false);
-  }, [documentQuery]);
+    reconnect();
+  };
 
   // Loading state
   if (isLoading) {
     return (
-      <PageShell
-        title={t("title")}
-        description={t("etaRemaining", { seconds: 0 })}
-      >
+      <PageShell title={t("title")}>
         <ProgressSkeleton tCommon={tCommon} />
       </PageShell>
     );
@@ -96,7 +47,7 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
       <PageShell title={t("title")}>
         <Surface>
           <div className={styles.errorState} role="alert">
-            <h2 className={styles.errorTitle}>{tUpload("parsingFailed")}</h2>
+            <h2 className={styles.errorTitle}>{t("documentLoadFailed")}</h2>
             <p className={styles.errorMessage}>{t("documentLoadFailed")}</p>
             <div className={styles.errorActions}>
               <button
@@ -132,7 +83,9 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
           <div className={styles.errorState} role="alert">
             <h2 className={styles.errorTitle}>{t("generationError")}</h2>
             <p className={styles.errorMessage}>
-              {t("fatalErrorMessage", { code: state.errorCode })}
+              {tErrors.has(state.errorCode)
+                ? tErrors(state.errorCode)
+                : tErrors("unknown_error")}
             </p>
             <div className={styles.errorActions}>
               <button
@@ -157,13 +110,9 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
   }
 
   return (
-    <PageShell
-      title={t("title")}
-      description={
-        eta !== null ? t("etaRemaining", { seconds: eta }) : t("canClosePage")
-      }
-    >
-      {showConnectionLost && (
+    <PageShell title={t("title")} description={t("canClosePage")}>
+      {state.eta !== null && <p>{t("etaRemaining", { seconds: state.eta })}</p>}
+      {state.connectionLost && sseStatus === "closed" && (
         <div className={styles.connectionLostBanner} role="alert">
           <p>{t("connectionLost")}</p>
           <button
@@ -176,7 +125,7 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
         </div>
       )}
 
-      {sseStatus === "reconnecting" && !showConnectionLost && (
+      {sseStatus === "reconnecting" && (
         <div className={styles.reconnectBanner} role="status">
           {t("reconnecting")}
         </div>

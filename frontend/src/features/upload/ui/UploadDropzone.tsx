@@ -11,7 +11,7 @@ import styles from "./UploadDropzone.module.css";
 const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".md"];
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
 const GOOGLE_DOCS_URL_PATTERN =
-  /^https:\/\/docs\.google\.com\/document\/d\/[a-zA-Z0-9-_]+/;
+  /^https:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/(?!e\/)[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[^?\s]*)?(?:\?[^\s]*)?$/;
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes.toString()} B`;
@@ -68,7 +68,11 @@ export function UploadDropzone() {
   const handleFileSelect = useCallback(
     (file: File | null) => {
       setFileError(null);
-      if (!file) return;
+      if (!file) {
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
+      }
       const errorCode = validateFileExtension(file);
       if (errorCode) {
         setFileError(tErrors(errorCode));
@@ -135,7 +139,11 @@ export function UploadDropzone() {
         router.replace(`/upload?document=${document.id}`);
       } catch (error) {
         if (error instanceof ApiError) {
-          setFileError(tErrors(error.code));
+          setFileError(
+            tErrors.has(error.code)
+              ? tErrors(error.code)
+              : tErrors("unknown_error")
+          );
         } else {
           setFileError(tErrors("unknown_error"));
         }
@@ -146,7 +154,11 @@ export function UploadDropzone() {
     } else {
       const urlErrorCode = validateGoogleDocsUrl(googleDocUrl);
       if (urlErrorCode) {
-        setUrlError(tErrors(urlErrorCode));
+        setUrlError(
+          urlErrorCode === "noUrlEntered"
+            ? t(urlErrorCode)
+            : tErrors(urlErrorCode)
+        );
         return;
       }
       setIsSubmitting(true);
@@ -158,7 +170,11 @@ export function UploadDropzone() {
         router.replace(`/upload?document=${document.id}`);
       } catch (error) {
         if (error instanceof ApiError) {
-          setUrlError(tErrors(error.code));
+          setUrlError(
+            tErrors.has(error.code)
+              ? tErrors(error.code)
+              : tErrors("unknown_error")
+          );
         } else {
           setUrlError(tErrors("unknown_error"));
         }
@@ -265,12 +281,9 @@ export function UploadDropzone() {
               <span className={styles.progressText}>{uploadProgress}%</span>
             </div>
           )}
-          {(fileError || uploadMutation.isError) && (
+          {fileError && (
             <p className={styles.error} role="alert">
-              {fileError ||
-                (uploadMutation.error instanceof ApiError
-                  ? tErrors(uploadMutation.error.code)
-                  : tErrors("unknown_error"))}
+              {fileError}
             </p>
           )}
         </div>
@@ -290,12 +303,9 @@ export function UploadDropzone() {
               aria-label={t("urlLabel")}
             />
           </div>
-          {(urlError || importGdocsMutation.isError) && (
+          {urlError && (
             <p className={styles.error} role="alert">
-              {urlError ||
-                (importGdocsMutation.error instanceof ApiError
-                  ? tErrors(importGdocsMutation.error.code)
-                  : tErrors("unknown_error"))}
+              {urlError}
             </p>
           )}
         </div>

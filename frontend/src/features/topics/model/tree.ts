@@ -2,114 +2,53 @@ import type { TopicNodeOut } from "@/entities/document";
 
 export type TopicNode = TopicNodeOut;
 
-/**
- * Collect all topic IDs from the tree into a Set.
- */
-export function collectAllTopicIds(
+export function collectLeafTopicIds(
   topics: TopicNode[],
   ids: Set<string> = new Set()
 ): Set<string> {
   for (const topic of topics) {
-    ids.add(topic.id);
-    if (topic.children.length > 0) {
-      collectAllTopicIds(topic.children, ids);
+    if (topic.children.length === 0) {
+      ids.add(topic.id);
+    } else {
+      collectLeafTopicIds(topic.children, ids);
     }
   }
   return ids;
 }
 
-/**
- * Collect all descendant topic IDs for a given topic ID.
- */
-export function collectSubtreeIds(
-  topicId: string,
-  topics: TopicNode[]
-): string[] {
-  const ids: string[] = [];
-
-  function traverse(nodes: TopicNode[]) {
-    for (const topic of nodes) {
-      if (topic.id === topicId) {
-        collectAllTopicIds(topic.children, new Set(ids));
-        return;
-      }
-      if (topic.children.length > 0) {
-        traverse(topic.children);
-      }
-    }
+export function findTopicById(
+  topics: TopicNode[],
+  id: string
+): TopicNode | undefined {
+  for (const topic of topics) {
+    if (topic.id === id) return topic;
+    const match = findTopicById(topic.children, id);
+    if (match) return match;
   }
-
-  traverse(topics);
-  return ids;
 }
 
-/**
- * Check if a topic is fully selected (all descendants selected).
- */
-export function isTopicSelected(
-  topicId: string,
-  selectedIds: Set<string>,
-  topics: TopicNode[]
-): boolean {
-  const subtreeIds = collectSubtreeIds(topicId, topics);
-  return subtreeIds.every((id) => selectedIds.has(id));
-}
-
-/**
- * Check if a topic is partially selected (some but not all descendants selected).
- */
-export function isTopicPartiallySelected(
-  topicId: string,
-  selectedIds: Set<string>,
-  topics: TopicNode[]
-): boolean {
-  const subtreeIds = collectSubtreeIds(topicId, topics);
-  if (subtreeIds.length === 0) return false;
-
-  const selectedInSubtree = subtreeIds.filter((id) => selectedIds.has(id));
-  return (
-    selectedInSubtree.length > 0 && selectedInSubtree.length < subtreeIds.length
-  );
-}
-
-/**
- * Get the selection state for a topic: "checked" | "indeterminate" | "unchecked".
- */
 export function getTopicSelectionState(
-  topicId: string,
-  selectedIds: Set<string>,
-  topics: TopicNode[]
+  topic: TopicNode,
+  selectedIds: Set<string>
 ): "checked" | "indeterminate" | "unchecked" {
-  if (isTopicSelected(topicId, selectedIds, topics)) return "checked";
-  if (isTopicPartiallySelected(topicId, selectedIds, topics))
-    return "indeterminate";
-  return "unchecked";
+  const leafIds = collectLeafTopicIds([topic]);
+  const selectedCount = [...leafIds].filter((id) => selectedIds.has(id)).length;
+
+  if (selectedCount === leafIds.size) return "checked";
+  return selectedCount > 0 ? "indeterminate" : "unchecked";
 }
 
-/**
- * Toggle a topic and all its descendants.
- * Returns a new Set with the updated selection.
- */
 export function toggleTopicSelection(
   selectedIds: Set<string>,
-  topicId: string,
-  topics: TopicNode[],
+  topic: TopicNode,
   checked: boolean
 ): Set<string> {
-  const newSelectedIds = new Set(selectedIds);
-  const subtreeIds = collectSubtreeIds(topicId, topics);
-
-  if (checked) {
-    for (const id of subtreeIds) {
-      newSelectedIds.add(id);
-    }
-  } else {
-    for (const id of subtreeIds) {
-      newSelectedIds.delete(id);
-    }
+  const next = new Set(selectedIds);
+  for (const id of collectLeafTopicIds([topic])) {
+    if (checked) next.add(id);
+    else next.delete(id);
   }
-
-  return newSelectedIds;
+  return next;
 }
 
 /**

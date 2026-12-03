@@ -31,23 +31,17 @@ export function TopicTree({
   disabled = false,
 }: TopicTreeProps) {
   const t = useTranslations("topics");
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [expandedIds, setExpandedIds] = useState(
+    () =>
+      new Set(
+        topics
+          .filter((topic) => topic.children.length > 0)
+          .map((topic) => topic.id)
+      )
+  );
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const treeRef = useRef<HTMLUListElement>(null);
-
-  // Initialize expandedIds with root topics that have children
-  const initialExpanded = new Set<string>();
-  for (const topic of topics) {
-    if (topic.children.length > 0) {
-      initialExpanded.add(topic.id);
-    }
-  }
-
-  // Compute visible nodes for keyboard navigation
-  const visibleNodes = getVisibleNodes(
-    topics,
-    expandedIds.size > 0 ? expandedIds : initialExpanded
-  );
+  const visibleNodes = getVisibleNodes(topics, expandedIds);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -56,6 +50,7 @@ export function TopicTree({
       const focusedIndex = findVisibleNodeIndex(visibleNodes, focusedId);
       if (focusedIndex === -1) return;
 
+      const focusedNode = visibleNodes[focusedIndex];
       let nextFocusedId: string | null = null;
       let preventDefault = false;
 
@@ -73,10 +68,7 @@ export function TopicTree({
           break;
         }
         case "ArrowRight": {
-          const focusedIndex = findVisibleNodeIndex(visibleNodes, focusedId);
-          const focusedNode = visibleNodes[focusedIndex];
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-          if (focusedNode && focusedNode.topic.children.length > 0) {
+          if (focusedNode.topic.children.length > 0) {
             if (!expandedIds.has(focusedNode.topic.id)) {
               // Expand the node
               setExpandedIds((prev) =>
@@ -95,11 +87,7 @@ export function TopicTree({
           break;
         }
         case "ArrowLeft": {
-          const focusedIndex = findVisibleNodeIndex(visibleNodes, focusedId);
-          const focusedNode =
-            focusedIndex >= 0 ? visibleNodes[focusedIndex] : null;
           if (
-            focusedNode &&
             focusedNode.topic.children.length > 0 &&
             expandedIds.has(focusedNode.topic.id)
           ) {
@@ -132,42 +120,32 @@ export function TopicTree({
           preventDefault = true;
           break;
         }
-        case " ": // Space
+        case " ":
         case "Enter": {
-          // Toggle checkbox
-          const focusedNode =
-            visibleNodes[findVisibleNodeIndex(visibleNodes, focusedId)];
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-          if (focusedNode) {
-            // The checkbox onChange will handle the actual toggle
-            const checkbox = treeRef.current?.querySelector(
-              `input[type="checkbox"][data-topic-id="${focusedNode.topic.id}"]`
-            ) as HTMLInputElement | null;
-            if (checkbox) {
-              checkbox.click();
-            }
-          }
+          onToggle(
+            focusedId,
+            getTopicSelectionState(focusedNode.topic, selectedIds) !== "checked"
+          );
           preventDefault = true;
           break;
         }
       }
 
       if (nextFocusedId && nextFocusedId !== focusedId) {
-        setFocusedId(nextFocusedId);
-        // Scroll the new focused element into view
-        requestAnimationFrame(() => {
-          const element = treeRef.current?.querySelector(
-            `[data-topic-id="${nextFocusedId}"]`
-          ) as HTMLElement | null;
-          element?.scrollIntoView({ block: "nearest" });
-        });
+        Array.from(
+          treeRef.current?.querySelectorAll<HTMLInputElement>(
+            "input[data-topic-id]"
+          ) ?? []
+        )
+          .find((checkbox) => checkbox.dataset.topicId === nextFocusedId)
+          ?.focus();
       }
 
       if (preventDefault) {
         e.preventDefault();
       }
     },
-    [disabled, expandedIds, focusedId, visibleNodes]
+    [disabled, expandedIds, focusedId, onToggle, selectedIds, visibleNodes]
   );
 
   // Set initial focus to first item
@@ -197,7 +175,7 @@ export function TopicTree({
           onToggle={onToggle}
           disabled={disabled}
           depth={0}
-          expandedIds={expandedIds.size > 0 ? expandedIds : initialExpanded}
+          expandedIds={expandedIds}
           setExpandedIds={setExpandedIds}
           setFocusedId={setFocusedId}
           focusedId={focusedId}
@@ -237,8 +215,8 @@ function TopicNodeItem({
   const checkboxId = useId();
   const hasChildren = topic.children.length > 0;
   const isExpanded = expandedIds.has(topic.id);
-  const selectionState = getTopicSelectionState(topic.id, selectedIds, [topic]); // Simplified for now
-  const isSelected = selectedIds.has(topic.id);
+  const selectionState = getTopicSelectionState(topic, selectedIds);
+  const isSelected = selectionState === "checked";
   const isIndeterminate = selectionState === "indeterminate";
   const isFocused = focusedId === topic.id;
 
@@ -247,18 +225,8 @@ function TopicNodeItem({
     onToggle(topic.id, e.target.checked);
   };
 
-  const handleCheckboxKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === " " || e.key === "Enter") {
-      e.stopPropagation(); // Prevent tree from handling space/enter
-    }
-  };
-
   const handleFocus = () => {
     setFocusedId(topic.id);
-  };
-
-  const handleBlur = () => {
-    // Keep focus for keyboard navigation
   };
 
   return (
@@ -276,12 +244,13 @@ function TopicNodeItem({
         <input
           type="checkbox"
           id={checkboxId}
+          aria-labelledby={`${checkboxId}-title`}
+          aria-describedby={`${checkboxId}-tokens`}
           className={styles.checkbox}
           checked={isSelected}
           onChange={handleChange}
-          onKeyDown={handleCheckboxKeyDown}
           onFocus={handleFocus}
-          onBlur={handleBlur}
+          tabIndex={topic.id === (focusedId ?? firstItemId) ? 0 : -1}
           disabled={disabled}
           aria-checked={isIndeterminate ? "mixed" : isSelected}
           ref={(el) => {
@@ -289,10 +258,13 @@ function TopicNodeItem({
           }}
           data-topic-id={topic.id}
         />
-        <span className={styles.title}>{topic.title}</span>
+        <span id={`${checkboxId}-title`} className={styles.title}>
+          {topic.title}
+        </span>
         <span
+          id={`${checkboxId}-tokens`}
           className={styles.cost}
-          aria-label={t("costLabel", { cost: topic.tokens })}
+          aria-label={t("partTokens", { tokens: topic.tokens })}
         >
           {topic.tokens}
         </span>

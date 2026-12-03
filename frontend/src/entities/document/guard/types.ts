@@ -34,18 +34,18 @@ export type MaterialStatus = MaterialOut["status"];
  * Allowed steps for each material status.
  * Based on docs/ux/screens.md section 3 (adapted for new statuses):
  * - uploaded/parsing -> only upload allowed, others redirect to upload
- * - parsed -> topics and questions allowed, progress/document redirect to topics
+ * - parsed -> upload, topics and questions allowed, progress/document redirect to topics
  * - generating -> progress allowed, others redirect to progress
  * - done -> document allowed, others redirect to document
- * - failed -> topics allowed (to retry), others redirect to topics
+ * - failed -> topics and questions allowed (to retry)
  */
 export const ALLOWED_STEPS_BY_STATUS: Record<MaterialStatus, WizardStep[]> = {
   uploaded: ["upload"],
   parsing: ["upload"],
-  parsed: ["topics", "questions"],
+  parsed: ["topics", "questions", "upload"],
   generating: ["progress"],
   done: ["document"],
-  failed: ["topics"],
+  failed: ["topics", "questions"],
 };
 
 /**

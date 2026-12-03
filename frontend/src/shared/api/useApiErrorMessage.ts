@@ -7,7 +7,9 @@ export function useApiErrorMessage(error: unknown): string {
   const tErrors = useTranslations("errors");
 
   if (isApiError(error)) {
-    return tErrors(error.code);
+    return tErrors.has(error.code)
+      ? tErrors(error.code)
+      : tErrors("unknown_error");
   }
 
   if (error instanceof TypeError && error.message.includes("fetch")) {

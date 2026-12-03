@@ -107,7 +107,13 @@
 }
 
 .proceedButton {
-  margin-left: auto;
+  composes: link primary from "../../../shared/ui/action-link/ActionLink.module.css";
+}
+
+.proceedButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .quotaErrorBanner {

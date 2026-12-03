@@ -14,20 +14,20 @@ interface TopicSummaryProps {
   /** Whether the plan is loading */
   planLoading: boolean;
   /** Whether there was an error loading the plan */
-  planError: boolean;
-  /** Whether there are selected topics */
-  hasSelection: boolean;
+  planError: string | null;
+  selectedCount: number;
+  onRetry: () => void;
 }
 
 export function TopicSummary({
   plan,
   planLoading,
   planError,
-  hasSelection,
+  selectedCount,
+  onRetry,
 }: TopicSummaryProps) {
   const t = useTranslations("topics");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
 
   const cost = plan?.cost ?? 0;
   const available = plan?.available ?? 0;
@@ -35,7 +35,6 @@ export function TopicSummary({
   const isOverQuota = cost > available;
 
   const partsCount = parts.length;
-  const selectedTopicsCount = parts.reduce((acc) => acc + 1, 0); // Each part = 1 topic selected
 
   if (planLoading) {
     return (
@@ -61,9 +60,7 @@ export function TopicSummary({
       <div className={styles.summary} role="alert">
         <div className={styles.row}>
           <span className={styles.label}>{t("selectedLabel")}</span>
-          <span className={styles.value}>
-            {hasSelection ? "—" : tCommon("loading")}
-          </span>
+          <span className={styles.value}>{selectedCount}</span>
         </div>
         <div className={styles.row}>
           <span className={styles.label}>{t("costLabel", { cost: 0 })}</span>
@@ -71,8 +68,11 @@ export function TopicSummary({
         </div>
         <div className={`${styles.quotaRow} ${styles.error}`}>
           <span className={styles.label}>{t("quotaLabel")}</span>
-          <span className={styles.value}>{tErrors("unknown_error")}</span>
+          <span className={styles.value}>{planError}</span>
         </div>
+        <button type="button" onClick={onRetry}>
+          {tCommon("retry")}
+        </button>
       </div>
     );
   }
@@ -83,7 +83,7 @@ export function TopicSummary({
         <span className={styles.label}>{t("selectedLabel")}</span>
         <span className={styles.value}>
           {t("selectedSummary", {
-            topics: selectedTopicsCount,
+            topics: selectedCount,
             parts: partsCount,
           })}
         </span>
@@ -118,7 +118,9 @@ export function TopicSummary({
               <li key={part.index} className={styles.partItem}>
                 <span className={styles.partIndex}>#{part.index}</span>
                 <span className={styles.partTitle}>{part.title}</span>
-                <span className={styles.partTokens}>{part.tokens}</span>
+                <span className={styles.partTokens}>
+                  {tCommon("generationsCount", { count: 1 })}
+                </span>
               </li>
             ))}
           </ul>

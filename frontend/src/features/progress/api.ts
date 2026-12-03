@@ -1,161 +1,116 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  useEventStream,
-  type SseEventMessage,
-} from "@/shared/lib/sse/useEventStream";
+import { z } from "zod";
+import { useEventStream } from "@/shared/lib/sse/useEventStream";
 import { useDocument, DOCUMENT_QUERY_KEY } from "@/entities/document";
 import { qk } from "@/shared/api";
 import {
+  initializeProgressState,
   progressReducer,
   progressActions,
-  type ProgressState,
-  type PartSummaryOut,
-  type PartStatusEventData,
 } from "./model";
 
-/**
- * Hook that combines useReducer with SSE for complete progress management
- * This is the main hook components should use
- */
+const progressPayload = z.object({
+  ts: z.string().optional(),
+  message: z.string().optional(),
+  part_id: z.string().optional(),
+  stage: z.string().optional(),
+  error_code: z.string().optional(),
+});
+
+const partStatus = z.enum([
+  "queued",
+  "main_pass",
+  "resolving",
+  "assembling",
+  "published",
+  "failed",
+]);
+
 export function useProgressState(documentId: string) {
   const queryClient = useQueryClient();
-
-  // Fetch initial document for hydration
   const documentQuery = useDocument(documentId);
-
-  // Initialize state from document or empty
-  const initialState = useMemo(() => {
-    if (documentQuery.data) {
-      return progressReducer(
-        undefined as unknown as ProgressState,
-        progressActions.hydrate({
-          parts: documentQuery.data.parts,
-          status: documentQuery.data.status,
-        })
-      );
-    }
-    return progressReducer(
-      undefined as unknown as ProgressState,
-      progressActions.hydrate({
-        parts: [],
-        status: "generating",
-      })
-    );
-  }, [documentQuery.data]);
-
-  // Use reducer for state management
+  const document = documentQuery.data;
   const [state, dispatch] = useReducer(
     progressReducer,
-    initialState,
-    (init) => init
+    document ?? { parts: [], status: "generating" },
+    initializeProgressState
   );
+  const hydrated = useRef(!!document);
+  useEffect(() => {
+    if (document && !hydrated.current) {
+      hydrated.current = true;
+      dispatch(progressActions.hydrate(document));
+    }
+  }, [document]);
 
-  // SSE event handler with dispatch
-  const handleEvent = useCallback(
-    (message: SseEventMessage) => {
-      const { id: eventId, event, data } = message;
-      const timestamp = Date.now();
-      const eId = eventId ?? `${event}${String(timestamp)}`;
+  const { status: sseStatus, reconnect } = useEventStream({
+    url: `/api/v1/documents/${documentId}/events`,
+    enabled:
+      document?.status === "generating" &&
+      !state.hasRedirected &&
+      !state.errorCode,
+    maxReconnectAttempts: 5,
+    onConnectionFailure: () => {
+      dispatch(progressActions.reconnectAttempt());
+    },
+    onEvent: ({ id, event, data }) => {
+      const payload = progressPayload.safeParse(data);
+      if (!payload.success) return;
 
-      switch (event) {
-        case "stage": {
-          const stageData = data as { stage: string; document_id: string };
-          dispatch(progressActions.stageEvent(eId, timestamp, stageData.stage));
-          break;
-        }
-        case "part_status": {
-          const partData = data as PartStatusEventData;
-          dispatch(progressActions.partStatus(eId, timestamp, partData));
-          break;
-        }
-        case "part_ready": {
-          // part_ready is a legacy event, treat as part_status with published
-          const partData = data as PartSummaryOut;
-          dispatch(
-            progressActions.partStatus(eId, timestamp, {
-              ...partData,
-              status: "published",
-            })
+      const { ts, message, part_id, stage, error_code } = payload.data;
+      const streamTime = ts ? Date.parse(ts) : NaN;
+      const timestamp = Number.isFinite(streamTime) ? streamTime : Date.now();
+      const eventId = id ?? `${event}:${String(timestamp)}`;
+
+      if (
+        event === "stage" ||
+        event === "part_status" ||
+        event === "part_ready"
+      ) {
+        if (event !== "stage") {
+          const part =
+            state.parts.find((entry) => entry.id === part_id) ??
+            document?.parts.find((entry) => entry.id === part_id);
+          const status = partStatus.safeParse(
+            event === "part_ready" ? "published" : stage
           );
-          break;
+          if (part && status.success) {
+            dispatch(
+              progressActions.partStatus(eventId, timestamp, {
+                id: part.id,
+                index: part.index,
+                title: part.title,
+                status: status.data,
+                error_code,
+              })
+            );
+          }
         }
-        case "key_term": {
-          const termData = data as { term: string; definition: string };
-          dispatch(
-            progressActions.keyTerm(
-              eId,
-              timestamp,
-              termData.term,
-              termData.definition
-            )
-          );
-          break;
-        }
-        case "document_done": {
-          dispatch(progressActions.documentDone(eId, timestamp));
-          // Invalidate document and materials queries
-          void queryClient.invalidateQueries({
-            queryKey: DOCUMENT_QUERY_KEY(documentId),
-          });
-          void queryClient.invalidateQueries({ queryKey: qk.materials() });
-          break;
-        }
-        case "error": {
-          const errorData = data as { error_code: string; message: string };
-          dispatch(
-            progressActions.fatalError(eId, timestamp, errorData.error_code)
-          );
-          void queryClient.invalidateQueries({
-            queryKey: DOCUMENT_QUERY_KEY(documentId),
-          });
-          void queryClient.invalidateQueries({ queryKey: qk.materials() });
-          break;
-        }
+        if (message)
+          dispatch(progressActions.stageEvent(eventId, timestamp, message));
+      } else if (event === "document_done" || event === "error") {
+        dispatch(
+          event === "document_done"
+            ? progressActions.documentDone(eventId, timestamp)
+            : progressActions.fatalError(
+                eventId,
+                timestamp,
+                error_code ?? "unknown_error"
+              )
+        );
+        void queryClient.invalidateQueries({
+          queryKey: DOCUMENT_QUERY_KEY(documentId),
+        });
+        void queryClient.invalidateQueries({ queryKey: qk.materialsPrefix });
       }
     },
-    [documentId, queryClient]
-  );
-
-  // Track SSE connection status for reconnection attempts
-  const sseUrl = `/api/v1/documents/${documentId}/events`;
-  const isGenerating = documentQuery.data?.status === "generating";
-
-  const { status: sseStatus } = useEventStream({
-    url: sseUrl,
-    enabled: isGenerating && !state.hasRedirected && !state.errorCode,
-    eventTypes: [
-      "stage",
-      "part_status",
-      "part_ready",
-      "document_done",
-      "error",
-    ],
-    onEvent: handleEvent,
   });
-
-  // Track reconnection attempts
   useEffect(() => {
-    if (sseStatus === "reconnecting") {
-      dispatch(progressActions.reconnectAttempt());
-    } else if (sseStatus === "open") {
-      dispatch(progressActions.reconnectSuccess());
-    }
-  }, [sseStatus]); // dispatch is stable from useReducer
+    if (sseStatus === "open") dispatch(progressActions.reconnectSuccess());
+  }, [sseStatus]);
 
-  // Refetch document when SSE reconnects after being closed (to catch up)
-  useEffect(() => {
-    if (sseStatus === "open" && documentQuery.data?.status === "generating") {
-      // Could refetch here if needed, but SSE with last_event_id should handle catch-up
-    }
-  }, [sseStatus, documentQuery.data?.status]);
-
-  return {
-    state,
-    dispatch,
-    sseStatus,
-    documentQuery,
-  };
+  return { state, sseStatus, reconnect, documentQuery };
 }

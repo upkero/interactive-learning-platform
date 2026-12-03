@@ -6,16 +6,18 @@ import { useTranslations } from "next-intl";
 import { useDebouncedValue } from "@/shared/lib/use-debounced-value";
 import { useTopics, usePlan } from "@/features/topics/api";
 import { useDocumentStatusGuard } from "@/entities/document";
-import { ApiError } from "@/shared/api/errors";
+import { useApiErrorMessage } from "@/shared/api";
+import {
+  collectLeafTopicIds,
+  findTopicById,
+  toggleTopicSelection,
+} from "../model/tree";
 import { TopicTree } from "./TopicTree";
 import { TopicSummary } from "./TopicSummary";
 import { ActionLink } from "@/shared/ui/action-link/ActionLink";
 import { PageShell } from "@/shared/ui/page-shell/PageShell";
 import { Surface } from "@/shared/ui/surface/Surface";
-import type { TopicNodeOut } from "@/entities/document";
 import styles from "./TopicsFeature.module.css";
-
-type TopicNode = TopicNodeOut;
 
 export function TopicsFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("topics");
@@ -25,17 +27,39 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-
+  const [selection, setSelection] = useState(
+    () => new Set(searchParams.get("topics")?.split(","))
+  );
   const topicsQuery = useTopics(documentId);
-  const debouncedSelectedIds = useDebouncedValue<string[]>(
-    Array.from(selectedIds),
-    300
+  const topicsError = useApiErrorMessage(topicsQuery.error);
+  const topics = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
+  const leafIds = useMemo(() => collectLeafTopicIds(topics), [topics]);
+  const selectedIds = useMemo(
+    () => new Set([...selection].filter((id) => leafIds.has(id))),
+    [leafIds, selection]
   );
-  const planQuery = usePlan(
-    documentId,
-    debouncedSelectedIds.length > 0 ? debouncedSelectedIds : null
+  const selectionKey = useMemo(
+    () => [...selectedIds].sort().join(","),
+    [selectedIds]
   );
+  const debouncedKey = useDebouncedValue(selectionKey, 300);
+  const planTopicIds = useMemo(
+    () => (debouncedKey ? debouncedKey.split(",") : null),
+    [debouncedKey]
+  );
+  const planQuery = usePlan(documentId, planTopicIds);
+  const planError = useApiErrorMessage(planQuery.error);
+
+  const isCurrentSelection = selectionKey === debouncedKey;
+  const hasSelection = selectedIds.size > 0;
+  const planLoading =
+    hasSelection &&
+    (!isCurrentSelection || planQuery.isPending || planQuery.isFetching);
+  const plan =
+    hasSelection && isCurrentSelection && planQuery.isSuccess && !planLoading
+      ? planQuery.data
+      : undefined;
+  const canProceed = !!plan && plan.cost <= plan.available;
 
   // Centralized status guard - topics step allows 'parsed' status
   const {
@@ -47,77 +71,34 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     currentStep: "topics",
   });
 
-  // Use topicsQuery.data directly for memoization to avoid new array reference each render
-  const memoizedTopics: TopicNode[] = useMemo(
-    () => topicsQuery.data ?? [],
-    [topicsQuery.data]
-  );
-
-  // Derive selected count from plan (server-authoritative)
-  const selectedCount = planQuery.data?.cost ?? 0;
-  const isOverQuota = planQuery.data
-    ? planQuery.data.cost > planQuery.data.available
-    : false;
-  const canProceed = selectedCount > 0 && !isOverQuota && !planQuery.isLoading;
-
-  // Use memoizedTopics for all references to avoid type issues
-  const topics = memoizedTopics;
-
-  // Show quota_exceeded error if coming from questions page
   const showQuotaError = searchParams.get("error") === "quota_exceeded";
 
-  const handleNext = useCallback(() => {
+  const handleNext = () => {
     if (!canProceed) return;
-
-    const selectedTopicIds = Array.from(selectedIds);
-    const encodedTopics = encodeURIComponent(selectedTopicIds.join(","));
+    const encodedTopics = encodeURIComponent(selectionKey);
+    const currentUrl = new URL(window.location.href);
+    currentUrl.searchParams.set("topics", selectionKey);
+    currentUrl.searchParams.delete("error");
+    window.history.replaceState(null, "", currentUrl);
     router.push(`/documents/${documentId}/questions?topics=${encodedTopics}`);
-  }, [canProceed, documentId, router, selectedIds]);
+  };
 
-  const handleTopicToggle = useCallback(
-    (id: string, checked: boolean) => {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        if (checked) {
-          // We need to add all descendants - use the topics tree
-          const topic = findTopicById(memoizedTopics, id);
-          if (topic) {
-            const allIds = collectAllIds(topic);
-            for (const topicId of allIds) {
-              next.add(topicId);
-            }
-          }
-        } else {
-          // Remove all descendants
-          const topic = findTopicById(memoizedTopics, id);
-          if (topic) {
-            const allIds = collectAllIds(topic);
-            for (const topicId of allIds) {
-              next.delete(topicId);
-            }
-          }
-        }
-        return next;
-      });
-    },
-    [memoizedTopics]
-  );
-
-  const handleSelectAll = useCallback(() => {
-    const allIds = collectAllIdsArray(memoizedTopics);
-    setSelectedIds(new Set(allIds));
-  }, [memoizedTopics]);
-
-  const handleDeselectAll = useCallback(() => {
-    setSelectedIds(new Set());
-  }, []);
+  const handleTopicToggle = (id: string, checked: boolean) => {
+    const topic = findTopicById(topics, id);
+    if (topic) {
+      setSelection((previous) =>
+        toggleTopicSelection(previous, topic, checked)
+      );
+    }
+  };
 
   const handleRetryTopics = useCallback(() => {
     void topicsQuery.refetch();
   }, [topicsQuery]);
 
-  // Loading state
-  if (isLoading) {
+  if (guardRedirected) return null;
+
+  if (isLoading || topicsQuery.isPending) {
     return (
       <PageShell title={t("title")}>
         <TopicsSkeleton tCommon={tCommon} />
@@ -127,16 +108,11 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
 
   // Error state for topics
   if (topicsQuery.isError) {
-    const message =
-      topicsQuery.error instanceof ApiError
-        ? tErrors(topicsQuery.error.code)
-        : tErrors("unknown_error");
-
     return (
       <PageShell title={t("title")}>
         <Surface>
           <div className={styles.errorState} role="alert">
-            <p className={styles.errorMessage}>{message}</p>
+            <p className={styles.errorMessage}>{topicsError}</p>
             <button
               type="button"
               className={styles.retryButton}
@@ -190,23 +166,18 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     );
   }
 
-  if (guardRedirected) {
-    return null;
-  }
-
   return (
     <PageShell
       title={t("title")}
       actions={
-        <ActionLink
-          href={`/documents/${documentId}/questions?topics=${encodeURIComponent(Array.from(selectedIds).join(","))}`}
-          variant="primary"
+        <button
+          type="button"
+          className={styles.proceedButton}
           onClick={handleNext}
-          disabled={!canProceed || planQuery.isLoading}
-          aria-disabled={!canProceed || planQuery.isLoading}
+          disabled={!canProceed}
         >
-          {planQuery.isLoading ? tCommon("loading") : tCommon("next")}
-        </ActionLink>
+          {tCommon("next")}
+        </button>
       }
     >
       <Surface title={t("planPreviewTitle")}>
@@ -215,16 +186,20 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
             <button
               type="button"
               className={styles.toolbarButton}
-              onClick={handleSelectAll}
-              disabled={selectedCount === topics.length}
+              onClick={() => {
+                setSelection(leafIds);
+              }}
+              disabled={selectedIds.size === leafIds.size}
             >
               {t("selectAll")}
             </button>
             <button
               type="button"
               className={styles.toolbarButton}
-              onClick={handleDeselectAll}
-              disabled={selectedCount === 0}
+              onClick={() => {
+                setSelection(new Set());
+              }}
+              disabled={!hasSelection}
             >
               {t("deselectAll")}
             </button>
@@ -235,15 +210,21 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
           topics={topics}
           selectedIds={selectedIds}
           onToggle={handleTopicToggle}
-          disabled={planQuery.isLoading}
         />
       </Surface>
 
       <TopicSummary
-        plan={planQuery.data ?? null}
-        planLoading={planQuery.isLoading}
-        planError={planQuery.isError}
-        hasSelection={selectedCount > 0}
+        plan={plan ?? null}
+        planLoading={planLoading}
+        planError={
+          hasSelection && isCurrentSelection && planQuery.isError
+            ? planError
+            : null
+        }
+        selectedCount={selectedIds.size}
+        onRetry={() => {
+          void planQuery.refetch();
+        }}
       />
 
       {showQuotaError && (
@@ -253,34 +234,6 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
       )}
     </PageShell>
   );
-}
-
-// Helper functions
-function findTopicById(topics: TopicNode[], id: string): TopicNode | undefined {
-  for (const topic of topics) {
-    if (topic.id === id) return topic;
-    if (topic.children.length > 0) {
-      const found = findTopicById(topic.children, id);
-      if (found) return found;
-    }
-  }
-  return undefined;
-}
-
-function collectAllIds(node: TopicNode): string[] {
-  const ids: string[] = [node.id];
-  for (const child of node.children) {
-    ids.push(...collectAllIds(child));
-  }
-  return ids;
-}
-
-function collectAllIdsArray(topics: TopicNode[]): string[] {
-  const ids: string[] = [];
-  for (const topic of topics) {
-    ids.push(...collectAllIds(topic));
-  }
-  return ids;
 }
 
 function TopicsSkeleton({

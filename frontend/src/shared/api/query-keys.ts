@@ -2,11 +2,14 @@
 export const qk = {
   me: ["me"] as const,
   quota: ["me", "quota"] as const,
+  materialsPrefix: ["materials"] as const,
   materials: (filter: "mine" | "shared" = "mine") =>
     ["materials", filter] as const,
   document: (documentId: string) => ["document", documentId] as const,
   documentTopics: (documentId: string) =>
     ["document", documentId, "topics"] as const,
+  documentPlan: (documentId: string | null, sortedTopicIds: string[]) =>
+    ["document", documentId, "plan", sortedTopicIds] as const,
   documentParts: (documentId: string) =>
     ["document", documentId, "parts"] as const,
   part: (partId: string) => ["part", partId] as const,

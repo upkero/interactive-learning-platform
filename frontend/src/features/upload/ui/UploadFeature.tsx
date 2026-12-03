@@ -9,7 +9,7 @@ export function UploadFeature() {
   const docId = searchParams.get("document");
 
   if (docId) {
-    return <ParsingCard documentId={docId} />;
+    return <ParsingCard key={docId} documentId={docId} />;
   }
 
   return <UploadDropzone />;

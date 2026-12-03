@@ -9,7 +9,7 @@ export {
   type PlannedPartOut,
 } from "./api";
 export {
-  collectAllTopicIds,
+  collectLeafTopicIds,
   getTopicSelectionState,
   toggleTopicSelection,
   getVisibleNodes,

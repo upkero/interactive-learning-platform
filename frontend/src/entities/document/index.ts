@@ -48,3 +48,5 @@ export {
   isFinalEvent,
   parseSseEvent,
 } from "./model/events";
+
+export { useDocumentPlan } from "./model/useDocumentPlan";

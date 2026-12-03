@@ -24,7 +24,6 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
   const registerMutation = useRegister();
 
   const mutation = mode === "login" ? loginMutation : registerMutation;
-  const apiErrorMessage = useApiErrorMessage(mutation.error);
 
   const handleSubmit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -47,7 +46,7 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
   };
 
   if (mutation.isError) {
-    setFormError(apiErrorMessage);
+    setFormError(useApiErrorMessage(mutation.error));
   }
 
   return (

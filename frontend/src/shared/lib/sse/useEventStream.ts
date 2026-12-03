@@ -16,6 +16,8 @@ export interface UseEventStreamOptions<T = unknown> {
   enabled?: boolean;
   eventTypes?: string[];
   onEvent?: (message: SseEventMessage<T>) => void;
+  onConnectionFailure?: () => void;
+  maxReconnectAttempts?: number;
   maxBackoffMs?: number;
   initialBackoffMs?: number;
 }
@@ -38,6 +40,8 @@ export function useEventStream<T = unknown>({
   enabled = true,
   eventTypes = [...CONTRACT_EVENT_TYPES],
   onEvent,
+  onConnectionFailure,
+  maxReconnectAttempts = Infinity,
   maxBackoffMs = 30_000,
   initialBackoffMs = 1_000,
 }: UseEventStreamOptions<T>) {
@@ -51,6 +55,8 @@ export function useEventStream<T = unknown>({
   const isTerminalRef = useRef(false);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
+  const onConnectionFailureRef = useRef(onConnectionFailure);
+  onConnectionFailureRef.current = onConnectionFailure;
   const eventTypesRef = useRef(eventTypes);
   eventTypesRef.current = eventTypes;
 
@@ -143,21 +149,33 @@ export function useEventStream<T = unknown>({
         return;
       }
 
+      onConnectionFailureRef.current?.();
+      retryAttemptRef.current += 1;
+      if (retryAttemptRef.current >= maxReconnectAttempts) {
+        setStatus("closed");
+        return;
+      }
+
       setStatus("reconnecting");
       // Exponential backoff with ±20% jitter
       const baseDelay = Math.min(
         maxBackoffMs,
-        initialBackoffMs * 2 ** retryAttemptRef.current
+        initialBackoffMs * 2 ** (retryAttemptRef.current - 1)
       );
       const jitter = baseDelay * 0.2 * (Math.random() * 2 - 1); // ±20%
       const delay = Math.min(maxBackoffMs, Math.max(0, baseDelay + jitter));
-      retryAttemptRef.current += 1;
-
       timerRef.current = setTimeout(() => {
         connect();
       }, delay);
     };
-  }, [url, enabled, cleanup, initialBackoffMs, maxBackoffMs]);
+  }, [
+    url,
+    enabled,
+    cleanup,
+    initialBackoffMs,
+    maxBackoffMs,
+    maxReconnectAttempts,
+  ]);
 
   useEffect(() => {
     if (!url || !enabled) {
@@ -173,5 +191,10 @@ export function useEventStream<T = unknown>({
     };
   }, [url, enabled, connect, cleanup]);
 
-  return { status, lastEventId, close: cleanup };
+  const reconnect = useCallback(() => {
+    retryAttemptRef.current = 0;
+    connect();
+  }, [connect]);
+
+  return { status, lastEventId, close: cleanup, reconnect };
 }

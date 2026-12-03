@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "@/shared/i18n/navigation-client";
 import { useDocument } from "../model/useDocument";
-import { isApiError } from "@/shared/api/errors";
 import type { MaterialStatus } from "./types";
 import {
   getRedirectForStatus,
@@ -63,18 +62,20 @@ export function useDocumentStatusGuard({
   const { data: document, isLoading, error } = useDocument(documentId);
 
   const status = document?.status ?? null;
-  const hasRedirectedRef = useRef(false);
+  const isFailedParse = status === "failed" && !!document?.error_code;
+  const redirectStep =
+    status === null || (isFailedParse && currentStep === "upload")
+      ? null
+      : isFailedParse && currentStep === "questions"
+        ? "topics"
+        : getRedirectForStatus(status, currentStep);
+  const redirectRef = useRef<string | null>(null);
 
   // Check if redirect is needed and perform it
   useEffect(() => {
-    if (isLoading || !document || hasRedirectedRef.current) return;
-
-    const redirectStep = getRedirectForStatus(document.status, currentStep);
+    if (isLoading || !document) return;
 
     if (redirectStep) {
-      hasRedirectedRef.current = true;
-      onRedirect?.(currentStep, redirectStep);
-
       // For 'done' status, redirect to first published part or materials
       let targetRoute: string;
       if (redirectStep === "document" && document.status === "done") {
@@ -90,14 +91,20 @@ export function useDocumentStatusGuard({
         targetRoute = getRouteForStep(redirectStep, documentId);
       }
 
+      if (redirectRef.current === targetRoute) return;
+      redirectRef.current = targetRoute;
+      onRedirect?.(currentStep, redirectStep);
       if (useReplace) {
         router.replace(targetRoute);
       } else {
         router.push(targetRoute);
       }
+    } else {
+      redirectRef.current = null;
     }
   }, [
     document,
+    redirectStep,
     isLoading,
     currentStep,
     documentId,
@@ -106,15 +113,11 @@ export function useDocumentStatusGuard({
     useReplace,
   ]);
 
-  // Handle error states (404, 403, etc.) using isApiError and error.code/error.status
-  const isNotFound = isApiError(error) && error.code === "document_not_found";
-  const isForbidden = isApiError(error) && error.status === 403;
-
   return {
     status,
     isLoading,
-    error: isNotFound || isForbidden ? error : null,
-    hasRedirected: hasRedirectedRef.current,
+    error,
+    hasRedirected: redirectStep !== null,
   };
 }
 

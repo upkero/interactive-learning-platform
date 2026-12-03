@@ -78,7 +78,6 @@ export function PartCards({ parts }: { parts: PartCardProps["part"][] }) {
             <div
               className={styles.partProgress}
               role="progressbar"
-              aria-valuenow={0}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-label={statusConfig[part.status].label}
@@ -95,9 +94,13 @@ export function PartCards({ parts }: { parts: PartCardProps["part"][] }) {
             </div>
           )}
 
-          {part.status === "failed" && part.errorCode && (
+          {part.status === "failed" && (
             <div className={styles.partError} role="alert">
-              <p className={styles.partErrorText}>{tErrors(part.errorCode)}</p>
+              {part.errorCode && tErrors.has(part.errorCode) && (
+                <p className={styles.partErrorText}>
+                  {tErrors(part.errorCode)}
+                </p>
+              )}
               <p className={styles.partErrorHint}>{t("partFailedHint")}</p>
             </div>
           )}

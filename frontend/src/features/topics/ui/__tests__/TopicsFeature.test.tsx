@@ -10,10 +10,7 @@ import {
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { TopicsFeature } from "../TopicsFeature";
-import { useTopics, usePlan } from "@/features/topics/api";
-import { useDocumentStatusGuard } from "@/entities/document";
-import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
-import { ApiError } from "@/shared/api/errors";
+import { usePlan } from "@/features/topics/api";
 
 // Hoisted mocks to ensure they're applied before imports
 const {
@@ -155,186 +152,129 @@ describe("TopicsFeature", () => {
     mockUsePlan.mockReturnValue({
       data: mockPlan,
       isLoading: false,
+      isSuccess: true,
       isError: false,
       error: null,
     });
   });
 
   afterEach(() => {
-    vi.resetAllMocks();
     cleanup();
+    vi.useRealTimers();
+    vi.resetAllMocks();
+    window.history.replaceState(null, "", "/");
   });
 
   function renderComponent() {
     return renderWithIntl(<TopicsFeature documentId="doc-123" />);
   }
 
-  describe("Debounced plan loading", () => {
-    it("should call usePlan with debounced topic IDs", async () => {
-      renderComponent();
+  async function advanceTime(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
 
-      // Wait for initial render
-      await waitFor(() => {
-        expect(usePlan).toHaveBeenCalledWith("doc-123", null);
-      });
-
-      // Select a topic - use getAllByRole since there are multiple "topic 1" checkboxes
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const parentCheckbox = checkboxes[0];
-      await act(async () => {
-        fireEvent.click(parentCheckbox);
-      });
-
-      // Wait for debounce (300ms)
-      await waitFor(
-        () => {
-          expect(usePlan).toHaveBeenCalledWith("doc-123", [
-            "topic-1",
-            "topic-1-1",
-            "topic-1-2",
-          ]);
-        },
-        { timeout: 1000 }
-      );
+  it("blocks the old affordable plan immediately and keeps blocking when the new plan is over quota", async () => {
+    vi.useFakeTimers();
+    let planBReady = false;
+    mockUsePlan.mockImplementation((_documentId, ids: string[] | null) => {
+      if (!ids) return { isPending: true };
+      if (ids.length === 1) return { data: mockPlan, isSuccess: true };
+      return planBReady
+        ? { data: { cost: 15, available: 10, parts: [] }, isSuccess: true }
+        : { isPending: true, isFetching: true };
     });
 
-    it("should display cost and parts from plan response, not client-side calculation", async () => {
-      renderComponent();
+    const view = renderComponent();
+    const next = screen.getByRole("button", { name: "Next" });
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Topic 2/ }));
+    await advanceTime(300);
+    expect(next).toBeEnabled();
+    expect(screen.getByText("Part 1")).toBeInTheDocument();
 
-      // Wait for plan to load
-      await waitFor(() => {
-        // The cost is displayed in both label and value, so use getAllByText and check at least one exists
-        expect(screen.getAllByText("Cost: 2").length).toBeGreaterThan(0);
-        expect(screen.getAllByText("Selected: 2 (2)").length).toBeGreaterThan(
-          0
-        );
-      });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Topic 1" }));
+    expect(next).toBeDisabled();
+    fireEvent.click(next);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(screen.queryByText("Part 1")).not.toBeInTheDocument();
 
-      // Verify parts are rendered from plan
-      await waitFor(() => {
-        expect(screen.getByText("Part 1")).toBeInTheDocument();
-        expect(screen.getByText("Part 2")).toBeInTheDocument();
-      });
-    });
+    await advanceTime(300);
+    expect(usePlan).toHaveBeenLastCalledWith("doc-123", [
+      "topic-1-1",
+      "topic-1-2",
+      "topic-2",
+    ]);
+    expect(next).toBeDisabled();
+    planBReady = true;
+    view.rerender(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <TopicsFeature documentId="doc-123" />
+      </NextIntlClientProvider>
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      messages.topics.quotaWarning
+    );
+    fireEvent.click(next);
+    expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
-  describe("Quota exceeded handling", () => {
-    it("should disable Next button when plan cost exceeds quota", async () => {
-      mockUsePlan.mockReturnValue({
-        data: { cost: 15, available: 10, parts: [] },
-        isLoading: false,
-        isError: false,
-        error: null,
-      });
-
-      renderComponent();
-
-      await waitFor(() => {
-        // When quota is exceeded, the ActionLink renders as a span with aria-disabled="true"
-        const nextText = screen.getByText("Next");
-        const disabledNext = nextText.closest('[aria-disabled="true"]');
-        expect(disabledNext).toBeInTheDocument();
-        // Find the warning by its role="alert" attribute
-        expect(screen.getByRole("alert")).toBeInTheDocument();
-      });
-    });
+  it("keeps the debounce deadline and stays idle when the selection is unchanged", async () => {
+    vi.useFakeTimers();
+    const view = renderComponent();
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    await advanceTime(150);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    view.rerender(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <TopicsFeature documentId="doc-123" />
+      </NextIntlClientProvider>
+    );
+    await advanceTime(150);
+    expect(usePlan).toHaveBeenLastCalledWith("doc-123", [
+      "topic-1-1",
+      "topic-1-2",
+      "topic-2",
+    ]);
+    const renderCount = mockUsePlan.mock.calls.length;
+    await advanceTime(900);
+    expect(mockUsePlan).toHaveBeenCalledTimes(renderCount);
   });
 
-  describe("Keyboard navigation in TopicTree", () => {
-    it("should expand parent topic on ArrowDown (or ArrowRight)", async () => {
-      renderComponent();
-
-      // Focus first checkbox (parent topic 1)
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const firstCheckbox = checkboxes[0];
-      firstCheckbox.focus();
-
-      // Press ArrowRight to expand (ArrowDown might also expand)
-      await act(async () => {
-        fireEvent.keyDown(firstCheckbox, { key: "ArrowRight" });
-      });
-
-      // Children should be visible
-      await waitFor(() => {
-        const childCheckboxes = screen.getAllByRole("checkbox", {
-          name: /topic 1.1/i,
-        });
-        expect(childCheckboxes.length).toBeGreaterThan(0);
-        expect(childCheckboxes[0]).toBeInTheDocument();
-      });
-    });
-
-    it("should expand/collapse with ArrowRight/ArrowLeft", async () => {
-      renderComponent();
-
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const firstCheckbox = checkboxes[0];
-      firstCheckbox.focus();
-
-      // ArrowRight should expand
-      await act(async () => {
-        fireEvent.keyDown(firstCheckbox, { key: "ArrowRight" });
-      });
-
-      // Children should be visible
-      await waitFor(() => {
-        const childCheckboxes = screen.getAllByRole("checkbox", {
-          name: /topic 1.1/i,
-        });
-        expect(childCheckboxes.length).toBeGreaterThan(0);
-        expect(childCheckboxes[0]).toBeInTheDocument();
-      });
-
-      // ArrowLeft should collapse
-      await act(async () => {
-        fireEvent.keyDown(firstCheckbox, { key: "ArrowLeft" });
-      });
-
-      // Children should be hidden again
-      await waitFor(() => {
-        const childCheckboxes = screen.queryAllByRole("checkbox", {
-          name: /topic 1.1/i,
-        });
-        // After collapse, the children might not be in the document or might be hidden
-        // The test just verifies the expand/collapse behavior works
-      });
-    });
+  it("moves keyboard focus, toggles leaves, and derives the parent's mixed state", () => {
+    renderComponent();
+    const parent = screen.getByRole("checkbox", { name: "Topic 1" });
+    const firstChild = screen.getByRole("checkbox", { name: /^Topic 1.1/ });
+    act(() => parent.focus());
+    fireEvent.keyDown(parent, { key: "ArrowDown" });
+    expect(firstChild).toHaveFocus();
+    fireEvent.keyDown(firstChild, { key: " " });
+    expect(firstChild).toBeChecked();
+    expect(parent).toBePartiallyChecked();
+    fireEvent.keyDown(firstChild, { key: "ArrowLeft" });
+    expect(parent).toHaveFocus();
+    fireEvent.keyDown(parent, { key: "ArrowLeft" });
+    expect(firstChild).not.toBeVisible();
   });
 
-  describe("Navigation", () => {
-    it("should navigate to questions page with selected topics on Next click", async () => {
-      renderComponent();
-
-      // Select the parent topic (Topic 1)
-      const checkboxes = screen.getAllByRole("checkbox", { name: /topic 1/i });
-      const parentCheckbox = checkboxes[0];
-      await act(async () => {
-        fireEvent.click(parentCheckbox);
-      });
-
-      // Wait for plan to load
-      await waitFor(() => {
-        expect(usePlan).toHaveBeenCalledWith("doc-123", [
-          "topic-1",
-          "topic-1-1",
-          "topic-1-2",
-        ]);
-      });
-
-      // Click Next - the action button is a link with "Next" text
-      const nextLinks = screen.getAllByRole("link", { name: /next/i });
-      const nextButton = nextLinks[nextLinks.length - 1];
-      await act(async () => {
-        fireEvent.click(nextButton);
-      });
-
-      // Should navigate to questions with topics param
-      await waitFor(() => {
-        expect(mockRouter.push).toHaveBeenCalledWith(
-          "/documents/doc-123/questions?topics=topic-1%2Ctopic-1-1%2Ctopic-1-2"
-        );
-      });
-    });
+  it("uses the server plan and sends only the selected leaf IDs to the questions route", async () => {
+    vi.useFakeTimers();
+    renderComponent();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Topic 1" }));
+    await advanceTime(300);
+    expect(usePlan).toHaveBeenLastCalledWith("doc-123", [
+      "topic-1-1",
+      "topic-1-2",
+    ]);
+    expect(screen.getAllByText("Cost: 2").length).toBeGreaterThan(0);
+    expect(screen.getByText("Selected: 2 (2)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(mockRouter.push).toHaveBeenCalledWith(
+      "/documents/doc-123/questions?topics=topic-1-1%2Ctopic-1-2"
+    );
+    expect(new URLSearchParams(location.search).get("topics")).toBe(
+      "topic-1-1,topic-1-2"
+    );
   });
 
   describe("Empty topics", () => {
@@ -359,7 +299,7 @@ describe("TopicsFeature", () => {
       });
 
       // Should NOT have a Next button (only Back button)
-      const nextButtons = screen.queryAllByRole("link", { name: /next/i });
+      const nextButtons = screen.queryAllByRole("button", { name: /next/i });
       expect(nextButtons).toHaveLength(0);
 
       // Should have a Back button
