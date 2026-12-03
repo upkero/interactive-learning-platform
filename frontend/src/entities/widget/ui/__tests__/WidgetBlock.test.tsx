@@ -30,6 +30,14 @@ const config = {
   primitive_id: "graph",
   params: { label: "Interactive graph" },
 } satisfies Widget;
+const code = {
+  status: "ready",
+  kind: "code",
+  widget_id: widgetId,
+  title: "Code",
+  compiled_js: "export default function Widget() { return null; }",
+  mode: "watch",
+} satisfies Widget;
 
 function renderWidget(widget: Widget, images = {}) {
   const renderActions = vi.fn(() => <button type="button">Report</button>);
@@ -46,7 +54,10 @@ function renderWidget(widget: Widget, images = {}) {
   return { ...view, renderActions };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe("WidgetBlock", () => {
   it("renders a validated primitive and passes the widget ID to report actions", () => {
@@ -68,14 +79,51 @@ describe("WidgetBlock", () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  it("does not start a code iframe while the shared host dependency is pending", () => {
-    const { container } = renderWidget({
-      status: "ready",
-      kind: "code",
-      widget_id: widgetId,
-      title: "Code",
-      compiled_js: "export default 1",
-    });
+  it("keeps the code fallback by default even if a host is configured", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_ENABLE_WIDGET_PREVIEW", "");
+    vi.stubEnv("NEXT_PUBLIC_WIDGET_HOST_URL", "http://127.0.0.1:4322");
+    const { container } = renderWidget(code);
+    expect(screen.getByText(messages.viewer.widgetFallback)).toBeVisible();
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it.each([
+    undefined,
+    "https://disallowed.example",
+    "http://127.0.0.1:4322/?x=1",
+  ])(
+    "keeps the code fallback if the preview host %s is absent or invalid",
+    (origin) => {
+      vi.stubEnv("NODE_ENV", "development");
+      vi.stubEnv("NEXT_PUBLIC_ENABLE_WIDGET_PREVIEW", "true");
+      vi.stubEnv("NEXT_PUBLIC_WIDGET_HOST_URL", origin);
+      const { container } = renderWidget(code);
+      expect(screen.getByText(messages.viewer.widgetFallback)).toBeVisible();
+      expect(container.querySelector("iframe")).toBeNull();
+    }
+  );
+
+  it("boots a sandboxed code frame on the separate preview host", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_ENABLE_WIDGET_PREVIEW", "true");
+    vi.stubEnv("NEXT_PUBLIC_WIDGET_HOST_URL", "http://127.0.0.1:4322/");
+    const { renderActions } = renderWidget(code);
+    const frame = screen.getByTitle("Code");
+    expect(frame).toHaveAttribute("src", "http://127.0.0.1:4322/host.html");
+    expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+    expect(frame).toHaveAttribute("referrerPolicy", "no-referrer");
+    expect(renderActions).toHaveBeenCalledWith(widgetId, "part-1");
+  });
+
+  it.each([
+    ["development", window.location.origin],
+    ["production", "http://127.0.0.1:4322"],
+  ])("fails closed in %s with host %s", (environment, origin) => {
+    vi.stubEnv("NODE_ENV", environment);
+    vi.stubEnv("NEXT_PUBLIC_ENABLE_WIDGET_PREVIEW", "true");
+    vi.stubEnv("NEXT_PUBLIC_WIDGET_HOST_URL", origin);
+    const { container } = renderWidget(code);
     expect(screen.getByText(messages.viewer.widgetFallback)).toBeVisible();
     expect(container.querySelector("iframe")).toBeNull();
   });

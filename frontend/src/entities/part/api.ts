@@ -18,11 +18,12 @@ export function usePart(partId: string | null) {
   return useQuery({
     queryKey: partId ? qk.part(partId) : ["part", "null"],
     enabled: !!partId,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!partId) throw new Error("Part ID is required");
       return unwrap(
         apiClient.GET("/api/v1/parts/{part_id}", {
           params: { path: { part_id: partId } },
+          signal,
         })
       );
     },

@@ -9,6 +9,7 @@ import en from "@grasp/primitives/i18n/en.json";
 import ru from "@grasp/primitives/i18n/ru.json";
 import { WidgetPending } from "./WidgetPending";
 import { WidgetFallback } from "./WidgetFallback";
+import { CodeWidgetFrame } from "./CodeWidgetFrame";
 import type { ConfigWidget, Widget } from "../model";
 import type { ImageOut } from "@/entities/part";
 import styles from "./WidgetBlock.module.css";
@@ -68,10 +69,14 @@ export function WidgetBlock({
   let content = fallback;
   if (widget.status === "pending") {
     content = <WidgetPending title={widget.title} />;
-  } else if (widget.status === "ready" && widget.kind === "config") {
-    content = <ConfigWidgetRenderer widget={widget} fallback={fallback} />;
+  } else if (widget.status === "ready") {
+    content =
+      widget.kind === "config" ? (
+        <ConfigWidgetRenderer widget={widget} fallback={fallback} />
+      ) : (
+        <CodeWidgetFrame widget={widget} fallback={fallback} />
+      );
   }
-  // Code widgets use the fallback until the shared widget-host is released in PR #35.
 
   return (
     <figure className={styles.figure} aria-labelledby={titleId}>

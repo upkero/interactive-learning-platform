@@ -9,6 +9,7 @@
     "./core": "./src/core/index.ts",
     "./registry": "./src/registry.ts",
     "./core/labels": "./src/core/labels.ts",
+    "./widget-protocol": "./src/widget-protocol.ts",
     "./i18n/en.json": "./src/i18n/en.json",
     "./i18n/ru.json": "./src/i18n/ru.json"
   },
