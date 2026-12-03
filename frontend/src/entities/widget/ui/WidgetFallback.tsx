@@ -19,17 +19,19 @@ export function WidgetFallback({
 }: WidgetFallbackProps) {
   const t = useTranslations("viewer");
 
-  if (fallback?.type === "image" && Object.hasOwn(images, fallback.image_id)) {
-    const image = images[fallback.image_id];
-    return (
-      <figure className={styles.figure} role="img" aria-label={title}>
-        <PartImage image={image} />
-        <figcaption className={styles.caption}>
-          <span className={styles.title}>{title}</span>
-          <p>{t("widgetFallback")}</p>
-        </figcaption>
-      </figure>
-    );
+  if (fallback?.type === "image") {
+    const image =
+      Object.values(images).find(({ image_id }) => image_id === fallback.image_id) ??
+      (Object.hasOwn(images, fallback.image_id) ? images[fallback.image_id] : undefined);
+    const url = fallback.url ?? image?.url;
+    if (url) {
+      return (
+        <div className={styles.figure}>
+          <PartImage image={{ image_id: image?.image_id ?? fallback.image_id, url, caption: image?.caption ?? title }} />
+          <p className={styles.caption}>{t("widgetFallback")}</p>
+        </div>
+      );
+    }
   }
 
   if (fallback?.type === "text") {

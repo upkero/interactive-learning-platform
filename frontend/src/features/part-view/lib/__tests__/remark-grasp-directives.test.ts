@@ -1,15 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkDirective from "remark-directive";
-import { remarkGraspDirectives } from "../remark-grasp-directives";
+import { remarkGraspDirectives, type DirectiveReferences } from "../remark-grasp-directives";
 
-function renderMarkdown(markdown: string) {
+function renderMarkdown(markdown: string, references?: DirectiveReferences) {
   return renderToStaticMarkup(
     createElement(ReactMarkdown, {
       children: markdown,
-      remarkPlugins: [remarkDirective, remarkGraspDirectives],
+      remarkPlugins: [remarkDirective, [remarkGraspDirectives, references]],
       skipHtml: true,
     })
   );
@@ -26,11 +26,20 @@ describe("remarkGraspDirectives", () => {
     );
   });
 
-  it("drops consecutive invalid directives without skipping the following widget", () => {
-    const html = renderMarkdown(
-      '::unknown{ref="x"}\n\n::image{}\n\n::widget{ref="good"}'
-    );
-    expect(html).toBe('<grasp-widget data-key="good"></grasp-widget>');
+  it("drops invalid directives and warns without skipping the following widget", () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const html = renderMarkdown(
+        '::unknown{ref="x"}\n\n::image{}\n\n::widget{ref="missing"}\n\n::widget{ref="good"}',
+        { widget: (ref) => ref === "good", image: () => false, quiz: () => false }
+      );
+      expect(html).toBe('<grasp-widget data-key="good"></grasp-widget>');
+      expect(warning.mock.calls.map(([, detail]) => detail.reason)).toEqual([
+        "unknown_directive", "missing_reference", "unresolved_reference",
+      ]);
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it("discards raw HTML and unsafe link targets", () => {

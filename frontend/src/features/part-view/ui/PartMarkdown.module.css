@@ -131,3 +131,10 @@
   font-size: var(--g-text-sm);
   text-align: center;
 }
+
+.sourceLink {
+  display: inline-block;
+  margin-bottom: var(--g-space-3);
+  color: var(--g-color-primary);
+  font-size: var(--g-text-sm);
+}

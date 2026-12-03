@@ -128,8 +128,6 @@ export function PartView({
   const isOwner = document?.role === "owner";
   const hasHeadings = Boolean(markdown) && headings.length > 0;
   const hasTOC = documentParts.length > 1 || hasHeadings;
-  const sourceUrl = document?.source_url;
-  const hasSource = sourceUrl && /^https?:\/\//i.test(sourceUrl);
 
   return (
     <PageShell
@@ -256,6 +254,8 @@ export function PartView({
                 renderQuiz={renderQuiz}
                 renderWidgetActions={renderWidgetActions}
                 partId={partId}
+                sections={sections}
+                sourceUrl={document?.source_url}
                 onHeadings={setHeadings}
               />
             )}
@@ -274,42 +274,6 @@ export function PartView({
                       <span className={styles.keyTermName}>{term}</span>
                     </li>
                   ))}
-                </ul>
-              </section>
-            )}
-
-            {sections.length > 0 && hasSource && (
-              <section
-                className={styles.sources}
-                aria-labelledby="sources-heading"
-              >
-                <h2 id="sources-heading" className={styles.sourcesTitle}>
-                  {t("sourcesTitle")}
-                </h2>
-                <ul className={styles.sourcesList} role="list">
-                  {sections.map((section) => {
-                    const page = section.page;
-                    const href =
-                      page != null &&
-                      /\.pdf(?:[?#]|$)/i.test(sourceUrl) &&
-                      !sourceUrl.includes("#")
-                        ? `${sourceUrl}#page=${String(page)}`
-                        : sourceUrl;
-                    return (
-                      <li key={section.anchor} className={styles.sourceItem}>
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={styles.sourceLink}
-                        >
-                          {page == null
-                            ? section.title
-                            : t("sourcePage", { page })}
-                        </a>
-                      </li>
-                    );
-                  })}
                 </ul>
               </section>
             )}

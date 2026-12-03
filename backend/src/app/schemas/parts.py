@@ -45,6 +45,7 @@ QuizOut = Annotated[ChoiceQuiz | OrderingQuiz | NumericQuiz, Field(discriminator
 class ImageFallback(PublicModel):
     type: Literal["image"]
     image_id: str
+    url: str | None = Field(default=None, description="Presigned image URL, resolved when the part is read.")
 
 
 class TextFallback(PublicModel):

@@ -20,18 +20,22 @@ interface WidgetBlockProps {
   partId: string;
 }
 
-function ConfigWidgetRenderer({ widget }: { widget: ConfigWidget }) {
+function ConfigWidgetRenderer({ widget, fallback }: { widget: ConfigWidget; fallback: React.ReactNode }) {
   const locale = useLocale();
   const definition = getPrimitive(widget.primitive_id);
   const mode = MODES.find((candidate) => candidate === widget.mode);
   if (!definition || !mode || !definition.modes.includes(mode)) {
-    throw new Error("Unsupported widget primitive or mode");
+    return fallback;
   }
-  const Component: ComponentType<PrimitiveProps<unknown>> =
-    definition.component;
-  const params: unknown = definition.paramsSchema.parse(widget.params);
+  const parsed = definition.paramsSchema.safeParse(widget.params);
+  if (!parsed.success) return fallback;
+
+  const Component: ComponentType<PrimitiveProps<unknown>> = definition.component;
+  const params: unknown = parsed.data;
   return (
-    <Component params={params} mode={mode} labels={locale === "ru" ? ru : en} />
+    <ErrorBoundary fallback={fallback} resetKeys={[widget]}>
+      <Component params={params} mode={mode} labels={locale === "ru" ? ru : en} />
+    </ErrorBoundary>
   );
 }
 
@@ -54,11 +58,7 @@ export function WidgetBlock({
   if (widget.status === "pending") {
     content = <WidgetPending title={widget.title} />;
   } else if (widget.status === "ready" && widget.kind === "config") {
-    content = (
-      <ErrorBoundary fallback={fallback} resetKeys={[widget]}>
-        <ConfigWidgetRenderer widget={widget} />
-      </ErrorBoundary>
-    );
+    content = <ConfigWidgetRenderer widget={widget} fallback={fallback} />;
   }
   // Code widgets use the fallback until the shared widget-host is released in PR #35.
 

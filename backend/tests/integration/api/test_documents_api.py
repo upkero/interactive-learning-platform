@@ -24,6 +24,7 @@ from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents import (
     DocumentErrorCode,
     DocumentStatus,
+    ImageDraft,
     MaterialRole,
     PartDraft,
     PartStatus,
@@ -40,6 +41,7 @@ from src.app.models.report import Report
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
 from src.app.repositories.generation_ledger_repository import GenerationLedgerRepository
+from src.app.repositories.image_repository import ImageRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
@@ -358,6 +360,43 @@ async def test_published_part_accepts_section_without_topic(
     assert response.status_code == 200, response.text
     section = response.json()["content"]["sections"][0]
     assert section["topic_id"] is None and section["source_span"] is None
+
+
+async def test_published_part_returns_signed_widget_fallback_by_uuid(
+    client: TestClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    document_id = await _new_parsed_document(client, session_factory)
+    async with session_factory() as session, session.begin():
+        part = (await DocumentPartRepository(session).list_by_document(document_id))[0]
+        (image,) = await ImageRepository(session).add_many(
+            document_id, [ImageDraft(object_key="figures/backup.png", width=100, height=100)]
+        )
+        await session.execute(
+            update(DocumentPart)
+            .where(DocumentPart.id == part.id)
+            .values(
+                status=PartStatus.PUBLISHED.value,
+                content={
+                    "title": "Widget fallback",
+                    "markdown": '::widget{ref="wave"}',
+                    "images": {"figure_alias": {"image_id": str(image.id)}},
+                    "widgets": {
+                        "wave": {
+                            "status": "fallback",
+                            "title": "Wave diagram",
+                            "fallback": {"type": "image", "image_id": str(image.id)},
+                        }
+                    },
+                },
+            )
+        )
+    response = client.get(f"/api/v1/parts/{part.id}")
+    assert response.status_code == 200, response.text
+    content = response.json()["content"]
+    fallback = content["widgets"]["wave"]["fallback"]
+    assert fallback["image_id"] == str(image.id)
+    assert fallback["url"] == content["images"]["figure_alias"]["url"]
+    assert "figures/backup.png" in fallback["url"]
 
 
 async def test_corrupt_answer_key_is_internal_error_with_context(

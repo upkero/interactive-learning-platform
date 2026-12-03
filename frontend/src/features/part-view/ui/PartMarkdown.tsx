@@ -1,11 +1,12 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef } from "react";
+import { useTranslations } from "next-intl";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkDirective from "remark-directive";
 import rehypeSlug from "rehype-slug";
-import { remarkGraspDirectives } from "../lib/remark-grasp-directives";
+import { remarkGraspDirectives, type DirectiveReferences } from "../lib/remark-grasp-directives";
 import { WidgetBlock } from "@/entities/widget";
 import {
   PartImage,
@@ -25,6 +26,8 @@ interface PartMarkdownProps {
   renderQuiz?: (quiz: Quiz) => React.ReactNode;
   renderWidgetActions?: (widgetId: string, partId: string) => React.ReactNode;
   partId: string;
+  sections: NonNullable<PartContentOut["sections"]>;
+  sourceUrl?: string | null;
   onHeadings: (headings: MarkdownHeading[]) => void;
 }
 
@@ -40,7 +43,36 @@ interface DirectiveProps {
   "data-key": string;
 }
 
+function sourceHeading(Heading: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+  return function MarkdownSourceHeading({ id, children }: { id?: string; children?: React.ReactNode }) {
+    const { sections, sourceUrl } = usePartMarkdown();
+    const t = useTranslations("viewer");
+    const section = sections.find(({ anchor }) => anchor === id);
+    const validUrl = sourceUrl && /^https?:\/\//i.test(sourceUrl) ? sourceUrl : null;
+    const page = section?.page;
+    const pdfPage = page != null && validUrl && /\.pdf(?:[?#]|$)/i.test(validUrl) ? page : null;
+    const href = pdfPage == null ? validUrl : `${validUrl?.split("#", 1)[0]}#page=${String(pdfPage)}`;
+
+    return (
+      <>
+        <Heading id={id}>{children}</Heading>
+        {section && href && (
+          <a className={styles.sourceLink} href={href} target="_blank" rel="noopener noreferrer">
+            {pdfPage == null ? t("sourceFile") : t("sourcePage", { page: pdfPage })}
+          </a>
+        )}
+      </>
+    );
+  };
+}
+
 const components = {
+  h1: sourceHeading("h1"),
+  h2: sourceHeading("h2"),
+  h3: sourceHeading("h3"),
+  h4: sourceHeading("h4"),
+  h5: sourceHeading("h5"),
+  h6: sourceHeading("h6"),
   "grasp-widget": function MarkdownWidget({ "data-key": key }: DirectiveProps) {
     const { widgets, images, renderWidgetActions, partId } = usePartMarkdown();
     const widget = Object.hasOwn(widgets, key) ? widgets[key] : undefined;
@@ -68,7 +100,12 @@ const components = {
 
 export function PartMarkdown(props: PartMarkdownProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const { markdown, onHeadings } = props;
+  const { markdown, onHeadings, widgets, images, quizzes } = props;
+  const references: DirectiveReferences = {
+    widget: (key) => Object.hasOwn(widgets, key),
+    image: (key) => Object.hasOwn(images, key),
+    quiz: (key) => quizzes.some(({ ref }) => ref === key),
+  };
 
   useEffect(() => {
     const headings = ref.current?.querySelectorAll<HTMLHeadingElement>(
@@ -86,7 +123,7 @@ export function PartMarkdown(props: PartMarkdownProps) {
     <div ref={ref} className={styles.markdownContainer}>
       <PartMarkdownContext.Provider value={props}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkDirective, remarkGraspDirectives]}
+          remarkPlugins={[remarkGfm, remarkDirective, [remarkGraspDirectives, references]]}
           rehypePlugins={[rehypeSlug]}
           components={components}
           skipHtml
