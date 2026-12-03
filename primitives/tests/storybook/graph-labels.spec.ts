@@ -2,54 +2,49 @@ import { test, expect, type Page } from "@playwright/test";
 import { boundaryLabels } from "../../src/primitives/graph-messages/label-fixtures";
 
 async function checkText(page: Page) {
-  const elements = page.locator(
-    "[data-full-node-id], [data-full-node-name], [data-message-label], svg [data-node-badge]"
-  );
-  const boxes = await elements.evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const measured =
-        node.namespaceURI === "http://www.w3.org/2000/svg"
-          ? [node.getBoundingClientRect()]
-          : Array.from(range.getClientRects());
-      const rects = measured.map((rect) => ({
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-      }));
-      return { text: node.textContent, rects };
-    })
-  );
-  const width = await page.evaluate(() => window.innerWidth);
-  for (const box of boxes) {
-    expect(box.rects.length, `No visible text: ${box.text}`).toBeGreaterThan(0);
-    for (const rect of box.rects) {
-      expect(rect.left, box.text!).toBeGreaterThanOrEqual(-0.5);
-      expect(rect.right, box.text!).toBeLessThanOrEqual(width + 0.5);
-    }
-  }
-  for (let i = 0; i < boxes.length; i++)
-    for (let j = i + 1; j < boxes.length; j++) {
-      const overlap = boxes[i].rects.some((a) =>
-        boxes[j].rects.some(
-          (b) =>
-            Math.min(a.right, b.right) > Math.max(a.left, b.left) + 0.5 &&
-            Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 0.5
-        )
-      );
-      expect(
-        overlap,
-        `Overlapping text: ${boxes[i].text} / ${boxes[j].text}`
-      ).toBe(false);
-    }
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth
+  const issues = await page
+    .locator(
+      "[data-full-node-id], [data-full-node-name], [data-message-label], svg [data-node-badge]"
     )
-  ).toBe(true);
+    .evaluateAll((nodes) => {
+      const issues: string[] = [];
+      const boxes = nodes.map((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects =
+          node.namespaceURI === "http://www.w3.org/2000/svg"
+            ? [node.getBoundingClientRect()]
+            : Array.from(range.getClientRects());
+        if (!rects.length) issues.push(`Invisible text: ${node.textContent}`);
+        for (const rect of rects)
+          if (rect.left < -0.5 || rect.right > window.innerWidth + 0.5)
+            issues.push(`Text outside viewport: ${node.textContent}`);
+        return { text: node.textContent, rects };
+      });
+      for (let i = 0; i < boxes.length; i++)
+        for (let j = i + 1; j < boxes.length; j++) {
+          const overlap = boxes[i].rects.some((a) =>
+            boxes[j].rects.some(
+              (b) =>
+                Math.min(a.right, b.right) > Math.max(a.left, b.left) + 0.5 &&
+                Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 0.5
+            )
+          );
+          if (overlap)
+            issues.push(
+              `Overlapping text: ${boxes[i].text} / ${boxes[j].text}`
+            );
+        }
+      if (document.documentElement.scrollWidth > window.innerWidth)
+        issues.push("Horizontal page overflow");
+      return issues;
+    });
+  expect(
+    issues,
+    "Every full label and badge must fit and remain disjoint"
+  ).toEqual([]);
 }
+
 for (const width of [320, 800])
   for (const scenario of [
     { story: "long-labels-two-nodes", count: 2 as const, unicode: false },
