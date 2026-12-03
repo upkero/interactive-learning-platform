@@ -5,9 +5,10 @@ import ru from "./messages/ru.json";
 
 const messagesByLocale: Record<Locale, typeof ru> = { ru, en };
 
-export default getRequestConfig(({ locale }) => {
-  const validLocale: Locale = locales.includes(locale as Locale)
-    ? (locale as Locale)
+export default getRequestConfig(async ({ locale, requestLocale }) => {
+  const requestedLocale = locale ?? (await requestLocale);
+  const validLocale: Locale = locales.includes(requestedLocale as Locale)
+    ? (requestedLocale as Locale)
     : defaultLocale;
 
   return {

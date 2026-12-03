@@ -2,36 +2,44 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ActionLink } from "@/shared/ui/action-link/ActionLink";
-import { useUploadDocument } from "@/features/upload/api";
+import { ActionLink } from "@/shared/ui";
+import { useUploadDocument, useImportGdocs } from "@/features/upload/api";
 import { useRouter } from "@/shared/i18n/navigation-client";
 import { ApiError } from "@/shared/api/errors";
 import styles from "./UploadDropzone.module.css";
 
-const ALLOWED_TYPES = [
-  "application/pdf",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "text/markdown",
-];
 const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".md"];
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+const GOOGLE_DOCS_URL_PATTERN =
+  /^https:\/\/docs\.google\.com\/document\/d\/[a-zA-Z0-9-_]+/;
 
-function getFileExtension(filename: string): string {
-  const lastDot = filename.lastIndexOf(".");
-  if (lastDot === -1) return "";
-  return filename.slice(lastDot).toLowerCase();
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes.toString()} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function isValidGdocsUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return (
-      parsed.hostname === "docs.google.com" &&
-      parsed.pathname.startsWith("/document/d/")
-    );
-  } catch {
-    return false;
+function validateFileExtension(file: File): string | null {
+  const name = file.name.toLowerCase();
+  const hasValidExtension = ALLOWED_EXTENSIONS.some((ext) =>
+    name.endsWith(ext)
+  );
+  if (!hasValidExtension) {
+    return "unsupported_file_type";
   }
+  if (file.size > MAX_FILE_SIZE) {
+    return "file_too_large";
+  }
+  return null;
+}
+
+function validateGoogleDocsUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return "noUrlEntered";
+  if (!GOOGLE_DOCS_URL_PATTERN.test(trimmed)) {
+    return "invalid_gdocs_url";
+  }
+  return null;
 }
 
 export function UploadDropzone() {
@@ -46,42 +54,30 @@ export function UploadDropzone() {
   const [googleDocUrl, setGoogleDocUrl] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<"file" | "url">("file");
 
-  const uploadMutation = useUploadDocument();
-
-  const validateFile = useCallback(
-    (file: File): string | null => {
-      // Check MIME type first
-      if (!ALLOWED_TYPES.includes(file.type)) {
-        // Fallback: check file extension if MIME type is empty or not recognized
-        const ext = getFileExtension(file.name);
-        if (!ALLOWED_EXTENSIONS.includes(ext)) {
-          return tErrors("unsupported_file_type");
-        }
-      }
-      if (file.size > MAX_FILE_SIZE) {
-        return tErrors("file_too_large");
-      }
-      return null;
+  const uploadMutation = useUploadDocument({
+    onProgress: (percent) => {
+      setUploadProgress(percent);
     },
-    [tErrors]
-  );
+  });
+  const importGdocsMutation = useImportGdocs();
 
   const handleFileSelect = useCallback(
     (file: File | null) => {
       setFileError(null);
       if (!file) return;
-      const error = validateFile(file);
-      if (error) {
-        setFileError(error);
+      const errorCode = validateFileExtension(file);
+      if (errorCode) {
+        setFileError(tErrors(errorCode));
         setSelectedFile(null);
       } else {
         setSelectedFile(file);
       }
     },
-    [validateFile]
+    [tErrors]
   );
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -130,11 +126,13 @@ export function UploadDropzone() {
         return;
       }
       setIsSubmitting(true);
+      setUploadProgress(0);
+      setFileError(null);
       try {
         const formData = new FormData();
         formData.append("file", selectedFile);
         const document = await uploadMutation.mutateAsync(formData);
-        router.push(`/upload?doc=${document.id}`);
+        router.replace(`/upload?document=${document.id}`);
       } catch (error) {
         if (error instanceof ApiError) {
           setFileError(tErrors(error.code));
@@ -143,22 +141,21 @@ export function UploadDropzone() {
         }
       } finally {
         setIsSubmitting(false);
+        setUploadProgress(null);
       }
     } else {
-      if (!googleDocUrl.trim()) {
-        setUrlError(t("noUrlEntered"));
-        return;
-      }
-      if (!isValidGdocsUrl(googleDocUrl.trim())) {
-        setUrlError(tErrors("invalid_gdocs_url"));
+      const urlErrorCode = validateGoogleDocsUrl(googleDocUrl);
+      if (urlErrorCode) {
+        setUrlError(tErrors(urlErrorCode));
         return;
       }
       setIsSubmitting(true);
+      setUrlError(null);
       try {
-        const formData = new FormData();
-        formData.append("google_doc_url", googleDocUrl.trim());
-        const document = await uploadMutation.mutateAsync(formData);
-        router.push(`/upload?doc=${document.id}`);
+        const document = await importGdocsMutation.mutateAsync(
+          googleDocUrl.trim()
+        );
+        router.replace(`/upload?document=${document.id}`);
       } catch (error) {
         if (error instanceof ApiError) {
           setUrlError(tErrors(error.code));
@@ -174,21 +171,11 @@ export function UploadDropzone() {
     selectedFile,
     googleDocUrl,
     uploadMutation,
+    importGdocsMutation,
     router,
     t,
     tErrors,
   ]);
-
-  const handleReset = useCallback(() => {
-    setSelectedFile(null);
-    setGoogleDocUrl("");
-    setFileError(null);
-    setUrlError(null);
-    setIsSubmitting(false);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  }, []);
 
   return (
     <div className={styles.container}>
@@ -238,7 +225,7 @@ export function UploadDropzone() {
               <div className={styles.fileInfo}>
                 <span className={styles.fileName}>{selectedFile.name}</span>
                 <span className={styles.fileSize}>
-                  {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                  {formatFileSize(selectedFile.size)}
                 </span>
                 <button
                   type="button"
@@ -260,9 +247,30 @@ export function UploadDropzone() {
               </>
             )}
           </div>
-          {fileError && (
+          {uploadProgress !== null && (
+            <div
+              className={styles.progressWrapper}
+              role="progressbar"
+              aria-valuenow={uploadProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={t("uploadProgress")}
+            >
+              <div className={styles.progressBar}>
+                <div
+                  className={styles.progressFill}
+                  style={{ width: `${String(uploadProgress)}%` }}
+                />
+              </div>
+              <span className={styles.progressText}>{uploadProgress}%</span>
+            </div>
+          )}
+          {(fileError || uploadMutation.isError) && (
             <p className={styles.error} role="alert">
-              {fileError}
+              {fileError ||
+                (uploadMutation.error instanceof ApiError
+                  ? tErrors(uploadMutation.error.code)
+                  : tErrors("unknown_error"))}
             </p>
           )}
         </div>
@@ -282,9 +290,12 @@ export function UploadDropzone() {
               aria-label={t("urlLabel")}
             />
           </div>
-          {urlError && (
+          {(urlError || importGdocsMutation.isError) && (
             <p className={styles.error} role="alert">
-              {urlError}
+              {urlError ||
+                (importGdocsMutation.error instanceof ApiError
+                  ? tErrors(importGdocsMutation.error.code)
+                  : tErrors("unknown_error"))}
             </p>
           )}
         </div>
@@ -292,7 +303,7 @@ export function UploadDropzone() {
 
       <div className={styles.actions}>
         <ActionLink
-          href="/materials"
+          href={`/materials`}
           variant="secondary"
           disabled={isSubmitting}
         >
@@ -309,25 +320,6 @@ export function UploadDropzone() {
           {isSubmitting ? tCommon("loading") : t("importButton")}
         </button>
       </div>
-
-      {uploadMutation.isError && (
-        <div
-          data-testid="mutation-error"
-          className={styles.mutationError}
-          role="alert"
-        >
-          {uploadMutation.error instanceof ApiError
-            ? tErrors(uploadMutation.error.code)
-            : tErrors("unknown_error")}
-          <button
-            type="button"
-            className={styles.retryButton}
-            onClick={handleReset}
-          >
-            {tCommon("retry")}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

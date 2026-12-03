@@ -533,7 +533,7 @@ describe("ShareDialog", () => {
         isOpen: true,
         onClose: mockOnClose,
       });
-      fireEvent.keyDown(document, { key: "Escape" });
+      fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
       await waitFor(() => {
         expect(mockOnClose).toHaveBeenCalledTimes(1);
       });
@@ -552,7 +552,7 @@ describe("ShareDialog", () => {
   });
 
   describe("Non-owner access", () => {
-    it("shows loading state for non-owner", () => {
+    it("does not open for a non-owner", () => {
       const sharedDoc = {
         ...mockDocument,
         role: "shared" as const,
@@ -566,7 +566,7 @@ describe("ShareDialog", () => {
         isOpen: true,
         onClose: mockOnClose,
       });
-      expect(screen.getByText("Loading...")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
 });

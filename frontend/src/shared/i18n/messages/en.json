@@ -131,7 +131,9 @@
     "noTopicsSelected": "No topics selected. Go back to select topics.",
     "backToTopics": "Back to topics",
     "costLabel": "Cost",
-    "remainingLabel": "Remaining generations"
+    "remainingLabel": "Remaining generations",
+    "planPreviewTitle": "Parts to generate",
+    "partTokens": "{tokens} tokens"
   },
   "progress": {
     "title": "Building your material",
@@ -163,18 +165,24 @@
     "fatalErrorMessage": "A fatal error occurred: {code}"
   },
   "viewer": {
+    "image": "Image",
+    "imageMissing": "Image unavailable",
+    "backToProgress": "Back to progress",
     "materialTitle": "Material",
     "tocTitle": "Table of contents",
     "sourcePage": "P. {page}",
     "widgetPending": "Interactive widget is being generated...",
-    "widgetFallback": "Could not render the interactive widget. Showing text fallback.",
+    "widgetFallback": "This interactive widget is unavailable.",
     "reportWidgetButton": "Something wrong?",
     "startQuizButton": "Take part quiz",
     "loadError": "Failed to load material",
     "redirecting": "Redirecting...",
     "closeTOC": "Close table of contents",
     "shareLabel": "Share",
-    "keyTermsTitle": "Key terms"
+    "keyTermsTitle": "Key terms",
+    "documentParts": "Document parts",
+    "currentPartSections": "In this part",
+    "sourcesTitle": "Sources"
   },
   "report": {
     "title": "Report a widget issue",
@@ -189,6 +197,7 @@
     "submittedToast": "Thank you, report submitted"
   },
   "quiz": {
+    "reorderItem": "Reorder {item}",
     "title": "Knowledge Check",
     "questionProgress": "Question {current} of {total}",
     "submitAnswer": "Check answer",
@@ -198,7 +207,7 @@
     "correct": "Correct!",
     "incorrect": "Incorrect",
     "scoreSummary": "Score: {correct} of {total}",
-    "loadError": "Failed to load quiz",
+    "loadError": "Failed to load the quiz",
     "emptyQuiz": "This section has no quiz questions yet.",
     "retryQuiz": "Retake quiz",
     "answeredLabel": "Answered: {count}",

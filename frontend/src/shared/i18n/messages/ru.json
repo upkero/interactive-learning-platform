@@ -131,7 +131,9 @@
     "noTopicsSelected": "Темы не выбраны. Вернитесь к выбору тем.",
     "backToTopics": "К выбору тем",
     "costLabel": "К списанию",
-    "remainingLabel": "Остаток генераций"
+    "remainingLabel": "Остаток генераций",
+    "planPreviewTitle": "Части к генерации",
+    "partTokens": "{tokens} токенов"
   },
   "progress": {
     "title": "Создаём материал",
@@ -163,18 +165,24 @@
     "fatalErrorMessage": "Произошла критическая ошибка: {code}"
   },
   "viewer": {
+    "image": "Изображение",
+    "imageMissing": "Изображение недоступно",
+    "backToProgress": "К прогрессу",
     "materialTitle": "Материал",
     "tocTitle": "Оглавление",
     "sourcePage": "Стр. {page}",
     "widgetPending": "Интерактивный виджет формируется...",
-    "widgetFallback": "Не удалось отобразить интерактивный виджет. Показана текстовая версия.",
+    "widgetFallback": "Интерактивный виджет недоступен.",
     "reportWidgetButton": "Что-то не так?",
     "startQuizButton": "Пройти тест по части",
     "loadError": "Не удалось загрузить материал",
     "redirecting": "Перенаправление...",
     "closeTOC": "Закрыть оглавление",
     "shareLabel": "Поделиться",
-    "keyTermsTitle": "Ключевые термины"
+    "keyTermsTitle": "Ключевые термины",
+    "documentParts": "Части документа",
+    "currentPartSections": "В этой части",
+    "sourcesTitle": "Источники"
   },
   "report": {
     "title": "Сообщить о проблеме с виджетом",
@@ -189,6 +197,7 @@
     "submittedToast": "Спасибо, жалоба отправлена"
   },
   "quiz": {
+    "reorderItem": "Переместить {item}",
     "title": "Проверка знаний",
     "questionProgress": "Вопрос {current} из {total}",
     "submitAnswer": "Проверить ответ",
@@ -198,7 +207,7 @@
     "correct": "Верно!",
     "incorrect": "Неверно",
     "scoreSummary": "Результат: {correct} из {total}",
-    "loadError": "Не удалось загрузить тест",
+    "loadError": "Не удалось загрузить задания",
     "emptyQuiz": "В этом разделе пока нет тестовых вопросов.",
     "retryQuiz": "Пройти тест заново",
     "answeredLabel": "Отвечено: {count}",

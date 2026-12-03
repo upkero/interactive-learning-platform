@@ -35,9 +35,9 @@ export function getMaterialRoute(material: MaterialOut): string {
     case "generating":
       return `/documents/${id}/progress`;
     case "done":
-      // Document view removed, redirect to materials list
-      return `/materials`;
+      // List response doesn't include parts array, fall back to progress page
+      return `/documents/${id}/progress`;
     default:
-      return `/materials`;
+      return `/documents/${id}`;
   }
 }

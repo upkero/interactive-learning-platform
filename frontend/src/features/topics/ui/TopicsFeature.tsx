@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "@/shared/i18n/navigation-client";
+import { useSearchParams } from "@/shared/i18n/navigation-client";
 import { useTranslations } from "next-intl";
-import { useDocumentTopics } from "@/entities/document";
-import { useQuota } from "@/entities/user";
+import { useDebouncedValue } from "@/shared/lib/use-debounced-value";
+import { useTopics, usePlan } from "@/features/topics/api";
 import { useDocumentStatusGuard } from "@/entities/document";
 import { ApiError } from "@/shared/api/errors";
 import { TopicTree } from "./TopicTree";
@@ -15,7 +15,6 @@ import { Surface } from "@/shared/ui/surface/Surface";
 import type { TopicNodeOut } from "@/entities/document";
 import styles from "./TopicsFeature.module.css";
 
-// Type aliases for compatibility with selection functions
 type TopicNode = TopicNodeOut;
 
 export function TopicsFeature({ documentId }: { documentId: string }) {
@@ -23,15 +22,24 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
 
-  const router = useRouter();
+  const searchParams = useSearchParams();
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set((searchParams.get("topics") ?? "").split(",").filter(Boolean))
+  );
 
-  const topicsQuery = useDocumentTopics(documentId);
-  const quotaQuery = useQuota();
+  const topicsQuery = useTopics(documentId);
+  const selectedTopicIds = useMemo(
+    () => Array.from(selectedIds),
+    [selectedIds]
+  );
+  const debouncedSelectedIds = useDebouncedValue(selectedTopicIds, 300);
+  const planQuery = usePlan(
+    documentId,
+    debouncedSelectedIds.length > 0 ? debouncedSelectedIds : null
+  );
 
-  // Centralized status guard - topics step allows 'topics_required' status
+  // Centralized status guard - topics step allows 'parsed' status
   const {
     isLoading,
     error,
@@ -41,39 +49,63 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     currentStep: "topics",
   });
 
-  const topics = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
-
-  const { selectedCount, totalTokens } = useMemo(
-    () => calculateSelection(topics, selectedIds),
-    [topics, selectedIds]
+  // Use topicsQuery.data directly for memoization to avoid new array reference each render
+  const memoizedTopics: TopicNode[] = useMemo(
+    () => topicsQuery.data ?? [],
+    [topicsQuery.data]
   );
 
-  const quotaAvailable = quotaQuery.data?.available ?? null;
-  const isOverQuota = quotaAvailable !== null && totalTokens > quotaAvailable;
+  const plan = planQuery.data;
+  const waitingForPlan =
+    selectedTopicIds !== debouncedSelectedIds ||
+    planQuery.isFetching ||
+    planQuery.isLoading;
+  const canProceed =
+    selectedIds.size > 0 &&
+    !waitingForPlan &&
+    !planQuery.isError &&
+    !!plan &&
+    plan.cost > 0 &&
+    plan.cost <= plan.available;
+  // Use memoizedTopics for all references to avoid type issues
+  const topics = memoizedTopics;
 
-  const quotaRemaining = quotaAvailable; // Alias for TopicSummary prop
-  const canProceed = selectedCount > 0 && !isOverQuota && !isSubmitting;
+  // Show quota_exceeded error if coming from questions page
+  const showQuotaError = searchParams.get("error") === "quota_exceeded";
 
   const handleTopicToggle = useCallback(
     (id: string, checked: boolean) => {
       setSelectedIds((prev) => {
         const next = new Set(prev);
         if (checked) {
-          addIdAndDescendants(next, id, topics);
+          // We need to add all descendants - use the topics tree
+          const topic = findTopicById(memoizedTopics, id);
+          if (topic) {
+            const allIds = collectAllIds(topic);
+            for (const topicId of allIds) {
+              next.add(topicId);
+            }
+          }
         } else {
-          removeIdAndDescendants(next, id, topics);
+          // Remove all descendants
+          const topic = findTopicById(memoizedTopics, id);
+          if (topic) {
+            const allIds = collectAllIds(topic);
+            for (const topicId of allIds) {
+              next.delete(topicId);
+            }
+          }
         }
         return next;
       });
     },
-    [topics]
+    [memoizedTopics]
   );
 
   const handleSelectAll = useCallback(() => {
-    const allIds = new Set<string>();
-    collectAllIds(topics, allIds);
-    setSelectedIds(allIds);
-  }, [topics]);
+    const allIds = collectAllIdsArray(memoizedTopics);
+    setSelectedIds(new Set(allIds));
+  }, [memoizedTopics]);
 
   const handleDeselectAll = useCallback(() => {
     setSelectedIds(new Set());
@@ -83,30 +115,11 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     void topicsQuery.refetch();
   }, [topicsQuery]);
 
-  const handleNext = useCallback(() => {
-    if (!canProceed) return;
-
-    setIsSubmitting(true);
-    try {
-      // Store selected topic IDs in session storage for the next page
-      sessionStorage.setItem(
-        `topics_${documentId}`,
-        JSON.stringify(Array.from(selectedIds))
-      );
-      // Navigate to questions page
-      router.push(`/documents/${documentId}/questions`);
-    } catch {
-      // Navigation error - will be handled by router
-    } finally {
-      setIsSubmitting(false);
-    }
-  }, [canProceed, documentId, router, selectedIds]);
-
   // Loading state
-  if (isLoading) {
+  if (isLoading || topicsQuery.isPending) {
     return (
       <PageShell title={t("title")}>
-        <TopicsSkeleton />
+        <TopicsSkeleton tCommon={tCommon} />
       </PageShell>
     );
   }
@@ -143,8 +156,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
         <Surface>
           <div className={styles.errorState} role="alert">
             <p className={styles.errorMessage}>
-              Не удалось загрузить документ. Возможно, он был удален или у вас
-              нет доступа.
+              {tErrors("document_not_found")}
             </p>
             <ActionLink
               href="/materials"
@@ -159,7 +171,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
     );
   }
 
-  // Empty topics
+  // Empty topics - block proceeding to questions
   if (topics.length === 0) {
     return (
       <PageShell title={t("title")}>
@@ -186,13 +198,12 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
       title={t("title")}
       actions={
         <ActionLink
-          href={`/documents/${documentId}/questions`}
+          href={`/documents/${documentId}/questions?topics=${encodeURIComponent(selectedTopicIds.join(","))}`}
           variant="primary"
-          onClick={handleNext}
-          disabled={!canProceed || isSubmitting}
-          aria-disabled={!canProceed || isSubmitting}
+          disabled={!canProceed}
+          aria-disabled={!canProceed}
         >
-          {isSubmitting ? tCommon("loading") : tCommon("next")}
+          {waitingForPlan ? tCommon("loading") : tCommon("next")}
         </ActionLink>
       }
     >
@@ -203,7 +214,9 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
               type="button"
               className={styles.toolbarButton}
               onClick={handleSelectAll}
-              disabled={selectedCount === topics.length}
+              disabled={collectAllIdsArray(topics).every((id) =>
+                selectedIds.has(id)
+              )}
             >
               {t("selectAll")}
             </button>
@@ -211,7 +224,7 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
               type="button"
               className={styles.toolbarButton}
               onClick={handleDeselectAll}
-              disabled={selectedCount === 0}
+              disabled={selectedIds.size === 0}
             >
               {t("deselectAll")}
             </button>
@@ -222,24 +235,64 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
           topics={topics}
           selectedIds={selectedIds}
           onToggle={handleTopicToggle}
-          disabled={isSubmitting}
         />
       </Surface>
 
       <TopicSummary
-        topics={topics}
-        selectedIds={selectedIds}
-        quotaRemaining={quotaRemaining}
-        quotaLoading={quotaQuery.isPending}
-        quotaError={quotaQuery.isError}
+        plan={planQuery.data ?? null}
+        planLoading={waitingForPlan}
+        planError={planQuery.isError}
+        selectedTopicsCount={selectedIds.size}
       />
+
+      {showQuotaError && (
+        <div className={styles.quotaErrorBanner} role="alert">
+          {tErrors("quota_exceeded")}
+        </div>
+      )}
     </PageShell>
   );
 }
 
-function TopicsSkeleton() {
+// Helper functions
+function findTopicById(topics: TopicNode[], id: string): TopicNode | undefined {
+  for (const topic of topics) {
+    if (topic.id === id) return topic;
+    if (topic.children.length > 0) {
+      const found = findTopicById(topic.children, id);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+function collectAllIds(node: TopicNode): string[] {
+  const ids: string[] = [node.id];
+  for (const child of node.children) {
+    ids.push(...collectAllIds(child));
+  }
+  return ids;
+}
+
+function collectAllIdsArray(topics: TopicNode[]): string[] {
+  const ids: string[] = [];
+  for (const topic of topics) {
+    ids.push(...collectAllIds(topic));
+  }
+  return ids;
+}
+
+function TopicsSkeleton({
+  tCommon,
+}: {
+  tCommon: ReturnType<typeof import("next-intl").useTranslations>;
+}) {
   return (
-    <div className={styles.skeleton} role="status" aria-label="Загрузка тем...">
+    <div
+      className={styles.skeleton}
+      role="status"
+      aria-label={tCommon("loading")}
+    >
       <Surface>
         <div className={styles.skeletonToolbar}>
           <div className={styles.skeletonButton} />
@@ -273,91 +326,4 @@ function TopicsSkeleton() {
       </div>
     </div>
   );
-}
-
-interface SelectionStats {
-  selectedCount: number;
-  partsCount: number;
-  totalTokens: number;
-}
-
-function calculateSelection(
-  topics: TopicNodeOut[],
-  selectedIds: Set<string>
-): SelectionStats {
-  let selectedCount = 0;
-  let partsCount = 0;
-  let totalTokens = 0;
-
-  for (const topic of topics) {
-    if (selectedIds.has(topic.id)) {
-      selectedCount += 1;
-      partsCount += 1;
-      totalTokens += topic.tokens;
-    }
-    if (topic.children.length > 0) {
-      const childStats = calculateSelection(topic.children, selectedIds);
-      selectedCount += childStats.selectedCount;
-      partsCount += childStats.partsCount;
-      totalTokens += childStats.totalTokens;
-    }
-  }
-
-  return { selectedCount, partsCount, totalTokens };
-}
-
-function collectAllIds(topics: TopicNode[], ids: Set<string>) {
-  for (const topic of topics) {
-    ids.add(topic.id);
-    if (topic.children.length > 0) {
-      collectAllIds(topic.children, ids);
-    }
-  }
-}
-
-function addIdAndDescendants(
-  ids: Set<string>,
-  id: string,
-  topics: TopicNode[]
-) {
-  for (const topic of topics) {
-    if (topic.id === id) {
-      ids.add(topic.id);
-      if (topic.children.length > 0) {
-        collectAllIds(topic.children, ids);
-      }
-      return;
-    }
-    if (topic.children.length > 0) {
-      addIdAndDescendants(ids, id, topic.children);
-    }
-  }
-}
-
-function removeIdAndDescendants(
-  ids: Set<string>,
-  id: string,
-  topics: TopicNode[]
-) {
-  for (const topic of topics) {
-    if (topic.id === id) {
-      ids.delete(topic.id);
-      if (topic.children.length > 0) {
-        removeAllDescendants(ids, topic.children);
-      }
-      return;
-    }
-    if (topic.children.length > 0) {
-      removeIdAndDescendants(ids, id, topic.children);
-    }
-  }
-}
-
-function removeAllDescendants(ids: Set<string>, topics: TopicNode[]) {
-  for (const topic of topics) {
-    ids.delete(topic.id);
-    if (topic.children.length > 0) {
-      removeAllDescendants(ids, topic.children);
-    }
-  }
 }

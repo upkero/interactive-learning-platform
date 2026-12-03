@@ -23,6 +23,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const messages = {
   quiz: {
+    reorderItem: "Reorder {item}",
     title: "Knowledge Check",
     submitAnswer: "Check answer",
     optionsLabel: "Answer options",
@@ -183,6 +184,27 @@ describe("QuizCard", () => {
         expect(mockOnSubmit).toHaveBeenCalledWith(["b"]);
       });
     });
+  });
+
+  it("submits the reordered option IDs after activating a move button", () => {
+    renderQuizCard({
+      quiz: {
+        key: "order",
+        ref: "order",
+        type: "ordering",
+        prompt: "Order these items",
+        items: [{ id: "a", text: "First" }, { id: "b", text: "Second" }],
+      },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Move down" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
+    expect(mockOnSubmit).toHaveBeenCalledWith(["b", "a"]);
+  });
+
+  it("blocks partial numeric values", () => {
+    renderQuizCard({ quiz: numericQuiz });
+    fireEvent.change(screen.getByPlaceholderText("Enter a number"), { target: { value: "5abc" } });
+    expect(screen.getByRole("button", { name: "Check answer" })).toBeDisabled();
   });
 
   describe("NumericInput", () => {

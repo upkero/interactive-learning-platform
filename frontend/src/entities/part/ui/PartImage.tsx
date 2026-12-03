@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useTranslations } from "next-intl";
 import type { ImageOut } from "@/entities/part";
 import styles from "./PartImage.module.css";
@@ -32,12 +33,16 @@ export function PartImage({ image }: PartImageProps) {
       role="img"
       aria-label={image.caption || t("image")}
     >
-      <img
-        src={image.url}
-        alt={image.caption || t("image")}
-        className={styles.image}
-        loading="lazy"
-      />
+      <div className={styles.media}>
+        <Image
+          src={image.url}
+          alt={image.caption || t("image")}
+          fill
+          unoptimized
+          sizes="100vw"
+          className={styles.image}
+        />
+      </div>
       {image.caption && (
         <figcaption className={styles.caption}>{image.caption}</figcaption>
       )}

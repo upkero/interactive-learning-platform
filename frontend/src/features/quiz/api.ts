@@ -16,7 +16,7 @@ export function useSubmitQuizAttempt() {
     }: {
       partId: string;
       quizKey: string;
-      answer: string | string[] | number;
+      answer: QuizAttemptRequest["answer"];
     }) => {
       return unwrap(
         apiClient.POST("/api/v1/quiz-attempts", {

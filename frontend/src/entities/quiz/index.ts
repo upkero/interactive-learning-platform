@@ -1,11 +1,4 @@
 export {
-  usePart,
-  type PartOut,
-  type PartContentOut,
-  type PendingWidget,
-} from "@/entities/part";
-
-export {
   type ChoiceQuiz,
   type OrderingQuiz,
   type NumericQuiz,
@@ -14,8 +7,6 @@ export {
   type QuizAttemptResponse,
   type ChoiceOption,
   type QuizType,
-  type QuizAnswerInput,
-  buildQuizAnswer,
   formatCorrectAnswer,
   formatOptionExplanations,
 } from "./model";

@@ -7,131 +7,92 @@ import { MultipleChoiceInput } from "./MultipleChoiceInput";
 import { OrderingInput } from "./OrderingInput";
 import { NumericInput } from "./NumericInput";
 import { QuizFeedback } from "./QuizFeedback";
-import { buildQuizAnswer } from "../model";
-import type { Quiz, QuizAttemptResponse } from "../model";
+import type { Quiz, QuizAttemptRequest, QuizAttemptResponse } from "../model";
 import styles from "./QuizCard.module.css";
+
+type Answer = QuizAttemptRequest["answer"];
 
 interface QuizCardProps {
   quiz: Quiz;
+  submittedAnswer?: Answer;
   result?: QuizAttemptResponse;
   pending?: boolean;
   error?: string;
-  onSubmit: (answer: unknown) => void;
-}
-
-function getInitialValue(quiz: Quiz, result?: QuizAttemptResponse): unknown {
-  if (!result) {
-    switch (quiz.type) {
-      case "single_choice":
-        return "";
-      case "multiple_choice":
-        return [];
-      case "ordering":
-        return [];
-      case "numeric":
-        return null;
-    }
-  }
-  return result.correct_answer;
+  onSubmit: (answer: Answer) => void;
 }
 
 export function QuizCard({
   quiz,
+  submittedAnswer,
   result,
   pending,
   error,
   onSubmit,
 }: QuizCardProps) {
   const t = useTranslations("quiz");
-
-  const isSubmitted = Boolean(result);
-  const isDisabled = pending || isSubmitted;
-
-  const [currentValue, setCurrentValue] = useState<unknown>(() =>
-    getInitialValue(quiz, result)
+  const [draft, setDraft] = useState<Answer | null>(() =>
+    quiz.type === "ordering" ? quiz.items.map(({ id }) => id) : null
   );
-
-  const handleChange = (value: unknown) => {
-    if (isDisabled) return;
-    setCurrentValue(value);
-  };
-
-  const handleSubmit = () => {
-    if (isSubmitted) return;
-    try {
-      const answer = buildQuizAnswer(quiz, currentValue);
-      onSubmit(answer);
-    } catch (err) {
-      console.error("Failed to build quiz answer:", err);
-    }
-  };
-
-  // Update currentValue when result changes (e.g., after submission)
-  if (result && !isSubmitted) {
-    setCurrentValue(result.correct_answer);
-  }
+  const answer = submittedAnswer ?? draft;
+  const disabled = pending || Boolean(result);
+  const valid = Array.isArray(answer)
+    ? answer.length > 0
+    : answer !== null && answer !== "";
 
   return (
-    <article
-      className={`${styles.card} ${isSubmitted ? styles.submitted : ""} ${pending ? styles.pending : ""}`}
-    >
+    <article className={styles.card}>
       {quiz.type === "single_choice" && (
         <SingleChoiceInput
           quiz={quiz}
-          value={currentValue as string}
-          onChange={handleChange}
-          disabled={isDisabled}
-          error={error}
+          value={typeof answer === "string" ? answer : ""}
+          onChange={setDraft}
+          disabled={disabled}
         />
       )}
-
       {quiz.type === "multiple_choice" && (
         <MultipleChoiceInput
           quiz={quiz}
-          value={currentValue as string[]}
-          onChange={handleChange}
-          disabled={isDisabled}
-          error={error}
+          value={Array.isArray(answer) ? answer : []}
+          onChange={setDraft}
+          disabled={disabled}
         />
       )}
-
       {quiz.type === "ordering" && (
         <OrderingInput
           quiz={quiz}
-          value={currentValue as string[]}
-          onChange={handleChange}
-          disabled={isDisabled}
-          error={error}
+          value={Array.isArray(answer) ? answer : []}
+          onChange={setDraft}
+          disabled={disabled}
         />
       )}
-
       {quiz.type === "numeric" && (
         <NumericInput
           quiz={quiz}
-          value={currentValue as number | null}
-          onChange={handleChange}
-          disabled={isDisabled}
-          error={error}
+          value={typeof answer === "number" ? answer : null}
+          onChange={setDraft}
+          disabled={disabled}
         />
       )}
-
-      {isSubmitted && result && <QuizFeedback quiz={quiz} result={result} />}
-
-      {error && !isSubmitted && (
-        <p className={styles.submitError} role="alert">
-          {error}
-        </p>
-      )}
-
-      {!isSubmitted && (
-        <button
-          type="button"
-          className={`${styles.submitBtn} ${pending ? styles.pendingBtn : ""}`}
-          onClick={handleSubmit}
-          disabled={pending}
-        >
-          {pending ? t("submitAnswer") : t("submitAnswer")}
-        </button>
+      {result ? (
+        <QuizFeedback quiz={quiz} result={result} answer={answer} />
+      ) : (
+        <>
+          {error && (
+            <p className={styles.submitError} role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            type="button"
+            className={styles.submitBtn}
+            disabled={disabled || !valid}
+            onClick={() => {
+              if (valid && !disabled && answer !== null) onSubmit(answer);
+            }}
+          >
+            {t("submitAnswer")}
+          </button>
+        </>
       )}
     </article>
   );

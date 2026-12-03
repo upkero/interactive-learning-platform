@@ -105,7 +105,9 @@ export function ReportDialog({
         className={styles.form}
       >
         <fieldset className={styles.reasonFieldset}>
-          <legend className={styles.legend}>{t("reasonLabel")}</legend>
+          <legend id="report-reason-label" className={styles.legend}>
+            {t("reasonLabel")}
+          </legend>
           <div
             className={styles.radioGroup}
             role="radiogroup"

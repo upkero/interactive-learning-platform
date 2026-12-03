@@ -9,4 +9,3 @@ export {
 } from "./model";
 
 export { WidgetBlock } from "./ui/WidgetBlock";
-export { WidgetFrame } from "./ui/WidgetFrame";

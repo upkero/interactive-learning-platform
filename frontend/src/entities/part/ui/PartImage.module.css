@@ -3,9 +3,13 @@
   text-align: center;
 }
 
+.media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+}
+
 .image {
-  max-width: 100%;
-  height: auto;
+  object-fit: contain;
   border-radius: var(--g-radius-lg);
   box-shadow: var(--g-shadow-md);
 }

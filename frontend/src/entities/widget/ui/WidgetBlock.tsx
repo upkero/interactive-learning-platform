@@ -1,180 +1,79 @@
 "use client";
 
+import { useId, type ComponentType } from "react";
+import { useLocale } from "next-intl";
 import { ErrorBoundary } from "react-error-boundary";
 import { getPrimitive } from "@grasp/primitives/registry";
+import { MODES, type PrimitiveProps } from "@grasp/primitives/core";
+import en from "@grasp/primitives/i18n/en.json";
+import ru from "@grasp/primitives/i18n/ru.json";
 import { WidgetPending } from "./WidgetPending";
 import { WidgetFallback } from "./WidgetFallback";
-import { WidgetFrame } from "./WidgetFrame";
-import type {
-  ConfigWidget,
-  CodeWidget,
-  WidgetFallback as WidgetFallbackType,
-} from "@/entities/widget";
+import type { ConfigWidget, Widget } from "../model";
 import type { ImageOut } from "@/entities/part";
 import styles from "./WidgetBlock.module.css";
 
 interface WidgetBlockProps {
-  slot: {
-    key: string;
-    title: string;
-    status: "pending" | "fallback" | "ready";
-    fallback?: WidgetFallbackType;
-    config?: ConfigWidget;
-    code?: CodeWidget;
-  };
+  widget: Widget;
   images: Record<string, ImageOut>;
   renderActions?: (widgetId: string, partId: string) => React.ReactNode;
   partId: string;
 }
 
 function ConfigWidgetRenderer({ widget }: { widget: ConfigWidget }) {
+  const locale = useLocale();
   const definition = getPrimitive(widget.primitive_id);
-
-  if (!definition) {
-    throw new Error(`Primitive ${widget.primitive_id} not found`);
+  const mode = MODES.find((candidate) => candidate === widget.mode);
+  if (!definition || !mode || !definition.modes.includes(mode)) {
+    throw new Error("Unsupported widget primitive or mode");
   }
-
-  const result = definition.paramsSchema.safeParse(widget.params);
-  if (!result.success) {
-    throw new Error(
-      `Invalid params for primitive ${widget.primitive_id}: ${result.error.message}`
-    );
-  }
-
-  const Labels = definition.labelKeys.reduce<Record<string, string>>(
-    (acc, key) => {
-      acc[key] = key;
-      return acc;
-    },
-    {}
-  );
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment
-  const Component = definition.component as any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment
-  const mode = widget.mode as any;
-
+  const Component: ComponentType<PrimitiveProps<unknown>> =
+    definition.component;
+  const params: unknown = definition.paramsSchema.parse(widget.params);
   return (
-    <Component
-      params={result.data} // eslint-disable-line @typescript-eslint/no-unsafe-assignment
-      mode={mode} // eslint-disable-line @typescript-eslint/no-unsafe-assignment
-      labels={Labels}
-    />
-  );
-}
-
-function CodeWidgetRenderer({
-  widget,
-  title,
-}: {
-  widget: CodeWidget;
-  title: string;
-}) {
-  return <WidgetFrame widget={widget} title={title} />;
-}
-
-function FallbackRenderer({
-  slot,
-  images,
-  title,
-}: {
-  slot: WidgetBlockProps["slot"];
-  images: Record<string, ImageOut>;
-  title: string;
-}) {
-  return (
-    <WidgetFallback
-      fallback={slot.fallback as WidgetFallbackType}
-      images={images}
-      title={title}
-    />
+    <Component params={params} mode={mode} labels={locale === "ru" ? ru : en} />
   );
 }
 
 export function WidgetBlock({
-  slot,
+  widget,
   images,
   renderActions,
   partId,
 }: WidgetBlockProps) {
-  const widgetId = slot.key;
+  const titleId = useId();
+  const fallback = (
+    <WidgetFallback
+      fallback={"fallback" in widget ? widget.fallback : undefined}
+      images={images}
+      title={widget.title}
+    />
+  );
 
-  const renderContent = () => {
-    switch (slot.status) {
-      case "pending":
-        return <WidgetPending title={slot.title} />;
-      case "fallback":
-        return (
-          <FallbackRenderer slot={slot} images={images} title={slot.title} />
-        );
-      case "ready":
-        if (slot.config) {
-          return (
-            <ErrorBoundary
-              FallbackComponent={({ error }) => {
-                console.error("Config widget error:", error);
-                return (
-                  <FallbackRenderer
-                    slot={slot}
-                    images={images}
-                    title={slot.title}
-                  />
-                );
-              }}
-            >
-              <ConfigWidgetRenderer widget={slot.config} />
-            </ErrorBoundary>
-          );
-        }
-        if (slot.code) {
-          return (
-            <ErrorBoundary
-              FallbackComponent={({ error }) => {
-                console.error("Code widget error:", error);
-                return (
-                  <FallbackRenderer
-                    slot={slot}
-                    images={images}
-                    title={slot.title}
-                  />
-                );
-              }}
-            >
-              <CodeWidgetRenderer widget={slot.code} title={slot.title} />
-            </ErrorBoundary>
-          );
-        }
-        return (
-          <WidgetFallback
-            fallback={slot.fallback as WidgetFallbackType}
-            images={images}
-            title={slot.title}
-          />
-        );
-      default:
-        return (
-          <WidgetFallback
-            fallback={slot.fallback as WidgetFallbackType}
-            images={images}
-            title={slot.title}
-          />
-        );
-    }
-  };
+  let content = fallback;
+  if (widget.status === "pending") {
+    content = <WidgetPending title={widget.title} />;
+  } else if (widget.status === "ready" && widget.kind === "config") {
+    content = (
+      <ErrorBoundary fallback={fallback} resetKeys={[widget]}>
+        <ConfigWidgetRenderer widget={widget} />
+      </ErrorBoundary>
+    );
+  }
+  // Code widgets use the fallback until the shared widget-host is released in PR #35.
 
   return (
-    <figure
-      className={styles.figure}
-      role="region"
-      aria-labelledby={`widget-title-${widgetId}`}
-    >
-      <figcaption id={`widget-title-${widgetId}`} className={styles.caption}>
+    <figure className={styles.figure} aria-labelledby={titleId}>
+      <figcaption className={styles.caption}>
         <div className={styles.captionRow}>
-          <span className={styles.title}>{slot.title}</span>
-          {renderActions && renderActions(widgetId, partId)}
+          <span id={titleId} className={styles.title}>
+            {widget.title}
+          </span>
+          {widget.status === "ready" &&
+            renderActions?.(widget.widget_id, partId)}
         </div>
       </figcaption>
-      <div className={styles.content}>{renderContent()}</div>
+      <div className={styles.content}>{content}</div>
     </figure>
   );
 }

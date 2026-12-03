@@ -9,7 +9,7 @@ import {
 } from "@/shared/lib/sse/useEventStream";
 import { useDocumentStatusGuard } from "@/entities/document";
 import { useDocument } from "@/entities/document";
-import { ActionLink } from "@/shared/ui/action-link/ActionLink";
+import { ActionLink } from "@/shared/ui";
 import styles from "./ParsingCard.module.css";
 
 interface ParsingEventData {
@@ -17,7 +17,7 @@ interface ParsingEventData {
   progress?: number;
   message?: string;
   document_id: string;
-  status: "parsing" | "topics_required" | "error";
+  status: "parsing" | "parsed" | "generating" | "done" | "failed";
   error_code?: string;
 }
 
@@ -61,13 +61,17 @@ export function ParsingCard({ documentId }: { documentId: string }) {
     if (data.stage) {
       setCurrentStage(data.stage);
     }
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (data.status === "topics_required" && !hasRedirected) {
+    // Handle real API statuses
+    if (data.status === "parsed") {
       setHasRedirected(true);
-      router.push(`/documents/${documentId}/topics`);
-    } else if (data.status === "error") {
-      setErrorCode(data.error_code || "parsing_failed");
+      router.replace(`/documents/${documentId}/topics`);
+    } else if (data.status === "failed") {
+      setErrorCode(data.error_code || "parse_failed");
+    } else if (data.status === "generating") {
+      setHasRedirected(true);
+      router.replace(`/documents/${documentId}/progress`);
     }
+    // "done" status is handled by the guard
   };
 
   const sseUrl = `/api/v1/documents/${documentId}/events`;
@@ -75,6 +79,7 @@ export function ParsingCard({ documentId }: { documentId: string }) {
   const { status: sseStatus } = useEventStream<ParsingEventData>({
     url: sseUrl,
     enabled: !hasRedirected && !errorCode && !guardRedirected,
+    // Use default event types from useEventStream
     onEvent: handleEvent,
   });
 
@@ -82,22 +87,16 @@ export function ParsingCard({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (hasRedirected || errorCode || guardRedirected || !status) return;
 
-    if (status === "topics_required") {
+    if (status === "parsed") {
       setHasRedirected(true);
-      router.push(`/documents/${documentId}/topics`);
-    } else if (status === "error") {
-      setErrorCode(document?.error_code || "parsing_failed");
-    } else if (status !== "parsing") {
-      // Redirect to appropriate route based on status
-      const routeMap: Record<string, string> = {
-        questions_required: `/documents/${documentId}/questions`,
-        generating: `/documents/${documentId}/progress`,
-        ready: `/documents/${documentId}`,
-      };
-      if (routeMap[status]) {
-        setHasRedirected(true);
-        router.push(routeMap[status]);
-      }
+      router.replace(`/documents/${documentId}/topics`);
+    } else if (status === "failed") {
+      setErrorCode(document?.error_code || "parse_failed");
+    } else if (status === "generating") {
+      setHasRedirected(true);
+      router.replace(`/documents/${documentId}/progress`);
+    } else if (status === "done") {
+      // The guard will handle redirect to first published part or materials
     }
   }, [
     status,
@@ -110,7 +109,7 @@ export function ParsingCard({ documentId }: { documentId: string }) {
   ]);
 
   const handleReplaceFile = () => {
-    router.push(`/upload`);
+    router.replace("/upload");
   };
 
   if (isLoading) {
@@ -130,10 +129,7 @@ export function ParsingCard({ documentId }: { documentId: string }) {
       <div className={styles.card} role="alert">
         <div className={styles.errorState}>
           <h2 className={styles.errorTitle}>{t("parsingFailed")}</h2>
-          <p className={styles.errorMessage}>
-            Не удалось загрузить документ. Возможно, он был удален или у вас нет
-            доступа.
-          </p>
+          <p className={styles.errorMessage}>{t("documentLoadFailed")}</p>
           <div className={styles.errorActions}>
             <ActionLink
               href="/materials"

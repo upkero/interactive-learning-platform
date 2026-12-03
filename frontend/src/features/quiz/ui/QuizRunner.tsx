@@ -1,100 +1,77 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
 import { usePart } from "@/entities/part";
-import { useSubmitQuizAttempt, type QuizAttemptResponse } from "../api";
+import {
+  useSubmitQuizAttempt,
+  type QuizAttemptRequest,
+  type QuizAttemptResponse,
+} from "../api";
 import { QuizCard } from "@/entities/quiz";
 import { useApiErrorMessage } from "@/shared/api";
 import styles from "./QuizRunner.module.css";
 
 interface QuizRunnerProps {
   partId: string;
+  initialQuizKey?: string;
 }
 
-export function QuizRunner({ partId }: QuizRunnerProps) {
+type Answer = QuizAttemptRequest["answer"];
+
+export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   const t = useTranslations("quiz");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
-
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [resultsByKey, setResultsByKey] = useState<
-    Record<string, { result: QuizAttemptResponse | undefined; error?: string }>
-  >({});
-  const [submitErrors, setSubmitErrors] = useState<
-    Record<string, string | undefined>
-  >({});
-
   const partQuery = usePart(partId);
   const submitMutation = useSubmitQuizAttempt();
-
   const part = partQuery.data;
   const quizzes = part?.content?.quizzes ?? [];
-  const currentQuiz = quizzes[currentIndex];
-
-  // Get error message for part query error at top level (hook rules)
-  const partQueryErrorMessage = useApiErrorMessage(partQuery.error);
-
-  const handleSubmit = useCallback(
-    (answer: unknown) => {
-      // Get current quiz from latest data to avoid stale closure
-      const partData = partQuery.data;
-      const quizzesData = partData?.content?.quizzes ?? [];
-      const quiz = quizzesData[currentIndex];
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      if (!quiz) return;
-
-      setSubmitErrors((prev) => ({ ...prev, [quiz.key]: undefined }));
-
-      void submitMutation
-        .mutateAsync({
-          partId,
-          quizKey: quiz.key,
-          answer: answer as string | string[] | number,
-        })
-        .then((result) => {
-          setResultsByKey((prev) => ({ ...prev, [quiz.key]: { result } }));
-          setSubmitErrors((prev) => ({ ...prev, [quiz.key]: undefined }));
-        })
-        .catch((err: unknown) => {
-          // Handle error message without calling hook in callback
-          let message = tErrors("unknown_error");
-          if (err && typeof err === "object" && "code" in err) {
-            const code = (err as Record<string, unknown>).code;
-            if (typeof code === "string") {
-              message = tErrors(code);
-            }
-          } else if (
-            err instanceof TypeError &&
-            err.message.includes("fetch")
-          ) {
-            message = tErrors("network_error");
-          }
-          setSubmitErrors((prev) => ({ ...prev, [quiz.key]: message }));
-        });
-    },
-    [currentIndex, partId, partQuery.data, submitMutation, tErrors]
+  const [selectedIndex, setSelectedIndex] = useState<number>();
+  const initialIndex = quizzes.findIndex((quiz) => quiz.key === initialQuizKey);
+  const currentIndex = Math.max(
+    0,
+    Math.min(selectedIndex ?? initialIndex, quizzes.length - 1)
   );
+  const currentQuiz = quizzes.at(currentIndex);
+  const [attempts, setAttempts] = useState<
+    Partial<Record<string, { answer: Answer; result: QuizAttemptResponse }>>
+  >({});
+  const [failedAttempt, setFailedAttempt] = useState<{
+    key: string;
+    error: unknown;
+  }>();
+  const inFlight = useRef(false);
+  const partQueryErrorMessage = useApiErrorMessage(partQuery.error);
+  const submitError = useApiErrorMessage(failedAttempt?.error);
 
-  const handleNext = useCallback(() => {
-    if (currentIndex < quizzes.length - 1) {
-      setCurrentIndex((prev) => prev + 1);
+  async function handleSubmit(quizKey: string, answer: Answer) {
+    if (inFlight.current || attempts[quizKey]) return;
+    inFlight.current = true;
+    setFailedAttempt(undefined);
+    try {
+      const result = await submitMutation.mutateAsync({
+        partId,
+        quizKey,
+        answer,
+      });
+      setAttempts((previous) => ({
+        ...previous,
+        [quizKey]: { answer, result },
+      }));
+    } catch (error) {
+      setFailedAttempt({ key: quizKey, error });
+    } finally {
+      inFlight.current = false;
     }
-  }, [currentIndex, quizzes.length]);
-
-  const handlePrev = useCallback(() => {
-    if (currentIndex > 0) {
-      setCurrentIndex((prev) => prev - 1);
-    }
-  }, [currentIndex]);
+  }
 
   if (partQuery.isPending) {
     return (
       <div
         className={styles.skeleton}
         role="status"
-        aria-label={t("loadError")}
+        aria-label={tCommon("loading")}
       >
         <div className={styles.skeletonCard} />
         <div className={styles.skeletonCard} />
@@ -122,7 +99,7 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
     );
   }
 
-  if (!part) {
+  if (!part || !currentQuiz) {
     return (
       <div className={styles.emptyState} role="status">
         <p>{t("emptyQuiz")}</p>
@@ -133,23 +110,7 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
     );
   }
 
-  if (quizzes.length === 0) {
-    return (
-      <div className={styles.emptyState} role="status">
-        <p>{t("emptyQuiz")}</p>
-        <Link href={`/parts/${partId}`} className={styles.backLink}>
-          {t("backToMaterial")}
-        </Link>
-      </div>
-    );
-  }
-
-  // currentQuiz is guaranteed to exist here because quizzes.length > 0 and currentIndex is valid
-  const currentQuizKey = currentQuiz.key;
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  const currentResult = resultsByKey[currentQuizKey]?.result;
-  const currentError = submitErrors[currentQuizKey];
-
+  const attempt = attempts[currentQuiz.key];
   const progressPercent = ((currentIndex + 1) / quizzes.length) * 100;
 
   return (
@@ -172,8 +133,7 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
           >
             <div
               className={styles.progressFill}
-              // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-              style={{ width: `${progressPercent}%` }}
+              style={{ width: `${String(progressPercent)}%` }}
             />
           </div>
         </nav>
@@ -181,34 +141,40 @@ export function QuizRunner({ partId }: QuizRunnerProps) {
 
       <main className={styles.main}>
         <QuizCard
+          key={currentQuiz.key}
           quiz={currentQuiz}
-          result={currentResult}
+          result={attempt?.result}
+          submittedAnswer={attempt?.answer}
           pending={submitMutation.isPending}
-          error={currentError}
-          onSubmit={handleSubmit}
+          error={
+            failedAttempt?.key === currentQuiz.key ? submitError : undefined
+          }
+          onSubmit={(answer) => void handleSubmit(currentQuiz.key, answer)}
         />
 
         <nav className={styles.navigation} aria-label={t("navigationLabel")}>
           <button
             type="button"
             className={`${styles.navBtn} ${styles.prevBtn}`}
-            onClick={handlePrev}
+            onClick={() => {
+              setSelectedIndex(currentIndex - 1);
+            }}
             disabled={currentIndex === 0 || submitMutation.isPending}
           >
             {t("prevQuestion")}
           </button>
-          <button
-            type="button"
-            className={`${styles.navBtn} ${styles.nextBtn}`}
-            onClick={handleNext}
-            disabled={
-              currentIndex === quizzes.length - 1 || submitMutation.isPending
-            }
-          >
-            {currentIndex === quizzes.length - 1
-              ? t("finishQuiz")
-              : t("nextQuestion")}
-          </button>
+          {currentIndex < quizzes.length - 1 && (
+            <button
+              type="button"
+              className={`${styles.navBtn} ${styles.nextBtn}`}
+              onClick={() => {
+                setSelectedIndex(currentIndex + 1);
+              }}
+              disabled={submitMutation.isPending}
+            >
+              {t("nextQuestion")}
+            </button>
+          )}
         </nav>
 
         <Link href={`/parts/${partId}`} className={styles.backLink}>

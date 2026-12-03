@@ -28,10 +28,13 @@ export function NumericInput({
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       if (disabled) return;
-      const raw = e.target.value.replace(",", ".");
+      const raw = e.target.value;
       setInputValue(raw);
-      const num = raw === "" ? null : parseFloat(raw);
-      onChange(Number.isNaN(num) ? null : num);
+      const normalized = raw.trim().replace(",", ".");
+      const num = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)
+        ? Number(normalized)
+        : NaN;
+      onChange(Number.isFinite(num) ? num : null);
     },
     [disabled, onChange]
   );

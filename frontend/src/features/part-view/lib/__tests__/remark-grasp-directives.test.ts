@@ -1,96 +1,43 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { toMarkdown } from "mdast-util-to-markdown";
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkDirective from "remark-directive";
 import { remarkGraspDirectives } from "../remark-grasp-directives";
-import { directive } from "micromark-extension-directive";
-import { directiveFromMarkdown } from "mdast-util-directive";
 
-function parseMarkdown(markdown: string) {
-  return fromMarkdown(markdown, {
-    extensions: [directive()],
-    mdastExtensions: [directiveFromMarkdown()],
-  });
-}
-
-function runPlugin(tree: any) {
-  const plugin = remarkGraspDirectives();
-  plugin(tree);
-  return tree;
+function renderMarkdown(markdown: string) {
+  return renderToStaticMarkup(
+    createElement(ReactMarkdown, {
+      children: markdown,
+      remarkPlugins: [remarkDirective, remarkGraspDirectives],
+      skipHtml: true,
+    })
+  );
 }
 
 describe("remarkGraspDirectives", () => {
-  const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-  beforeEach(() => {
-    consoleWarn.mockClear();
-  });
-
-  afterAll(() => {
-    consoleWarn.mockRestore();
-  });
-
-  it('transforms ::widget{ref="w1"} to grasp-widget node', () => {
-    const tree = parseMarkdown('::widget{ref="w1"}');
-    runPlugin(tree);
-
-    const widgetNode = tree.children.find(
-      (n: any) => n.type === "grasp-widget"
+  it.each([
+    ['::widget{ref="w1"}', "widget", "w1"],
+    ['::image{id="img_1"}', "image", "img_1"],
+    ['::quiz{ref="q1"}', "quiz", "q1"],
+  ])("renders %s with its reference", (source, name, key) => {
+    expect(renderMarkdown(source)).toContain(
+      `<grasp-${name} data-key="${key}">`
     );
-    expect(widgetNode).toBeDefined();
-    expect(widgetNode.data?.hProperties?.dataKey).toBe("w1");
   });
 
-  it('transforms ::image{id="img_1"} to grasp-image node', () => {
-    const tree = parseMarkdown('::image{id="img_1"}');
-    runPlugin(tree);
-
-    const imageNode = tree.children.find((n: any) => n.type === "grasp-image");
-    expect(imageNode).toBeDefined();
-    expect(imageNode.data?.hProperties?.dataKey).toBe("img_1");
-  });
-
-  it('transforms ::quiz{ref="q1"} to grasp-quiz node', () => {
-    const tree = parseMarkdown('::quiz{ref="q1"}');
-    runPlugin(tree);
-
-    const quizNode = tree.children.find((n: any) => n.type === "grasp-quiz");
-    expect(quizNode).toBeDefined();
-    expect(quizNode.data?.hProperties?.dataKey).toBe("q1");
-  });
-
-  it("removes unknown directives", () => {
-    const tree = parseMarkdown('::unknown{ref="x"}');
-    runPlugin(tree);
-
-    expect(consoleWarn).toHaveBeenCalledWith(
-      expect.stringContaining("Unknown GRASP directive: unknown")
+  it("drops consecutive invalid directives without skipping the following widget", () => {
+    const html = renderMarkdown(
+      '::unknown{ref="x"}\n\n::image{}\n\n::widget{ref="good"}'
     );
-    expect(tree.children.length).toBe(0);
+    expect(html).toBe('<grasp-widget data-key="good"></grasp-widget>');
   });
 
-  it("removes directives missing required attributes", () => {
-    const tree = parseMarkdown("::widget{}");
-    runPlugin(tree);
-
-    expect(consoleWarn).toHaveBeenCalledWith(
-      expect.stringContaining("missing required attribute")
+  it("discards raw HTML and unsafe link targets", () => {
+    const html = renderMarkdown(
+      '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n[link](javascript:alert%281%29)\n\n**bold**'
     );
-    expect(tree.children.length).toBe(0);
-  });
-
-  it("does not process raw HTML as markdown - script tags remain as text", () => {
-    const tree = parseMarkdown('<script>alert("xss")</script>');
-    runPlugin(tree);
-
-    // Raw HTML is not parsed as markdown, so it becomes a text node
-    expect(tree.children.length).toBeGreaterThanOrEqual(0);
-  });
-
-  it("does not process raw HTML as markdown - img onerror remains as text", () => {
-    const tree = parseMarkdown('<img src="x" onerror="alert(1)">');
-    runPlugin(tree);
-
-    // Raw HTML is not parsed as markdown, so it becomes a text node
-    expect(tree.children.length).toBeGreaterThanOrEqual(0);
+    expect(html).toContain("<strong>bold</strong>");
+    expect(html).not.toMatch(/<script|<img|onerror|href="javascript:/i);
   });
 });

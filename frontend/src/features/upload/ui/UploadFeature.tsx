@@ -6,7 +6,7 @@ import { ParsingCard } from "./ParsingCard";
 
 export function UploadFeature() {
   const searchParams = useSearchParams();
-  const docId = searchParams.get("doc");
+  const docId = searchParams.get("document");
 
   if (docId) {
     return <ParsingCard documentId={docId} />;

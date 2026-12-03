@@ -14,7 +14,14 @@ const FILTERS: { value: Filter; labelKey: string }[] = [
   { value: "shared", labelKey: "filterShared" },
 ];
 
-export function MaterialsContent() {
+export function MaterialsContent({
+  renderShareAction,
+}: {
+  renderShareAction?: (
+    documentId: string,
+    className: string
+  ) => React.ReactNode;
+}) {
   const t = useTranslations("materials");
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -76,7 +83,10 @@ export function MaterialsContent() {
               hidden={currentFilter !== value}
               className={styles.panel}
             >
-              <DocumentList scope={value === "all" ? undefined : value} />
+              <DocumentList
+                scope={value}
+                renderShareAction={renderShareAction}
+              />
             </div>
           ))}
         </div>

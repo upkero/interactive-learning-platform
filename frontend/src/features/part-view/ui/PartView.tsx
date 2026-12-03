@@ -1,25 +1,23 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
 import { ActionLink } from "@/shared/ui/action-link/ActionLink";
 import { usePart } from "@/entities/part";
 import { useDocument } from "@/entities/document";
-import { PartMarkdown } from "./PartMarkdown";
+import { PartMarkdown, type MarkdownHeading } from "./PartMarkdown";
 import { useApiErrorMessage } from "@/shared/api";
 import { PageShell } from "@/shared/ui/page-shell/PageShell";
 import { Surface } from "@/shared/ui/surface/Surface";
-import type { ChoiceQuiz, OrderingQuiz, NumericQuiz } from "@/entities/part";
+import type { Quiz } from "@/entities/part";
 import styles from "./PartView.module.css";
 
 interface PartViewProps {
   partId: string;
   renderWidgetActions?: (widgetId: string, partId: string) => React.ReactNode;
-  renderQuiz?: (
-    quiz: ChoiceQuiz | OrderingQuiz | NumericQuiz
-  ) => React.ReactNode;
-  renderShareAction?: () => React.ReactNode;
+  renderQuiz?: (quiz: Quiz) => React.ReactNode;
+  renderShareAction?: (documentId: string) => React.ReactNode;
 }
 
 export function PartView({
@@ -34,10 +32,7 @@ export function PartView({
   const tEmpty = useTranslations("empty");
 
   const [showTOC, setShowTOC] = useState(true);
-  const [selectedSectionIndex, setSelectedSectionIndex] = useState<
-    number | null
-  >(null);
-
+  const [headings, setHeadings] = useState<MarkdownHeading[]>([]);
   const partQuery = usePart(partId);
   const part = partQuery.data;
 
@@ -55,73 +50,9 @@ export function PartView({
   const markdown = partContent?.markdown ?? "";
   const documentParts = document?.parts ?? [];
 
-  // Transform widgets to WidgetSlot format
-  const widgets = useMemo<
-    Record<
-      string,
-      {
-        key: string;
-        title: string;
-        status: "pending" | "fallback" | "ready";
-        fallback?: unknown;
-        config?: unknown;
-        code?: unknown;
-      }
-    >
-  >(() => {
-    const result: Record<
-      string,
-      {
-        key: string;
-        title: string;
-        status: "pending" | "fallback" | "ready";
-        fallback?: unknown;
-        config?: unknown;
-        code?: unknown;
-      }
-    > = {};
-    for (const [key, widget] of Object.entries(partContent?.widgets ?? {})) {
-      if ("status" in widget) {
-        const pendingWidget = widget as {
-          status: "pending" | "fallback";
-          title: string;
-          fallback: unknown;
-        };
-        result[key] = {
-          key,
-          title: pendingWidget.title,
-          status: pendingWidget.status,
-          fallback: pendingWidget.fallback,
-        };
-      } else if ("kind" in widget) {
-        const typedWidget = widget as { kind: string; title: string };
-        if (typedWidget.kind === "config") {
-          result[key] = {
-            key,
-            title: typedWidget.title,
-            status: "ready",
-            config: widget,
-          };
-        } else if (typedWidget.kind === "code") {
-          result[key] = {
-            key,
-            title: typedWidget.title,
-            status: "ready",
-            code: widget,
-          };
-        }
-      }
-    }
-    return result;
-  }, [partContent?.widgets]);
-
   // Get error message for part query error at top level (hook rules)
   const partQueryErrorMessage = useApiErrorMessage(partQuery.error);
   const documentQueryErrorMessage = useApiErrorMessage(documentQuery.error);
-
-  const handleBackToMaterials = useCallback(() => {
-    window.history.back();
-  }, []);
 
   // Loading state
   if (partQuery.isPending || (part?.document_id && documentQuery.isPending)) {
@@ -195,6 +126,10 @@ export function PartView({
   }
 
   const isOwner = document?.role === "owner";
+  const hasHeadings = Boolean(markdown) && headings.length > 0;
+  const hasTOC = documentParts.length > 1 || hasHeadings;
+  const sourceUrl = document?.source_url;
+  const hasSource = sourceUrl && /^https?:\/\//i.test(sourceUrl);
 
   return (
     <PageShell
@@ -204,17 +139,16 @@ export function PartView({
           <ActionLink
             href="/materials"
             variant="secondary"
-            onClick={handleBackToMaterials}
             className={styles.backLink}
           >
             {tCommon("back")}
           </ActionLink>
-          {renderShareAction && isOwner && renderShareAction()}
+          {isOwner && renderShareAction?.(part.document_id)}
         </>
       }
     >
       <div className={styles.layout}>
-        {showTOC && (documentParts.length > 1 || sections.length > 0) && (
+        {showTOC && hasTOC && (
           <aside className={styles.toc} aria-label={t("tocTitle")}>
             <Surface title={t("tocTitle")}>
               <nav className={styles.tocNav}>
@@ -224,60 +158,53 @@ export function PartView({
                       {t("documentParts")}
                     </h3>
                     <ul className={styles.tocList} role="list">
-                      {documentParts.map((docPart) => (
-                        <li key={docPart.id} className={styles.tocItem}>
-                          <Link
-                            href={`/parts/${docPart.id}`}
-                            className={`${styles.tocLink} ${docPart.id === partId ? styles.active : ""} ${docPart.status === "failed" ? styles.failed : ""}`}
-                            aria-current={
-                              docPart.id === partId ? "page" : undefined
-                            }
-                          >
-                            <span className={styles.tocIndex}>
-                              {docPart.index + 1}
-                            </span>
-                            <span className={styles.tocTitle}>
-                              {docPart.title}
-                            </span>
-                            <span
-                              className={`${styles.tocStatus} ${styles[`status${docPart.status.charAt(0).toUpperCase() + docPart.status.slice(1)}`]}`}
-                            >
-                              {tProgress(`partStatus.${docPart.status}`)}
-                            </span>
-                          </Link>
-                        </li>
-                      ))}
+                      {documentParts.map((docPart) => {
+                        const status = tProgress(
+                          `partStatus.${docPart.status === "main_pass" ? "mainPass" : docPart.status}`
+                        );
+                        return (
+                          <li key={docPart.id} className={styles.tocItem}>
+                            {docPart.status === "published" ? (
+                              <Link
+                                href={`/parts/${docPart.id}`}
+                                className={`${styles.tocLink} ${docPart.id === partId ? styles.active : ""}`}
+                                aria-current={
+                                  docPart.id === partId ? "page" : undefined
+                                }
+                              >
+                                {docPart.title}
+                              </Link>
+                            ) : (
+                              <span className={styles.tocLink}>
+                                <span className={styles.tocTitle}>
+                                  {docPart.title}
+                                </span>
+                                <span className={styles.tocStatus}>
+                                  {status}
+                                </span>
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </>
                 )}
 
-                {sections.length > 0 && (
+                {hasHeadings && (
                   <>
                     <h3 className={styles.tocSectionTitle}>
                       {t("currentPartSections")}
                     </h3>
                     <ul className={styles.tocList} role="list">
-                      {sections.map((section, index) => (
-                        <li key={section.anchor} className={styles.tocItem}>
-                          <button
-                            type="button"
-                            className={`${styles.tocLink} ${selectedSectionIndex === index ? styles.active : ""}`}
-                            onClick={() => {
-                              setSelectedSectionIndex(index);
-                            }}
-                            aria-current={
-                              selectedSectionIndex === index
-                                ? "page"
-                                : undefined
-                            }
+                      {headings.map((heading) => (
+                        <li key={heading.id} className={styles.tocItem}>
+                          <a
+                            href={`#${encodeURIComponent(heading.id)}`}
+                            className={styles.tocLink}
                           >
-                            <span className={styles.tocIndex}>
-                              {section.page ?? index + 1}
-                            </span>
-                            <span className={styles.tocTitle}>
-                              {section.title}
-                            </span>
-                          </button>
+                            {heading.title}
+                          </a>
                         </li>
                       ))}
                     </ul>
@@ -301,11 +228,11 @@ export function PartView({
           </aside>
         )}
 
-        <main className={styles.content}>
-          {showTOC && (documentParts.length > 1 || sections.length > 0) && (
+        <div className={styles.content}>
+          {!showTOC && hasTOC && (
             <button
               type="button"
-              className={styles.tocMobileToggle}
+              className={styles.tocReopen}
               onClick={() => {
                 setShowTOC(true);
               }}
@@ -323,17 +250,13 @@ export function PartView({
             {markdown && (
               <PartMarkdown
                 markdown={markdown}
-                widgets={
-                  widgets as Record<
-                    string,
-                    import("@/features/part-view").WidgetSlot
-                  >
-                }
+                widgets={partContent?.widgets ?? {}}
                 images={images}
                 quizzes={quizzes}
                 renderQuiz={renderQuiz}
                 renderWidgetActions={renderWidgetActions}
                 partId={partId}
+                onHeadings={setHeadings}
               />
             )}
 
@@ -355,7 +278,7 @@ export function PartView({
               </section>
             )}
 
-            {sections.length > 0 && document?.source_url && (
+            {sections.length > 0 && hasSource && (
               <section
                 className={styles.sources}
                 aria-labelledby="sources-heading"
@@ -364,19 +287,25 @@ export function PartView({
                   {t("sourcesTitle")}
                 </h2>
                 <ul className={styles.sourcesList} role="list">
-                  {sections.map((section, index) => {
-                    const pageNumber: number = section.page ?? index + 1;
-                    const pageStr = String(pageNumber);
+                  {sections.map((section) => {
+                    const page = section.page;
+                    const href =
+                      page != null &&
+                      /\.pdf(?:[?#]|$)/i.test(sourceUrl) &&
+                      !sourceUrl.includes("#")
+                        ? `${sourceUrl}#page=${String(page)}`
+                        : sourceUrl;
                     return (
                       <li key={section.anchor} className={styles.sourceItem}>
                         <a
-                          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-                          href={`${document.source_url}#page=${pageStr}`}
+                          href={href}
                           target="_blank"
                           rel="noopener noreferrer"
                           className={styles.sourceLink}
                         >
-                          {t("sourceLink", { page: pageStr })}
+                          {page == null
+                            ? section.title
+                            : t("sourcePage", { page })}
                         </a>
                       </li>
                     );
@@ -385,17 +314,31 @@ export function PartView({
               </section>
             )}
 
-            <footer className={styles.footer}>
-              <Link
-                href={`/parts/${partId}/quiz`}
-                className={styles.quizButton}
-                aria-label={t("startQuizButton")}
-              >
-                {t("startQuizButton")}
+            {!partContent && (
+              <p role="status">
+                {tProgress(
+                  `partStatus.${part.status === "main_pass" ? "mainPass" : part.status}`
+                )}
+              </p>
+            )}
+            {document?.status === "generating" && isOwner && (
+              <Link href={`/documents/${part.document_id}/progress`}>
+                {t("backToProgress")}
               </Link>
-            </footer>
+            )}
+            {quizzes.length > 0 && (
+              <footer className={styles.footer}>
+                <Link
+                  href={`/parts/${partId}/quiz`}
+                  className={styles.quizButton}
+                  aria-label={t("startQuizButton")}
+                >
+                  {t("startQuizButton")}
+                </Link>
+              </footer>
+            )}
           </Surface>
-        </main>
+        </div>
       </div>
     </PageShell>
   );

@@ -490,7 +490,7 @@ describe("ReportDialog", () => {
         onSuccess: mockOnSuccess,
       });
 
-      fireEvent.keyDown(document, { key: "Escape" });
+      fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
       await waitFor(() => {
         expect(mockOnClose).toHaveBeenCalledTimes(1);
       });

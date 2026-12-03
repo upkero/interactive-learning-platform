@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useId } from "react";
+import { useTranslations } from "next-intl";
 import styles from "./Dialog.module.css";
 
 export interface DialogProps {
@@ -25,75 +26,21 @@ export function Dialog({
   closeOnEscape = true,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const previousActiveElement = useRef<HTMLElement | null>(null);
-  const titleId = useRef(
-    `dialog-title-${Math.random().toString(36).slice(2)}`
-  ).current;
-
-  const handleClose = useCallback(() => {
-    onClose();
-  }, [onClose]);
-
-  const handleOverlayClick = useCallback(
-    (e: MouseEvent) => {
-      if (!closeOnOverlayClick) return;
-      const dialog = dialogRef.current;
-      if (dialog && e.target === dialog) {
-        const rect = dialog.getBoundingClientRect();
-        const isInDialog =
-          e.clientX >= rect.left &&
-          e.clientX <= rect.right &&
-          e.clientY >= rect.top &&
-          e.clientY <= rect.bottom;
-        if (!isInDialog) {
-          handleClose();
-        }
-      }
-    },
-    [closeOnOverlayClick, handleClose]
-  );
-
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (!closeOnEscape) return;
-      if (e.key === "Escape") {
-        handleClose();
-      }
-    },
-    [closeOnEscape, handleClose]
-  );
-
-  // Handle Escape key globally when dialog is open
-  useEffect(() => {
-    if (!isOpen || !closeOnEscape) return;
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, closeOnEscape, handleKeyDown]);
+  const titleId = useId();
+  const t = useTranslations("common");
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen) {
-      previousActiveElement.current =
-        document.activeElement as HTMLElement | null;
-      dialog.showModal();
-      dialog.addEventListener("click", handleOverlayClick);
-    } else {
-      dialog.close();
-      dialog.removeEventListener("click", handleOverlayClick);
-      previousActiveElement.current?.focus();
-    }
-
+    if (!isOpen || !dialog) return;
+    const activeElement = document.activeElement;
+    const trigger = triggerRef?.current ?? activeElement;
+    dialog.showModal();
     return () => {
-      dialog.removeEventListener("click", handleOverlayClick);
-      if (dialog.open) {
-        dialog.close();
-      }
+      if (dialog.open) dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus();
     };
-  }, [isOpen, handleOverlayClick, triggerRef]);
+  }, [isOpen, triggerRef]);
 
   if (!isOpen) return null;
 
@@ -103,9 +50,19 @@ export function Dialog({
       className={`${styles.dialog} ${styles[size]}`}
       aria-modal="true"
       aria-labelledby={titleId}
-      onClose={handleClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (closeOnEscape) onClose();
+      }}
+      onClick={(event) => {
+        if (closeOnOverlayClick && event.target === event.currentTarget)
+          onClose();
+      }}
     >
-      <div className={styles.backdrop} />
+      <div
+        className={styles.backdrop}
+        onClick={closeOnOverlayClick ? onClose : undefined}
+      />
       <div className={styles.content}>
         <header className={styles.header}>
           <h2 id={titleId} className={styles.title}>
@@ -114,8 +71,8 @@ export function Dialog({
           <button
             type="button"
             className={styles.closeButton}
-            onClick={handleClose}
-            aria-label="Close"
+            onClick={onClose}
+            aria-label={t("close")}
           >
             <svg
               width="24"
@@ -135,25 +92,3 @@ export function Dialog({
     </dialog>
   );
 }
-
-export interface DialogTriggerProps {
-  children: React.ReactElement;
-  onOpen: () => void;
-}
-
-export function DialogTrigger({ children, onOpen }: DialogTriggerProps) {
-  if (!React.isValidElement(children)) {
-    throw new Error("DialogTrigger expects a single React element as child");
-  }
-  return React.cloneElement(
-    children as React.ReactElement<Record<string, unknown>>,
-    {
-      onClick: (e: React.MouseEvent<HTMLElement>) => {
-        e.stopPropagation();
-        onOpen();
-      },
-    }
-  );
-}
-
-import React from "react";

@@ -15,53 +15,6 @@ export type ChoiceOption = components["schemas"]["ChoiceOption"];
 
 export type QuizType = Quiz["type"];
 
-export interface QuizAnswerInput {
-  single_choice: string;
-  multiple_choice: string[];
-  ordering: string[];
-  numeric: number;
-}
-
-export function buildQuizAnswer(
-  quiz: Quiz,
-  userInput: unknown
-): QuizAnswerInput[QuizType] {
-  switch (quiz.type) {
-    case "single_choice": {
-      if (typeof userInput !== "string") {
-        throw new Error("single_choice answer must be a string");
-      }
-      return userInput;
-    }
-    case "multiple_choice": {
-      if (!Array.isArray(userInput)) {
-        throw new Error("multiple_choice answer must be an array");
-      }
-      return userInput.map(String);
-    }
-    case "ordering": {
-      if (!Array.isArray(userInput)) {
-        throw new Error("ordering answer must be an array");
-      }
-      return userInput.map(String);
-    }
-    case "numeric": {
-      const num =
-        typeof userInput === "number"
-          ? userInput
-          : parseFloat(String(userInput).replace(",", "."));
-      if (Number.isNaN(num)) {
-        throw new Error("numeric answer must be a valid number");
-      }
-      return num;
-    }
-    default: {
-      const _exhaustive: never = quiz;
-      throw new Error(`Unknown quiz type: ${String(_exhaustive)}`);
-    }
-  }
-}
-
 export function formatCorrectAnswer(
   quiz: Quiz,
   correctAnswer: QuizAttemptResponse["correct_answer"]

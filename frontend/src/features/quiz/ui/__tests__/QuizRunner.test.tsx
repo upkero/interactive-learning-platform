@@ -46,6 +46,7 @@ vi.mock("@/shared/i18n/navigation", () => ({
 
 const messages = {
   quiz: {
+    loadError: "Failed to load the quiz",
     title: "Knowledge Check",
     questionProgress: "Question {current} of {total}",
     submitAnswer: "Check answer",
@@ -445,12 +446,12 @@ describe("QuizRunner", () => {
       ).toBeDisabled();
     });
 
-    it("shows Finish Quiz on last question", async () => {
+    it("offers a return link on the last question", async () => {
       renderComponent({ partId: "part-123" });
       fireEvent.click(screen.getByRole("button", { name: "Next question" }));
       await waitFor(() => {
         expect(
-          screen.getByRole("button", { name: "Finish quiz" })
+          screen.getByRole("link", { name: /back/i })
         ).toBeInTheDocument();
       });
     });

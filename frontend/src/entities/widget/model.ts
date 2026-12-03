@@ -9,12 +9,3 @@ export type TextFallback = components["schemas"]["TextFallback"];
 export type Widget = ConfigWidget | CodeWidget | PendingWidget;
 
 export type WidgetFallback = ImageFallback | TextFallback;
-
-export interface WidgetSlot {
-  key: string;
-  title: string;
-  status: "pending" | "fallback" | "ready";
-  fallback?: WidgetFallback;
-  config?: ConfigWidget;
-  code?: CodeWidget;
-}

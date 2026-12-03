@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { apiClient, unwrap, qk } from "@/shared/api";
+import { apiClient, unwrap, qk, isApiError } from "@/shared/api";
 import type { components } from "@/shared/api/schema";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -64,6 +64,14 @@ export function useStartGeneration() {
           body: { topic_ids: topicIds, answers },
         })
       );
+    },
+    onError: (error, { documentId }) => {
+      if (isApiError(error) && error.code === "quota_exceeded") {
+        void queryClient.invalidateQueries({
+          queryKey: qk.document(documentId),
+        });
+        void queryClient.invalidateQueries({ queryKey: qk.quota });
+      }
     },
     onSuccess: (_data, variables) => {
       // Invalidate related queries

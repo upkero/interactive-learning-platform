@@ -68,6 +68,14 @@ export async function unwrap<T>(
         // openapi-fetch already parsed the error
         throw error;
       }
+      // openapi-fetch consumes JSON error bodies before returning.
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "error_code" in error
+      ) {
+        throw ApiError.fromPayload(response.status, error);
+      }
       // Fallback: try to parse response body
       let payload: unknown = null;
       try {

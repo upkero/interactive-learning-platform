@@ -69,13 +69,10 @@ export function QueryProvider({ children }: { children: ReactNode }) {
           // Ignore logout errors
         } finally {
           queryClient.clear();
-          // Get locale from pathname
-          const localeMatch = currentPathname.match(/^\/(ru|en)/);
-          const locale = localeMatch ? localeMatch[1] : "ru";
           const encodedNext = encodeURIComponent(
-            currentPathname || `/${locale}/materials`
+            currentPathname || "/materials"
           );
-          router.replace(`/${locale}/login?next=${encodedNext}`);
+          router.replace(`/login?next=${encodedNext}`);
         }
       })();
     },

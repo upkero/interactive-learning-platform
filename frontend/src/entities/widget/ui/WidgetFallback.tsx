@@ -7,7 +7,7 @@ import type { ImageOut } from "@/entities/part";
 import styles from "./WidgetFallback.module.css";
 
 interface WidgetFallbackProps {
-  fallback: ImageFallback | TextFallback;
+  fallback?: ImageFallback | TextFallback;
   images: Record<string, ImageOut>;
   title: string;
 }
@@ -19,8 +19,7 @@ export function WidgetFallback({
 }: WidgetFallbackProps) {
   const t = useTranslations("viewer");
 
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (fallback.type === "image" && images[fallback.image_id]) {
+  if (fallback?.type === "image" && Object.hasOwn(images, fallback.image_id)) {
     const image = images[fallback.image_id];
     return (
       <figure className={styles.figure} role="img" aria-label={title}>
@@ -33,7 +32,7 @@ export function WidgetFallback({
     );
   }
 
-  if (fallback.type === "text") {
+  if (fallback?.type === "text") {
     return (
       <figure className={styles.figure} role="note" aria-label={title}>
         <div className={styles.textFallback}>

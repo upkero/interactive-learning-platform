@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import {
   DndContext,
@@ -12,6 +11,7 @@ import {
   DragEndEvent,
 } from "@dnd-kit/core";
 import {
+  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
@@ -33,17 +33,27 @@ interface SortableItemProps {
   item: { id: string; text: string };
   index: number;
   disabled?: boolean;
+  last: boolean;
+  move: (offset: number) => void;
 }
 
-function SortableItem({ item, index, disabled }: SortableItemProps) {
+function SortableItem({
+  item,
+  index,
+  disabled,
+  last,
+  move,
+}: SortableItemProps) {
+  const t = useTranslations("quiz");
   const {
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: item.id });
+  } = useSortable({ id: item.id, disabled });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -56,16 +66,19 @@ function SortableItem({ item, index, disabled }: SortableItemProps) {
       ref={setNodeRef}
       style={style}
       className={`${styles.item} ${isDragging ? styles.dragging : ""} ${disabled ? styles.disabled : ""}`}
-      {...attributes}
     >
       <div className={styles.itemContent}>
-        <span
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
           className={styles.dragHandle}
+          {...attributes}
           {...listeners}
-          aria-label="Drag to reorder"
+          disabled={disabled}
+          aria-label={t("reorderItem", { item: item.text })}
         >
           ⋮⋮
-        </span>
+        </button>
         <span
           className={`${styles.itemNumber} ${index < 9 ? styles.singleDigit : ""}`}
         >
@@ -77,18 +90,22 @@ function SortableItem({ item, index, disabled }: SortableItemProps) {
         <button
           type="button"
           className={`${styles.moveBtn} ${styles.moveUp}`}
-          onClick={() => {}}
+          onClick={() => {
+            move(-1);
+          }}
           disabled={disabled || index === 0}
-          aria-label="Move up"
+          aria-label={t("moveUp")}
         >
           ↑
         </button>
         <button
           type="button"
           className={`${styles.moveBtn} ${styles.moveDown}`}
-          onClick={() => {}}
-          disabled={disabled || index === 0}
-          aria-label="Move down"
+          onClick={() => {
+            move(1);
+          }}
+          disabled={disabled || last}
+          aria-label={t("moveDown")}
         >
           ↓
         </button>
@@ -105,12 +122,6 @@ export function OrderingInput({
   error,
 }: OrderingInputProps) {
   const t = useTranslations("quiz");
-  const [items, setItems] = useState(() =>
-    value
-      .map((id) => quiz.items.find((i) => i.id === id))
-      .filter((item): item is { id: string; text: string } => Boolean(item))
-  );
-
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
@@ -118,23 +129,19 @@ export function OrderingInput({
     })
   );
 
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      if (disabled) return;
-      const { active, over } = event;
-      if (over && active.id !== over.id) {
-        const newItems = [...items];
-        const oldIndex = newItems.findIndex((item) => item.id === active.id);
-        const newIndex = newItems.findIndex((item) => item.id === over.id);
-        const activeItem = newItems[oldIndex];
-        newItems.splice(oldIndex, 1);
-        newItems.splice(newIndex, 0, activeItem);
-        setItems(newItems);
-        onChange(newItems.map((item) => item.id));
-      }
-    },
-    [disabled, items, onChange]
-  );
+  function moveItem(from: number, to: number) {
+    if (!disabled && from >= 0 && to >= 0 && to < value.length && from !== to) {
+      onChange(arrayMove(value, from, to));
+    }
+  }
+
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    if (!over) return;
+    moveItem(
+      value.findIndex((id) => id === active.id),
+      value.findIndex((id) => id === over.id)
+    );
+  }
 
   const sortedItems = value
     .map((id) => quiz.items.find((i) => i.id === id))
@@ -166,6 +173,10 @@ export function OrderingInput({
                 item={item}
                 index={index}
                 disabled={disabled}
+                last={index === sortedItems.length - 1}
+                move={(offset) => {
+                  moveItem(index, index + offset);
+                }}
               />
             ))}
           </ul>

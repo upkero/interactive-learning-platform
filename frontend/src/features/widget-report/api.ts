@@ -9,11 +9,7 @@ export type WidgetReportReason =
 
 export interface ReportWidgetParams {
   widgetId: string;
-  body: {
-    reason: WidgetReportReason;
-    part_id?: string | null;
-    comment?: string | null;
-  };
+  body: components["schemas"]["WidgetReportRequest"];
 }
 
 export function useReportWidget() {

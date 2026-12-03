@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useDocument } from "@/entities/document";
 import { useShareMaterial, type SharedWithOut } from "../api";
 import { Dialog } from "@/shared/ui";
-import { isApiError } from "@/shared/api/errors";
+import { useApiErrorMessage } from "@/shared/api";
 import styles from "./ShareDialog.module.css";
 
 interface ShareDialogProps {
@@ -17,13 +17,16 @@ interface ShareDialogProps {
 export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
   const t = useTranslations("share");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
 
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
 
   const documentQuery = useDocument(documentId, { enabled: isOpen });
   const shareMutation = useShareMaterial();
+  const documentError = useApiErrorMessage(documentQuery.error);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const mutationError = useApiErrorMessage(submitError);
+  const inFlight = useRef(false);
 
   const document = documentQuery.data;
   const isOwner = document?.role === "owner";
@@ -33,73 +36,53 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
   const handleClose = useCallback(() => {
     setEmail("");
     setEmailError(null);
+    setSubmitError(null);
     onClose();
   }, [onClose]);
-
-  const getErrorMessage = useCallback(
-    (error: unknown): string => {
-      if (isApiError(error)) {
-        return tErrors(error.code);
-      }
-      if (error instanceof TypeError && error.message.includes("fetch")) {
-        return tErrors("network_error");
-      }
-      if (error instanceof Error) {
-        return tErrors("unknown_error");
-      }
-      return tErrors("unknown_error");
-    },
-    [tErrors]
-  );
 
   const handleShare = useCallback(
     async (e: React.SubmitEvent<HTMLFormElement>) => {
       e.preventDefault();
+      if (inFlight.current || !isOwner) return;
       setEmailError(null);
-
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email)) {
+      setSubmitError(null);
+      const recipient = email.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
         setEmailError(t("invalidEmail"));
         return;
       }
 
+      inFlight.current = true;
       try {
-        await shareMutation.mutateAsync({ documentId, email });
+        await shareMutation.mutateAsync({ documentId, email: recipient });
         setEmail("");
       } catch (error) {
-        const message = getErrorMessage(error);
-        if (isApiError(error)) {
-          if (
-            error.code === "recipient_not_registered" ||
-            error.code === "share_with_self"
-          ) {
-            setEmailError(message);
-          } else {
-            setEmailError(message);
-          }
-        } else {
-          setEmailError(message);
-        }
+        setSubmitError(error);
+      } finally {
+        inFlight.current = false;
       }
     },
-    [documentId, email, shareMutation, t, getErrorMessage]
+    [documentId, email, isOwner, shareMutation, t]
   );
 
-  if (!isOpen) return null;
-  if (!isOwner) {
+  if (!isOpen || document?.role === "shared") return null;
+  if (!document) {
     return (
-      <Dialog
-        isOpen={isOpen}
-        onClose={handleClose}
-        title={t("title")}
-        size="md"
-      >
-        <div className={styles.notOwner}>
-          <p>{tCommon("loading")}</p>
-        </div>
+      <Dialog isOpen onClose={handleClose} title={t("title")}>
+        {documentQuery.isError ? (
+          <div role="alert">
+            <p>{documentError}</p>
+            <button type="button" onClick={() => void documentQuery.refetch()}>
+              {tCommon("retry")}
+            </button>
+          </div>
+        ) : (
+          <p role="status">{tCommon("loading")}</p>
+        )}
       </Dialog>
     );
   }
+  const inputError = emailError ?? (submitError ? mutationError : null);
 
   // At this point, document is guaranteed to be non-null and isOwner is true
   const docTitle = document.title;
@@ -120,6 +103,7 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
         </p>
 
         <form
+          noValidate
           onSubmit={(e) => {
             void handleShare(e);
           }}
@@ -132,21 +116,22 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
             <input
               type="email"
               id="share-email"
-              className={`${styles.emailInput} ${emailError ? styles.error : ""}`}
+              className={`${styles.emailInput} ${inputError ? styles.error : ""}`}
               placeholder={t("emailPlaceholder")}
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
-                if (emailError) setEmailError(null);
+                setEmailError(null);
+                setSubmitError(null);
               }}
               disabled={shareMutation.isPending}
-              aria-describedby={emailError ? "email-error" : undefined}
-              aria-invalid={!!emailError}
+              aria-describedby={inputError ? "email-error" : undefined}
+              aria-invalid={!!inputError}
               autoFocus
             />
-            {emailError && (
+            {inputError && (
               <p id="email-error" className={styles.inputError} role="alert">
-                {emailError}
+                {inputError}
               </p>
             )}
           </div>

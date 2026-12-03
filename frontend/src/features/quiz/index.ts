@@ -4,3 +4,4 @@ export {
   type QuizAttemptRequest,
   type QuizAttemptResponse,
 } from "./api";
+export { InlineQuiz } from "./ui/InlineQuiz";
