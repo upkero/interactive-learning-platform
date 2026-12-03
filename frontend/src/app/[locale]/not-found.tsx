@@ -1,13 +1,9 @@
 export const dynamic = "force-dynamic";
 
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
-export default async function NotFound({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await params;
+export default async function NotFound() {
+  const locale = await getLocale();
   const t = await getTranslations({ locale, namespace: "common" });
 
   return (
