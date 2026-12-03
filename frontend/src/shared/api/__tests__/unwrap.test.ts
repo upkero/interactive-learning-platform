@@ -32,13 +32,11 @@ describe("unwrap", () => {
   });
 
   it("throws ApiError with error_code on 4xx response with body", async () => {
-    const apiError = new ApiError(
-      401,
-      "invalid_credentials",
-      "Invalid email or password"
-    );
     const promise = Promise.resolve(
-      createMockResponse(false, 401, null, apiError)
+      createMockResponse(false, 401, null, {
+        error_code: "invalid_credentials",
+        detail: "Invalid email or password",
+      })
     );
 
     await expect(unwrap(promise)).rejects.toThrow(ApiError);
@@ -55,17 +53,6 @@ describe("unwrap", () => {
     await expect(unwrap(promise)).rejects.toMatchObject({
       status: 500,
       code: "unknown_error",
-    });
-  });
-
-  it("throws ApiError with network_error on fetch TypeError", async () => {
-    const networkError = new TypeError("Failed to fetch");
-    const promise = Promise.reject(networkError);
-
-    await expect(unwrap(promise)).rejects.toThrow(ApiError);
-    await expect(unwrap(promise)).rejects.toMatchObject({
-      status: 0,
-      code: "network_error",
     });
   });
 

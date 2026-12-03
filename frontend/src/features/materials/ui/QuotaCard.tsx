@@ -3,15 +3,15 @@
 import { useFormatter } from "next-intl";
 import { useTranslations } from "next-intl";
 import { useQuota } from "@/entities/user";
-import { ApiError } from "@/shared/api/errors";
+import { useApiErrorMessage } from "@/shared/api";
 import styles from "./QuotaCard.module.css";
 
 export function QuotaCard() {
   const t = useTranslations("materials");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
   const format = useFormatter();
   const quota = useQuota();
+  const message = useApiErrorMessage(quota.error);
 
   if (quota.isPending) {
     return (
@@ -38,11 +38,6 @@ export function QuotaCard() {
   }
 
   if (quota.isError) {
-    const message =
-      quota.error instanceof ApiError
-        ? tErrors(quota.error.code)
-        : tErrors("unknown_error");
-
     return (
       <div className={styles.card} role="status">
         <div className={styles.header}>
@@ -71,11 +66,12 @@ export function QuotaCard() {
 
   // period_end is exclusive bound (first day of next period), so show period_end - 1 day
   const periodEndDate = new Date(period_end);
-  periodEndDate.setDate(periodEndDate.getDate() - 1);
+  periodEndDate.setUTCDate(periodEndDate.getUTCDate() - 1);
   const formattedPeriodEnd = format.dateTime(periodEndDate, {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+    timeZone: "UTC",
   });
 
   return (

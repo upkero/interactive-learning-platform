@@ -1,0 +1,148 @@
+[
+  {
+    "name": "duplicate suffix is reserved",
+    "markdown": "## Foo\n\n### Foo\n\n## Foo-1\n",
+    "sections": [
+      [
+        "Foo",
+        "foo"
+      ],
+      [
+        "Foo",
+        "foo-1"
+      ],
+      [
+        "Foo-1",
+        "foo-1-1"
+      ]
+    ]
+  },
+  {
+    "name": "collisions across heading levels",
+    "markdown": "# Foo\n\n## Foo\n\n### Foo\n\n## Foo-1\n\n#### Foo-3\n\n##### Foo-4\n\n###### Foo-5\n\n## Foo\n\n### Foo-1\n",
+    "sections": [
+      [
+        "Foo",
+        "foo-1"
+      ],
+      [
+        "Foo",
+        "foo-2"
+      ],
+      [
+        "Foo-1",
+        "foo-1-1"
+      ],
+      [
+        "Foo",
+        "foo-6"
+      ],
+      [
+        "Foo-1",
+        "foo-1-2"
+      ]
+    ]
+  },
+  {
+    "name": "inline content versus source title",
+    "markdown": "## **Strong** [link *label*](https://example.test) `A+B` &amp; ![skip alt](logo.svg) tail <!--ignore-->\n\n### \\# Salt  &nbsp; Pepper ![alt][photo]\n\n[photo]: img.svg\n\n## \n\n## ![only alt](img.svg)\n\n### !!!\n",
+    "sections": [
+      [
+        "**Strong** [link *label*](https://example.test) `A+B` &amp; ![skip alt](logo.svg) tail <!--ignore-->",
+        "strong-link-label-ab---tail-"
+      ],
+      [
+        "\\# Salt  &nbsp; Pepper ![alt][photo]",
+        "-salt---pepper-"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "![only alt](img.svg)",
+        "-1"
+      ],
+      [
+        "!!!",
+        "-2"
+      ]
+    ]
+  },
+  {
+    "name": "autolink labels",
+    "markdown": "## <https://example.com/a%20b%21%5B%E2%9C%A8%5D> and <https://xn--e1afmkfd.xn--p1ai/a>\n",
+    "sections": [
+      [
+        "<https://example.com/a%20b%21%5B%E2%9C%A8%5D> and <https://xn--e1afmkfd.xn--p1ai/a>",
+        "httpsexamplecoma20b215be29ca85d-and-httpsxn--e1afmkfdxn--p1aia"
+      ]
+    ]
+  },
+  {
+    "name": "Unicode without compatibility normalization",
+    "markdown": "## Ｈｅｌｌｏ\n\n## Hello\n\n### Привет 世界\n\n## İ Á 𐐀 ² 🚀\n",
+    "sections": [
+      [
+        "Ｈｅｌｌｏ",
+        "ｈｅｌｌｏ"
+      ],
+      [
+        "Hello",
+        "hello"
+      ],
+      [
+        "Привет 世界",
+        "привет-世界"
+      ],
+      [
+        "İ Á 𐐀 ² 🚀",
+        "i̇-á-𐐨--"
+      ]
+    ]
+  },
+  {
+    "name": "CommonMark block structure",
+    "markdown": "Setext\n======\n\nSetext\n------\n\n> ```md\n> ## Quoted\n> ```\n>\n> ## Quoted ###\n\n- ### Listed\n\n    ~~~text\n    ## Listed\n    ~~~\n\n    ## C#\t\n\n        ## Indented\n\n<div>\n## HTML-block\n</div>\n\n~~~text\n## After\n~~~\n\n## After ##\n\n::widget{ref=\"w1\"}\n---\n\nFirst line\nsecond line\n---\n\n### `Final`\n",
+    "sections": [
+      [
+        "Setext",
+        "setext-1"
+      ],
+      [
+        "Quoted",
+        "quoted"
+      ],
+      [
+        "Listed",
+        "listed"
+      ],
+      [
+        "C#",
+        "c"
+      ],
+      [
+        "After",
+        "after"
+      ],
+      [
+        "First line\nsecond line",
+        "first-linesecond-line"
+      ],
+      [
+        "`Final`",
+        "final"
+      ]
+    ]
+  },
+  {
+    "name": "CommonMark line ending offsets",
+    "markdown": "Prose with Unicode line separator   and tab\t.\r\n\r## Second\r\n",
+    "sections": [
+      [
+        "Second",
+        "second"
+      ]
+    ]
+  }
+]

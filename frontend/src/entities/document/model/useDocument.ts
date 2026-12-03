@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { apiClient, unwrap, qk } from "@/shared/api";
 import type { components } from "@/shared/api/schema";
 
@@ -30,32 +30,37 @@ export interface DocumentPart {
   quiz_score?: { correct: number; total: number };
 }
 
+export function getFirstPublishedPart(parts: DocumentOut["parts"]) {
+  return parts
+    .filter((part) => part.status === "published")
+    .sort((a, b) => a.index - b.index)
+    .at(0);
+}
+
+export function documentQuery(documentId: string | null) {
+  return {
+    queryKey: qk.document(documentId),
+    enabled: documentId !== null,
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      unwrap(
+        apiClient.GET("/api/v1/documents/{document_id}", {
+          params: { path: { document_id: documentId ?? "" } },
+          signal,
+        })
+      ),
+  };
+}
+
 export function useDocument(
   documentId: string | null,
-  options?: { enabled?: boolean; refetchInterval?: number | false }
+  options?: { refetchInterval?: number | false }
 ) {
-  return useQuery({
-    queryKey: documentId
-      ? DOCUMENT_QUERY_KEY(documentId)
-      : ["document", "null"],
-    enabled: options?.enabled ?? !!documentId,
-    refetchInterval: options?.refetchInterval ?? false,
-    queryFn: async () => {
-      if (!documentId) throw new Error("Document ID is required");
-      return unwrap(
-        apiClient.GET("/api/v1/documents/{document_id}", {
-          params: { path: { document_id: documentId } },
-        })
-      );
-    },
-  });
+  return useQuery({ ...documentQuery(documentId), ...options });
 }
 
 export function useDocumentTopics(documentId: string | null) {
   return useQuery({
-    queryKey: documentId
-      ? qk.documentTopics(documentId)
-      : ["document", "null", "topics"],
+    queryKey: qk.documentTopics(documentId),
     enabled: !!documentId,
     queryFn: async () => {
       if (!documentId) throw new Error("Document ID is required");
@@ -70,54 +75,21 @@ export function useDocumentTopics(documentId: string | null) {
 }
 
 export function useDocumentParts(documentId: string | null) {
-  // Use select to derive parts from the document query (no duplicate request)
   return useQuery({
-    queryKey: documentId
-      ? qk.documentParts(documentId)
-      : ["document", "null", "parts"],
-    enabled: !!documentId,
-    queryFn: async () => {
-      if (!documentId) throw new Error("Document ID is required");
-      const document = await unwrap(
-        apiClient.GET("/api/v1/documents/{document_id}", {
-          params: { path: { document_id: documentId } },
-        })
-      );
-      return document.parts.map((p) => ({
-        id: p.id,
-        index: p.index,
-        title: p.title,
-        status: p.status,
-      }));
-    },
+    ...documentQuery(documentId),
+    select: (document) => document.parts,
   });
 }
 
 export function usePart(partId: string | null) {
   return useQuery({
-    queryKey: partId ? qk.part(partId) : ["part", "null"],
+    queryKey: qk.part(partId),
     enabled: !!partId,
     queryFn: async () => {
       if (!partId) throw new Error("Part ID is required");
       return unwrap(
         apiClient.GET("/api/v1/parts/{part_id}", {
           params: { path: { part_id: partId } },
-        })
-      );
-    },
-  });
-}
-
-export function useGenerateDocument() {
-  return useMutation({
-    mutationFn: async (params: {
-      documentId: string;
-      body: GenerateRequest;
-    }) => {
-      return unwrap(
-        apiClient.POST("/api/v1/documents/{document_id}/generate", {
-          params: { path: { document_id: params.documentId } },
-          body: params.body,
         })
       );
     },

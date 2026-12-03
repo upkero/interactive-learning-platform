@@ -239,8 +239,11 @@ describe("DocumentStatusGuard - types", () => {
     });
 
     it("should return correct route for document step", () => {
+      expect(getRouteForStep("document", documentId, "part-123")).toBe(
+        "/parts/part-123"
+      );
       expect(getRouteForStep("document", documentId)).toBe(
-        `/documents/${documentId}`
+        `/documents/${documentId}/progress`
       );
     });
   });

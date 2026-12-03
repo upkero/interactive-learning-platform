@@ -7,16 +7,19 @@ class MockEventSource {
   url: string;
   onopen: (() => void) | null = null;
   onmessage: ((e: MessageEvent) => void) | null = null;
-  onerror: ((event?: Event) => void) | null = null;
-  listeners: Partial<Record<string, ((e: Event) => void)[]>> = {};
+  onerror: ((event: Event) => void) | null = null;
+  listeners: Partial<Record<string, ((e: MessageEvent) => void)[]>> = {};
   closed = false;
 
-  constructor(url: string) {
+  constructor(
+    url: string,
+    public options?: EventSourceInit
+  ) {
     this.url = url;
     MockEventSource.instances.push(this);
   }
 
-  addEventListener(type: string, cb: (e: Event) => void) {
+  addEventListener(type: string, cb: (e: MessageEvent) => void) {
     (this.listeners[type] ??= []).push(cb);
   }
 
@@ -25,15 +28,11 @@ class MockEventSource {
       data: JSON.stringify(data),
       lastEventId,
     });
-    if (type === "message") this.onmessage?.(event);
-    this.dispatchEvent(event);
-  }
-
-  dispatchEvent(event: Event) {
-    for (const listener of this.listeners[event.type] ?? []) {
-      listener(event);
+    if (type === "error") this.onerror?.(event);
+    if (type === "message" && this.onmessage) this.onmessage(event);
+    for (const cb of this.listeners[type] ?? []) {
+      cb(event);
     }
-    if (event.type === "error") this.onerror?.(event);
   }
 
   close() {
@@ -57,7 +56,7 @@ describe("useEventStream", () => {
     const events: unknown[] = [];
     const { result } = renderHook(() =>
       useEventStream({
-        url: "http://localhost:8000/api/v1/documents/1/events",
+        url: "/api/v1/documents/1/events",
         onEvent: (e) => events.push(e),
       })
     );
@@ -76,7 +75,7 @@ describe("useEventStream", () => {
     expect(result.current.lastEventId).toBe("evt-42");
 
     act(() => {
-      es1.onerror?.();
+      es1.onerror?.(new Event("error"));
     });
     expect(result.current.status).toBe("reconnecting");
 
@@ -93,7 +92,7 @@ describe("useEventStream", () => {
   it("closes on terminal event (document_done) without reconnecting", () => {
     const { result } = renderHook(() =>
       useEventStream({
-        url: "http://localhost:8000/api/v1/documents/1/events",
+        url: "/api/v1/documents/1/events",
       })
     );
 
@@ -112,10 +111,12 @@ describe("useEventStream", () => {
     expect(MockEventSource.instances.length).toBe(1); // No reconnection
   });
 
-  it("closes on error event without reconnecting", () => {
+  it("delivers an application error without closing the stream", () => {
+    const onEvent = vi.fn();
     const { result } = renderHook(() =>
       useEventStream({
-        url: "http://localhost:8000/api/v1/documents/1/events",
+        url: "/api/v1/documents/1/events",
+        onEvent,
       })
     );
 
@@ -133,13 +134,15 @@ describe("useEventStream", () => {
       });
     });
 
-    expect(result.current.status).toBe("closed");
+    expect(result.current.status).toBe("open");
+    expect(onEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "error" })
+    );
     expect(MockEventSource.instances.length).toBe(1);
   });
 
-  it("reconnects after native errors, stops after five failures and can resume manually", () => {
+  it("stops after five transport failures and resumes manually with the same cursor", () => {
     const onEvent = vi.fn();
-    const onConnectionFailure = vi.fn();
     const { result } = renderHook(() =>
       useEventStream({
         url: "/api/v1/documents/1/events",
@@ -147,18 +150,24 @@ describe("useEventStream", () => {
         maxBackoffMs: 100,
         maxReconnectAttempts: 5,
         onEvent,
-        onConnectionFailure,
       })
     );
+    act(() => {
+      MockEventSource.instances[0].emit(
+        "stage",
+        { stage: "parsing" },
+        "evt-42"
+      );
+    });
 
     for (let attempt = 0; attempt < 5; attempt++) {
       act(() => {
-        MockEventSource.instances[attempt].dispatchEvent(new Event("error"));
+        MockEventSource.instances[attempt].onerror?.(new Event("error"));
         vi.advanceTimersByTime(100);
       });
     }
-    expect(onEvent).not.toHaveBeenCalled();
-    expect(onConnectionFailure).toHaveBeenCalledTimes(5);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+    expect(result.current.failures).toBe(5);
     expect(result.current.status).toBe("closed");
     expect(MockEventSource.instances).toHaveLength(5);
 
@@ -166,7 +175,7 @@ describe("useEventStream", () => {
       result.current.reconnect();
     });
     expect(result.current.status).toBe("connecting");
-    expect(MockEventSource.instances).toHaveLength(6);
+    expect(MockEventSource.instances[5].url).toContain("last_event_id=evt-42");
   });
 
   it("uses relative URL without withCredentials", () => {
@@ -177,15 +186,15 @@ describe("useEventStream", () => {
     );
 
     const es1 = MockEventSource.instances[0];
-    expect(es1.url).toContain("/api/v1/documents/1/events");
-    // EventSource by default doesn't send credentials for same-origin relative URLs
+    expect(es1.url).toBe("/api/v1/documents/1/events");
+    expect(es1.options).toBeUndefined();
   });
 
   it("respects custom eventTypes from caller", () => {
     const events: string[] = [];
     renderHook(() =>
       useEventStream({
-        url: "http://localhost:8000/api/v1/documents/1/events",
+        url: "/api/v1/documents/1/events",
         eventTypes: ["custom_event"],
         onEvent: (e) => events.push(e.event),
       })
@@ -207,7 +216,7 @@ describe("useEventStream", () => {
   it("backoff grows with jitter and caps at maxBackoffMs", () => {
     const { result } = renderHook(() =>
       useEventStream({
-        url: "http://localhost:8000/api/v1/documents/1/events",
+        url: "/api/v1/documents/1/events",
         initialBackoffMs: 1000,
         maxBackoffMs: 5000,
       })
@@ -221,7 +230,7 @@ describe("useEventStream", () => {
 
     // First error -> retry after ~1000ms (±20%)
     act(() => {
-      es1.onerror?.();
+      es1.onerror?.(new Event("error"));
     });
     expect(result.current.status).toBe("reconnecting");
 
@@ -234,7 +243,7 @@ describe("useEventStream", () => {
 
     // Second error -> retry after ~2000ms (±20%)
     act(() => {
-      es2.onerror?.();
+      es2.onerror?.(new Event("error"));
     });
 
     act(() => {
@@ -246,7 +255,7 @@ describe("useEventStream", () => {
 
     // Third error -> retry after ~4000ms (±20%)
     act(() => {
-      es3.onerror?.();
+      es3.onerror?.(new Event("error"));
     });
 
     act(() => {
@@ -258,7 +267,7 @@ describe("useEventStream", () => {
 
     // Fourth error -> capped at 5000ms (±20%)
     act(() => {
-      es4.onerror?.();
+      es4.onerror?.(new Event("error"));
     });
 
     act(() => {
@@ -272,7 +281,7 @@ describe("useEventStream", () => {
   it("resets backoff on successful reconnect (onopen)", () => {
     renderHook(() =>
       useEventStream({
-        url: "http://localhost:8000/api/v1/documents/1/events",
+        url: "/api/v1/documents/1/events",
         initialBackoffMs: 1000,
         maxBackoffMs: 30000,
       })
@@ -285,7 +294,7 @@ describe("useEventStream", () => {
     });
 
     act(() => {
-      es1.onerror?.();
+      es1.onerror?.(new Event("error"));
     });
 
     act(() => {
@@ -300,7 +309,7 @@ describe("useEventStream", () => {
 
     // Backoff should reset to initial
     act(() => {
-      es2.onerror?.();
+      es2.onerror?.(new Event("error"));
     });
 
     act(() => {

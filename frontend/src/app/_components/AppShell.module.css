@@ -161,6 +161,10 @@
   text-overflow: clip;
 }
 
+.mobileAccount {
+  display: none;
+}
+
 /* Mobile breakpoint */
 @media (max-width: 767px) {
   .shell {
@@ -178,7 +182,15 @@
     grid-row: 1;
   }
 
+  .mobileAccount {
+    display: flex;
+    align-items: center;
+    background: var(--g-color-bg-dark);
+    border-radius: var(--g-radius-md);
+  }
+
   .topBar {
+    justify-content: space-between;
     padding: var(--g-space-3) var(--g-space-4);
   }
 

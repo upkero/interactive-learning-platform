@@ -51,6 +51,7 @@ class Document(Base):
     checksum: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), server_default="uploaded")
     generation_start_index: Mapped[int] = mapped_column(Integer, server_default="0")
+    scoped_progress_from_index: Mapped[int | None]
     topic_tree: Mapped[list[dict[str, Any]] | dict[str, Any] | None] = mapped_column(JSONB)
     error_code: Mapped[str | None] = mapped_column(String(64))
     error_detail: Mapped[str | None] = mapped_column(Text)

@@ -3,7 +3,9 @@ import { routing } from "@/shared/i18n/routing";
 
 const intlMiddleware = createIntlMiddleware(routing);
 
-export default function middleware(request: Parameters<typeof intlMiddleware>[0]) {
+export default function middleware(
+  request: Parameters<typeof intlMiddleware>[0]
+) {
   return intlMiddleware(request);
 }
 

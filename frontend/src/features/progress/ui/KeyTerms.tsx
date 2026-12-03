@@ -21,10 +21,12 @@ export function KeyTerms({ terms }: { terms: KeyTerm[] }) {
 
   return (
     <dl className={styles.keyTermsList} role="list">
-      {terms.map((kt, index) => (
-        <div key={index} className={styles.keyTermItem}>
+      {terms.map((kt) => (
+        <div key={kt.term} className={styles.keyTermItem}>
           <dt className={styles.keyTermName}>{kt.term}</dt>
-          <dd className={styles.keyTermDef}>{kt.definition}</dd>
+          {kt.definition && (
+            <dd className={styles.keyTermDef}>{kt.definition}</dd>
+          )}
         </div>
       ))}
     </dl>

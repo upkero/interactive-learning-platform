@@ -8,6 +8,8 @@ import {
   type SseEventMessage,
 } from "@/shared/lib/sse/useEventStream";
 import { useDocument } from "@/entities/document";
+import { apiOrigin } from "@/shared/config/env";
+import { localeFromPath } from "@/shared/i18n/config";
 
 export type UploadProgressCallback = (percent: number) => void;
 
@@ -43,7 +45,12 @@ export function useUploadDocument(
     ): Promise<components["schemas"]["DocumentCreatedOut"]> => {
       return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/v1/documents");
+        xhr.open("POST", `${apiOrigin}/api/v1/documents`);
+        xhr.withCredentials = true;
+        xhr.setRequestHeader(
+          "Accept-Language",
+          localeFromPath(window.location.pathname)
+        );
 
         xhr.upload.onprogress = (event) => {
           if (event.lengthComputable && onProgress) {
@@ -143,6 +150,7 @@ export function useParsingProgress(
   const { status: sseStatus } = useEventStream({
     url: `/api/v1/documents/${documentId}/events`,
     enabled: active,
+    isFinal: ({ event }) => event === "error" || event === "document_done",
     onEvent,
   });
 

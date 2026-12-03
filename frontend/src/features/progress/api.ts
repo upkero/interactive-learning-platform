@@ -4,21 +4,18 @@ import { useEffect, useReducer, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useEventStream } from "@/shared/lib/sse/useEventStream";
-import { useDocument, DOCUMENT_QUERY_KEY } from "@/entities/document";
+import {
+  isFinalEvent,
+  parseSseEvent,
+  useDocument,
+  DOCUMENT_QUERY_KEY,
+} from "@/entities/document";
 import { qk } from "@/shared/api";
 import {
   initializeProgressState,
   progressReducer,
   progressActions,
 } from "./model";
-
-const progressPayload = z.object({
-  ts: z.string().optional(),
-  message: z.string().optional(),
-  part_id: z.string().optional(),
-  stage: z.string().optional(),
-  error_code: z.string().optional(),
-});
 
 const partStatus = z.enum([
   "queued",
@@ -46,48 +43,67 @@ export function useProgressState(documentId: string) {
     }
   }, [document]);
 
-  const { status: sseStatus, reconnect } = useEventStream({
+  const {
+    status: sseStatus,
+    failures,
+    reconnect,
+  } = useEventStream({
     url: `/api/v1/documents/${documentId}/events`,
     enabled:
       document?.status === "generating" &&
       !state.hasRedirected &&
       !state.errorCode,
     maxReconnectAttempts: 5,
-    onConnectionFailure: () => {
-      dispatch(progressActions.reconnectAttempt());
-    },
-    onEvent: ({ id, event, data }) => {
-      const payload = progressPayload.safeParse(data);
-      if (!payload.success) return;
-
-      const { ts, message, part_id, stage, error_code } = payload.data;
-      const streamTime = ts ? Date.parse(ts) : NaN;
-      const timestamp = Number.isFinite(streamTime) ? streamTime : Date.now();
+    isFinal: isFinalEvent,
+    onEvent: (messageEvent) => {
+      const parsed = parseSseEvent(messageEvent);
+      if (!parsed) return;
+      const { id, event, data } = parsed;
+      const { ts, message, part_id, stage, error_code, key_terms } = data;
+      const timestamp = Date.parse(ts);
       const eventId = id ?? `${event}:${String(timestamp)}`;
 
-      if (
-        event === "stage" ||
-        event === "part_status" ||
-        event === "part_ready"
-      ) {
-        if (event !== "stage") {
-          const part =
-            state.parts.find((entry) => entry.id === part_id) ??
-            document?.parts.find((entry) => entry.id === part_id);
-          const status = partStatus.safeParse(
-            event === "part_ready" ? "published" : stage
+      for (const term of key_terms ?? []) {
+        dispatch(progressActions.keyTerm(eventId, timestamp, term, ""));
+      }
+
+      if (event === "error" && part_id) {
+        // Widget fallback and part failure share the same event shape.
+        void documentQuery.refetch().then(({ data: updatedDocument }) => {
+          const failedPart = updatedDocument?.parts.find(
+            (part) => part.id === part_id && part.status === "failed"
           );
-          if (part && status.success) {
+          if (failedPart) {
             dispatch(
-              progressActions.partStatus(eventId, timestamp, {
-                id: part.id,
-                index: part.index,
-                title: part.title,
-                status: status.data,
+              progressActions.partStatus(`${eventId}:status`, timestamp, {
+                ...failedPart,
                 error_code,
               })
             );
           }
+        });
+        dispatch(progressActions.stageEvent(eventId, timestamp, message));
+      } else if (
+        event === "stage" ||
+        event === "part_status" ||
+        event === "part_ready"
+      ) {
+        const part =
+          state.parts.find((entry) => entry.id === part_id) ??
+          document?.parts.find((entry) => entry.id === part_id);
+        const status = partStatus.safeParse(
+          event === "part_ready" ? "published" : stage
+        );
+        if (part && status.success) {
+          dispatch(
+            progressActions.partStatus(eventId, timestamp, {
+              id: part.id,
+              index: part.index,
+              title: part.title,
+              status: status.data,
+              error_code,
+            })
+          );
         }
         if (message)
           dispatch(progressActions.stageEvent(eventId, timestamp, message));
@@ -108,9 +124,11 @@ export function useProgressState(documentId: string) {
       }
     },
   });
-  useEffect(() => {
-    if (sseStatus === "open") dispatch(progressActions.reconnectSuccess());
-  }, [sseStatus]);
-
-  return { state, sseStatus, reconnect, documentQuery };
+  return {
+    state,
+    sseStatus,
+    connectionLost: failures >= 5,
+    reconnect,
+    documentQuery,
+  };
 }

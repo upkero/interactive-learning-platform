@@ -10,11 +10,12 @@ export const QUOTA_QUERY_KEY = qk.quota;
 export type MeOut = components["schemas"]["AuthUserOut"];
 export type QuotaOut = components["schemas"]["QuotaOut"];
 
-export function useMe() {
+export function useMe(enabled = true) {
   return useQuery({
     queryKey: ME_QUERY_KEY,
-    queryFn: async () => {
-      return unwrap(apiClient.GET("/api/v1/me"));
+    enabled,
+    queryFn: async ({ signal }) => {
+      return unwrap(apiClient.GET("/api/v1/me", { signal }));
     },
   });
 }
@@ -22,8 +23,8 @@ export function useMe() {
 export function useQuota() {
   return useQuery({
     queryKey: QUOTA_QUERY_KEY,
-    queryFn: async () => {
-      return unwrap(apiClient.GET("/api/v1/me/quota"));
+    queryFn: async ({ signal }) => {
+      return unwrap(apiClient.GET("/api/v1/me/quota", { signal }));
     },
   });
 }

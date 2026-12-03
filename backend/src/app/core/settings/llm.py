@@ -1,4 +1,4 @@
-"""LLM settings: the main profile (LLM_*) and the cheap one (LLM_CHEAP_*).
+"""LLM profiles for main, cheap and optional code-widget description calls.
 
 Everything not set in the cheap profile is taken from the main one
 (CheapLLMSettings.resolve(fallback), like QueryPreprocessingLLMSettings in
@@ -46,35 +46,25 @@ class LLMSettings(BaseSettings):
     )
 
 
-class CheapLLMSettings(BaseSettings):
-    """Overrides for the cheap model: every field is optional."""
+class _LLMProfileOverrides(BaseSettings):
+    """Optional settings that can be layered over an existing LLM profile."""
 
-    provider: LLMProvider | None = Field(default=None, description="Provider for light tasks.")
-    api_key: SecretStr | None = Field(default=None, description="API key for the cheap model.")
-    model: str | None = Field(default=None, min_length=1, description="Cheap model.")
-    base_url: str | None = Field(default=None, description="Base URL of the cheap provider.")
+    provider: LLMProvider | None = None
+    api_key: SecretStr | None = None
+    model: str | None = Field(default=None, min_length=1)
+    base_url: str | None = None
     timeout_seconds: float | None = Field(default=None, gt=0.0, description="Per-request timeout override, seconds.")
-    max_retries: int | None = Field(
-        default=None,
-        ge=0,
-        description="SDK network/429 retries override for light tasks.",
-    )
+    max_retries: int | None = Field(default=None, ge=0, description="SDK network/429 retries override.")
 
-    def resolve(self, fallback: LLMSettings) -> LLMSettings:
-        """Build a full profile: unset cheap fields come from the main one.
-
-        If the cheap profile sets a different provider, ``api_key`` and
-        ``base_url`` are NOT inherited from the main one — credentials and
-        endpoints belong to the provider and must not leak across providers
-        (e.g. an Anthropic key reaching an Ollama endpoint).
-        """
+    def _resolve(self, fallback: LLMSettings, *, inherit_api_key: bool) -> LLMSettings:
         provider_changed = self.provider is not None and self.provider != fallback.provider
-        if provider_changed:
-            api_key = self.api_key
-            base_url = self.base_url
-        else:
-            api_key = self.api_key if self.api_key is not None else fallback.api_key
-            base_url = self.base_url if self.base_url is not None else fallback.base_url
+        api_key = self.api_key
+        base_url = self.base_url
+        if not provider_changed:
+            if api_key is None and inherit_api_key:
+                api_key = fallback.api_key
+            if base_url is None:
+                base_url = fallback.base_url
 
         return LLMSettings(
             provider=self.provider or fallback.provider,
@@ -85,11 +75,33 @@ class CheapLLMSettings(BaseSettings):
             max_retries=self.max_retries if self.max_retries is not None else fallback.max_retries,
         )
 
+
+class CheapLLMSettings(_LLMProfileOverrides):
+    """Overrides for the cheap model. Credentials and URL stay with their provider."""
+
+    def resolve(self, fallback: LLMSettings) -> LLMSettings:
+        return self._resolve(fallback, inherit_api_key=True)
+
     model_config = SettingsConfigDict(
         env_prefix="LLM_CHEAP_",
         env_file=".env",
         extra="ignore",
     )
+
+
+class CodeDescriptionLLMSettings(_LLMProfileOverrides):
+    """Opt in to a model with image input and structured output for code widgets."""
+
+    def resolve(self, fallback: LLMSettings) -> LLMSettings | None:
+        """An explicit model enables the profile. Credentials stay with their endpoint."""
+        if self.model is None:
+            return None
+        return self._resolve(
+            fallback,
+            inherit_api_key=self.base_url is None or self.base_url == fallback.base_url,
+        )
+
+    model_config = SettingsConfigDict(env_prefix="LLM_CODE_DESCRIBE_", env_file=".env", extra="ignore")
 
 
 @lru_cache(maxsize=1)
@@ -100,3 +112,8 @@ def get_llm_settings() -> LLMSettings:
 @lru_cache(maxsize=1)
 def get_cheap_llm_settings() -> CheapLLMSettings:
     return CheapLLMSettings()
+
+
+@lru_cache(maxsize=1)
+def get_code_description_llm_settings() -> CodeDescriptionLLMSettings:
+    return CodeDescriptionLLMSettings()

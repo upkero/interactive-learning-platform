@@ -154,7 +154,7 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
 
       - name: Mypy type check
-        run: uv run mypy src tests
+        run: uv run mypy src tests evals
 
       - name: Verify OpenAPI snapshot
         run: |
@@ -193,7 +193,7 @@ jobs:
           cache: pnpm
 
       - name: Install JS dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Lint and test packages
         run: pnpm -r lint && pnpm -r typecheck && pnpm -r test
@@ -233,7 +233,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Install Chromium
         run: pnpm --filter @grasp/primitives exec playwright install --with-deps chromium

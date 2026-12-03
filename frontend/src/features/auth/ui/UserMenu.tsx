@@ -2,20 +2,14 @@
 
 import { useTranslations } from "next-intl";
 import { useLogout } from "../api";
+import { useApiErrorMessage } from "@/shared/api";
 import styles from "./UserMenu.module.css";
 
 export function UserMenu() {
   const t = useTranslations("common");
   const logoutMutation = useLogout();
 
-  if (
-    !logoutMutation.isSuccess &&
-    !logoutMutation.isError &&
-    !logoutMutation.isPending
-  ) {
-    // Not logged in
-    return null;
-  }
+  const errorMessage = useApiErrorMessage(logoutMutation.error);
 
   return (
     <div className={styles.menu}>
@@ -46,6 +40,7 @@ export function UserMenu() {
         </span>
         <span className={styles.label}>{t("logout")}</span>
       </button>
+      {logoutMutation.isError && <p role="alert">{errorMessage}</p>}
     </div>
   );
 }

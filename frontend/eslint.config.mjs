@@ -28,8 +28,8 @@ export default tseslint.config(
       },
       "boundaries/elements": [
         { type: "app", pattern: "src/app/**" },
-        { type: "feature", pattern: "src/features/**", capture: ["feature"] },
-        { type: "entity", pattern: "src/entities/**", capture: ["entity"] },
+        { type: "feature", pattern: "src/features/*", capture: ["feature"] },
+        { type: "entity", pattern: "src/entities/*", capture: ["entity"] },
         { type: "shared", pattern: "src/shared/**" },
       ],
       "boundaries/flag-as-external": {

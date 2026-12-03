@@ -1,14 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@/shared/i18n/navigation-client";
 import { Link } from "@/shared/i18n/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   useMaterials,
   type MaterialOut,
   getMaterialRoute,
+  documentQuery,
+  getFirstPublishedPart,
 } from "@/entities/document";
-import { ApiError } from "@/shared/api/errors";
+import { useApiErrorMessage } from "@/shared/api";
+import { ShareAction } from "./ShareAction";
 import styles from "./DocumentList.module.css";
 
 type Scope = "mine" | "shared" | "all";
@@ -37,7 +42,7 @@ function getStatusLabel(
       total: parts_total,
     });
   }
-  return t(`status.${status}`);
+  return t.has(`status.${status}`) ? t(`status.${status}`) : t("statusUnknown");
 }
 
 function getRoleLabel(
@@ -53,7 +58,6 @@ function getRoleLabel(
 export function DocumentList({ scope = "mine" }: DocumentListProps) {
   const t = useTranslations("materials");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
   const tEmpty = useTranslations("empty");
   const format = useFormatter();
 
@@ -61,9 +65,14 @@ export function DocumentList({ scope = "mine" }: DocumentListProps) {
   const mineQuery = useMaterials("mine");
   const sharedQuery = useMaterials("shared");
 
-  const isPending = mineQuery.isPending || sharedQuery.isPending;
-  const isError = mineQuery.isError || sharedQuery.isError;
-  const error = mineQuery.error || sharedQuery.error;
+  const showMine = scope !== "shared";
+  const showShared = scope !== "mine";
+  const isPending =
+    (showMine && mineQuery.isPending) || (showShared && sharedQuery.isPending);
+  const mineError = showMine ? mineQuery.error : null;
+  const sharedError = showShared ? sharedQuery.error : null;
+  const error = mineError ?? sharedError;
+  const errorMessage = useApiErrorMessage(error);
 
   // Combine and deduplicate documents for "all" scope
   const documents = useMemo(() => {
@@ -112,19 +121,17 @@ export function DocumentList({ scope = "mine" }: DocumentListProps) {
     );
   }
 
-  if (isError) {
-    const message =
-      error instanceof ApiError
-        ? tErrors(error.code)
-        : tErrors("unknown_error");
-
+  if (error) {
     return (
       <div className={styles.errorState} role="alert">
-        <p className={styles.errorMessage}>{message}</p>
+        <p className={styles.errorMessage}>{errorMessage}</p>
         <button
           type="button"
           className={styles.retryButton}
-          onClick={() => void mineQuery.refetch()}
+          onClick={() => {
+            if (mineError) void mineQuery.refetch();
+            if (sharedError) void sharedQuery.refetch();
+          }}
         >
           {tCommon("retry")}
         </button>
@@ -164,7 +171,7 @@ export function DocumentList({ scope = "mine" }: DocumentListProps) {
 
   return (
     <div className={styles.tableWrapper}>
-      <table className={styles.table} role="grid">
+      <table className={styles.table}>
         <thead>
           <tr>
             <th scope="col" className={styles.headerCell}>
@@ -204,7 +211,25 @@ interface DocumentRowProps {
 
 function DocumentRow({ doc, format }: DocumentRowProps) {
   const t = useTranslations("materials");
-  const tCommon = useTranslations("common");
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<unknown>(null);
+  const openErrorMessage = useApiErrorMessage(openError);
+
+  async function openPublishedPart() {
+    setOpening(true);
+    setOpenError(null);
+    try {
+      const document = await queryClient.query(documentQuery(doc.document_id));
+      const firstPart = getFirstPublishedPart(document.parts);
+      router.push(firstPart ? `/parts/${firstPart.id}` : route);
+    } catch (error) {
+      setOpenError(error);
+    } finally {
+      setOpening(false);
+    }
+  }
 
   const statusStyle = STATUS_STYLES[doc.status];
   const route = getMaterialRoute(doc);
@@ -217,19 +242,25 @@ function DocumentRow({ doc, format }: DocumentRowProps) {
     hour: "2-digit",
     minute: "2-digit",
   });
-  const isOwner = doc.role === "owner";
 
   return (
     <tr className={styles.row}>
       <td className={styles.cell}>
-        <Link href={route} className={styles.titleLink}>
-          {doc.title}
-          {doc.role === "shared" && (
-            <span className={styles.sharedBadge} aria-label={t("sharedLabel")}>
-              {t("sharedLabel")}
-            </span>
-          )}
-        </Link>
+        {doc.status === "done" ? (
+          <button
+            type="button"
+            className={styles.titleLink}
+            disabled={opening}
+            onClick={() => void openPublishedPart()}
+          >
+            {doc.title}
+          </button>
+        ) : (
+          <Link href={route} className={styles.titleLink}>
+            {doc.title}
+          </Link>
+        )}
+        {openError !== null && <span role="alert">{openErrorMessage}</span>}
       </td>
       <td className={styles.cell}>
         <span className={styles.partsCount}>
@@ -249,21 +280,8 @@ function DocumentRow({ doc, format }: DocumentRowProps) {
       </td>
       <td className={styles.cell}>
         <div className={styles.actions}>
-          <Link
-            href={route}
-            className={styles.actionLink}
-            aria-label={`${t("actionsLabel")}: ${doc.title}`}
-          >
-            {tCommon("next")}
-          </Link>
-          {isOwner && (
-            <Link
-              href={`/share?document=${doc.document_id}`}
-              className={styles.actionLink}
-              aria-label={`${t("shareAction")}: ${doc.title}`}
-            >
-              {t("shareAction")}
-            </Link>
+          {doc.role === "owner" && (
+            <ShareAction documentId={doc.document_id} title={doc.title} />
           )}
         </div>
       </td>

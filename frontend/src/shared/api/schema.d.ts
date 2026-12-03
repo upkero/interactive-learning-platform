@@ -395,6 +395,16 @@ export interface components {
                 [key: string]: string;
             };
             /**
+             * Mode
+             * @default steps
+             * @enum {string}
+             */
+            mode: "watch" | "steps" | "predict";
+            /** Params */
+            params?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
              * Status
              * @constant
              */

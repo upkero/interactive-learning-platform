@@ -57,15 +57,6 @@
   display: none;
 }
 
-/* Show label on wider screens (when icon rail expands) */
-@media (min-width: 1024px) {
-  .label {
-    display: inline;
-    overflow: visible;
-    text-overflow: clip;
-  }
-}
-
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .button {

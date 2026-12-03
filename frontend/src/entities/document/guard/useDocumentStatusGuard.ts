@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "@/shared/i18n/navigation-client";
-import { useDocument } from "../model/useDocument";
+import { getFirstPublishedPart, useDocument } from "../model/useDocument";
 import type { MaterialStatus } from "./types";
 import {
   getRedirectForStatus,
@@ -81,20 +81,14 @@ export function useDocumentStatusGuard({
     if (isFetching || error || !document) return;
 
     if (redirectStep) {
-      // For 'done' status, redirect to first published part or materials
-      let targetRoute: string;
-      if (redirectStep === "document" && document.status === "done") {
-        const firstPublishedPart = document.parts.find(
-          (p) => p.status === "published"
-        );
-        if (firstPublishedPart) {
-          targetRoute = `/parts/${firstPublishedPart.id}`;
-        } else {
-          targetRoute = "/materials";
-        }
-      } else {
-        targetRoute = getRouteForStep(redirectStep, documentId);
-      }
+      const partId =
+        redirectStep === "document"
+          ? getFirstPublishedPart(document.parts)?.id
+          : undefined;
+      const targetRoute =
+        redirectStep === "document" && !partId
+          ? "/materials"
+          : getRouteForStep(redirectStep, documentId, partId);
 
       if (redirectRef.current === targetRoute) return;
       redirectRef.current = targetRoute;

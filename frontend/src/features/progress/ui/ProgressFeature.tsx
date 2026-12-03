@@ -25,7 +25,7 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     currentStep: "progress",
   });
 
-  const { state, sseStatus, reconnect, documentQuery } =
+  const { state, sseStatus, connectionLost, reconnect, documentQuery } =
     useProgressState(documentId);
   const handleRetry = () => {
     void documentQuery.refetch();
@@ -112,7 +112,7 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
   return (
     <PageShell title={t("title")} description={t("canClosePage")}>
       {state.eta !== null && <p>{t("etaRemaining", { seconds: state.eta })}</p>}
-      {state.connectionLost && sseStatus === "closed" && (
+      {connectionLost && sseStatus === "closed" && (
         <div className={styles.connectionLostBanner} role="alert">
           <p>{t("connectionLost")}</p>
           <button

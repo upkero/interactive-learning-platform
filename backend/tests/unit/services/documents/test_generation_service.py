@@ -10,15 +10,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.contracts.documents import DocumentStatus, MaterialRole, PartDraft, PartStatus, SourceType
 from src.app.contracts.documents.generation import GenerationAnswers, GenerationCommand
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.core.settings.app import AppSettings
 from src.app.core.settings.processing import ProcessingSettings
 from src.app.core.settings.smtp import SMTPSettings
 from src.app.exceptions.documents import DocumentNotFoundError, DocumentNotReadyError
 from src.app.exceptions.quota import QuotaExceededError
 from src.app.exceptions.tasks import TaskDispatchError
+from src.app.ingest.part_planner import DocumentPartPlanner
+from src.app.ingest.splitting import SplitLimits
+from src.app.ingest.tokens import TokenCounter
 from src.app.interfaces.storage.object_storage_client import StorageBucket
 from src.app.services.documents.generation_service import GenerationService
-from src.app.services.documents.topic_per_part_planner import TopicPerPartPlanner
 from src.app.services.notifications.notification_service import NotificationService
 from src.app.services.quota.quota_ledger import QuotaLedger
 from tests.support.fakes.core.clock import FixedClock
@@ -32,11 +35,11 @@ from tests.support.fakes.repositories.documents import (
 )
 from tests.support.fakes.repositories.quota import FakeGenerationLedgerRepository
 from tests.support.fakes.repositories.users import FakeUserRepository
-from tests.support.fakes.services.progress_notifier import FakeProgressNotifier
 from tests.support.fakes.services.task_dispatcher import FakeTaskDispatcher
 from tests.support.fakes.storage.object_storage_client import FakeObjectStorageClient
 
 pytestmark = pytest.mark.unit
+_DEFAULT_LIMITS = SplitLimits(15_000, 22_000)
 
 _TREE: list[dict[str, object]] = [
     {
@@ -97,7 +100,9 @@ def _ledger(users: FakeUserRepository, ledger_repo: FakeGenerationLedgerReposito
     )
 
 
-def _service() -> tuple[
+def _service(
+    limits: SplitLimits = _DEFAULT_LIMITS,
+) -> tuple[
     GenerationService,
     FakeDocumentRepository,
     FakeUserMaterialRepository,
@@ -117,13 +122,12 @@ def _service() -> tuple[
         materials=lambda _: materials,
         parts=lambda _: parts,
         users=lambda _: users,
-        planner=TopicPerPartPlanner(),
+        planner=DocumentPartPlanner(TokenCounter(), limits),
         storage=_ParsedStorage(),
         ledger=_ledger(users, ledger_repo),
         dispatcher=FakeTaskDispatcher(),
         settings=ProcessingSettings(max_active_documents=2),
         notification_claims=FakeNotificationClaims(),
-        progress_notifier=FakeProgressNotifier(),
     )
     return service, documents, materials, parts, ledger_repo, users
 
@@ -194,11 +198,11 @@ async def test_plan_returns_preview_cost_and_available() -> None:
         topic_ids=["topic-adaptive", "topic-quota"],
     )
 
-    # adaptive: 142+178 (each part counted once per subtree); quota: 96.
-    # The short quota part (< 5000) is glued to the previous one (1.10.1)
-    assert [(p.index, p.tokens) for p in plan.parts] == [(0, 320), (1, 96)]
-    assert plan.parts[0].title == "Adaptive learning"
-    assert len(plan.parts) == 2
+    # Small topics from different chapters share a part while it is below the
+    # minimum fill threshold; generation therefore costs one unit.
+    assert len(plan.parts) == 1
+    assert plan.parts[0].tokens == TokenCounter().count(plan.parts[0].markdown)
+    assert plan.parts[0].title == "Adaptive learning — Quota and generation pipeline"
     assert available == 20  # default monthly limit, nothing reserved
 
     # the plan is a pure read: the journal is untouched
@@ -271,13 +275,12 @@ async def test_start_reserves_and_dispatches_after_commit() -> None:
         materials=lambda _: materials,
         parts=lambda _: parts,
         users=lambda _: users,
-        planner=TopicPerPartPlanner(),
+        planner=DocumentPartPlanner(TokenCounter(), SplitLimits(15_000, 22_000)),
         storage=_ParsedStorage(),
         ledger=_ledger(users, ledger_repo),
         dispatcher=dispatcher,
         settings=ProcessingSettings(max_active_documents=2),
         notification_claims=FakeNotificationClaims(),
-        progress_notifier=FakeProgressNotifier(),
     )
     started = await service.start(
         GenerationCommand(
@@ -327,12 +330,15 @@ async def test_generate_fresh_parsed_document_without_existing_parts() -> None:
     )
     assert started.cost == len(preview.parts) == 1
     part = await parts.get(started.part_ids[0])
-    assert part is not None and part.source_markdown == "a" * 1200
+    assert part is not None
+    assert (part.title, part.token_count) == (preview.parts[0].title, preview.parts[0].tokens)
+    assert part.source_markdown == preview.parts[0].markdown == "a" * 1200
+    assert part.source_ranges == preview.parts[0].source_ranges == (PartSourceRange(0, 0, 1200),)
 
 
 @pytest.mark.parametrize("anchor", [None, date(2000, 1, 31)])
 async def test_start_assigns_reservation_period_to_every_part(anchor: date | None) -> None:
-    service, documents, materials, parts, ledger_repo, users = _service()
+    service, documents, materials, parts, ledger_repo, users = _service(SplitLimits(250, 500))
     owner, document_id = await _parsed_document(users, documents, materials, parts)
     users._users[owner] = replace(users._users[owner], period_anchor=anchor)
     state = await _ledger(users, ledger_repo).available(cast(AsyncSession, FakeSession()), user_id=owner)
@@ -379,13 +385,12 @@ async def test_queue_failure_keeps_committed_parts_and_reservation() -> None:
         materials=lambda _: materials,
         parts=lambda _: parts,
         users=lambda _: users,
-        planner=TopicPerPartPlanner(),
+        planner=DocumentPartPlanner(TokenCounter(), SplitLimits(15_000, 22_000)),
         storage=_ParsedStorage(),
         ledger=_ledger(users, ledger_repo),
         dispatcher=FakeTaskDispatcher(fail_with=TaskDispatchError()),
         settings=ProcessingSettings(max_active_documents=2),
         notification_claims=FakeNotificationClaims(),
-        progress_notifier=FakeProgressNotifier(),
     )
     with pytest.raises(TaskDispatchError):
         await service.start(
@@ -413,13 +418,12 @@ async def test_start_rejects_insufficient_quota_without_writes() -> None:
         materials=lambda _: materials,
         parts=lambda _: parts,
         users=lambda _: users,
-        planner=TopicPerPartPlanner(),
+        planner=DocumentPartPlanner(TokenCounter(), SplitLimits(15_000, 22_000)),
         storage=_ParsedStorage(),
         ledger=_ledger(users, ledger_repo),
         dispatcher=dispatcher,
         settings=ProcessingSettings(max_active_documents=2),
         notification_claims=FakeNotificationClaims(),
-        progress_notifier=FakeProgressNotifier(),
     )
     with pytest.raises(QuotaExceededError) as error:
         await service.start(
@@ -460,13 +464,12 @@ async def test_start_requires_owner_even_when_processing_limit_is_full() -> None
         materials=lambda _: materials,
         parts=lambda _: parts,
         users=lambda _: users,
-        planner=TopicPerPartPlanner(),
+        planner=DocumentPartPlanner(TokenCounter(), SplitLimits(15_000, 22_000)),
         storage=_ParsedStorage(),
         ledger=_ledger(users, ledger_repo),
         dispatcher=FakeTaskDispatcher(),
         settings=ProcessingSettings(max_active_documents=2),
         notification_claims=FakeNotificationClaims(),
-        progress_notifier=FakeProgressNotifier(),
     )
     with pytest.raises(DocumentNotFoundError):
         await service.start(
@@ -486,20 +489,18 @@ async def test_two_generations_send_two_emails_but_duplicate_completion_sends_on
     owner, document_id = await _parsed_document(users, documents, materials, parts)
     claims = FakeNotificationClaims()
     sender = FakeEmailSender()
-    progress_notifier = FakeProgressNotifier()
     service = GenerationService(
         session_factory=_factory(FakeSession()),
         documents=lambda _: documents,
         materials=lambda _: materials,
         parts=lambda _: parts,
         users=lambda _: users,
-        planner=TopicPerPartPlanner(),
+        planner=DocumentPartPlanner(TokenCounter(), SplitLimits(15_000, 22_000)),
         storage=_ParsedStorage(),
         ledger=_ledger(users, ledger_repo),
         dispatcher=FakeTaskDispatcher(),
         settings=ProcessingSettings(),
         notification_claims=claims,
-        progress_notifier=progress_notifier,
     )
     mail = NotificationService(
         session_factory=_factory(FakeSession()),
@@ -526,7 +527,6 @@ async def test_two_generations_send_two_emails_but_duplicate_completion_sends_on
         await mail.on_document_finished(document_id)
         assert len(sender.sent) == iteration + 1
     assert claims.reset_calls == [document_id, document_id]
-    assert progress_notifier.reset_calls == [document_id, document_id]
 
 
 async def test_notification_reset_outage_does_not_prevent_dispatch(caplog: pytest.LogCaptureFixture) -> None:
@@ -541,13 +541,12 @@ async def test_notification_reset_outage_does_not_prevent_dispatch(caplog: pytes
         materials=lambda _: materials,
         parts=lambda _: parts,
         users=lambda _: users,
-        planner=TopicPerPartPlanner(),
+        planner=DocumentPartPlanner(TokenCounter(), SplitLimits(15_000, 22_000)),
         storage=_ParsedStorage(),
         ledger=_ledger(users, ledger_repo),
         dispatcher=dispatcher,
         settings=ProcessingSettings(),
         notification_claims=claims,
-        progress_notifier=FakeProgressNotifier(),
     )
     result = await service.start(
         GenerationCommand(
