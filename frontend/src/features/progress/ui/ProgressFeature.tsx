@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "@/shared/i18n/navigation-client";
 import { useMe } from "@/entities/user";
@@ -31,13 +32,15 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
 
   const { state, sseStatus, connectionLost, reconnect, documentQuery } =
     useProgressState(documentId);
+  const [cachedDataUpdatedAt] = useState(documentQuery.dataUpdatedAt);
+  const hasEntrySnapshot = documentQuery.dataUpdatedAt !== cachedDataUpdatedAt;
   const handleRetry = () => {
     void documentQuery.refetch();
     reconnect();
   };
 
-  // Loading state
-  if (isLoading) {
+  // Wait for the entry request before showing an outcome from the cache.
+  if (isLoading || (!hasEntrySnapshot && documentQuery.isFetching)) {
     return (
       <PageShell title={t("title")}>
         <ProgressSkeleton tCommon={tCommon} />
@@ -45,8 +48,10 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     );
   }
 
-  // Error state from document guard
-  if (error && !documentQuery.data) {
+  if (
+    (error && !documentQuery.data) ||
+    (!hasEntrySnapshot && documentQuery.isError)
+  ) {
     return (
       <PageShell title={t("title")}>
         <Surface>
@@ -85,7 +90,9 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     ? outcome !== "generating"
     : state.documentStatus === "done" || state.documentStatus === "failed";
   const canRetry =
-    (outcome === "failed" || outcome === "partial") &&
+    (outcome === "failed" ||
+      outcome === "partial" ||
+      (!latest && documentQuery.data?.status === "failed")) &&
     documentQuery.data?.role === "owner" &&
     !documentQuery.data.error_code;
   const currentParts = latest

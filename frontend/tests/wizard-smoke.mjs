@@ -135,6 +135,7 @@ async function mockApi(page, options = {}) {
       notify_email: false,
       last_answers: answers,
     },
+    documentCalls: 0,
     planCalls: [],
     quotaCalls: 0,
     ...options,
@@ -214,6 +215,8 @@ async function mockApi(page, options = {}) {
       }
     } else if (/^\/documents\/[^/]+$/.test(path)) {
       const id = path.split("/")[2];
+      state.documentCalls++;
+      await state.documentDelay;
       await route.fulfill({
         json: {
           id,
@@ -342,6 +345,55 @@ async function run() {
         new RegExp(`${otherDocument}/progress\\?topics=a$`)
       );
       assert.equal(state.statuses[otherDocument], "generating");
+    });
+
+    await withPage(browser, async (page) => {
+      await mockApi(page, {
+        statuses: { [documentId]: "failed" },
+        latestGeneration: null,
+        parts: [{ id: firstPart, index: 0, title: "Previous part", status: "failed" }],
+      });
+      await page.goto(base + stepUrl("progress") + "?topics=a");
+      await expect(
+        page.getByRole("heading", { name: "Latest generation result unavailable" })
+      ).toBeVisible();
+      await expect(page.getByText(/generation credits? refunded/)).toHaveCount(0);
+      await page.getByRole("link", { name: "Return to topic selection" }).click();
+      await expect(page).toHaveURL(base + stepUrl("topics") + "?topics=a");
+      await expect(page.getByRole("checkbox", { name: "Topic A" })).toBeChecked();
+    });
+
+    await withPage(browser, async (page) => {
+      const state = await mockApi(page, {
+        statuses: { [documentId]: "done" },
+        materialId: documentId,
+        latestGeneration: { start_index: 0, outcome: "succeeded", refunded_credits: 0 },
+        parts: [{ id: firstPart, index: 0, title: "Previous part", status: "published" }],
+      });
+      const completed = page.getByRole("heading", { name: "Generation complete" });
+      await page.goto(base + stepUrl("progress"));
+      await expect(completed).toBeVisible();
+
+      state.statuses[documentId] = "generating";
+      state.latestGeneration = { start_index: 1, outcome: "generating", refunded_credits: 0 };
+      state.parts.push({ id: secondPart, index: 1, title: "New part", status: "queued" });
+      const documentCalls = state.documentCalls;
+      let respond;
+      state.documentDelay = new Promise((resolve) => {
+        respond = resolve;
+      });
+      try {
+        await page.getByRole("link", { name: "Back to materials" }).click();
+        await page.getByRole("link", { name: "Another material" }).click();
+        await expect(page).toHaveURL(base + stepUrl("progress"));
+        await expect.poll(() => state.documentCalls).toBeGreaterThan(documentCalls);
+        await expect(completed).toHaveCount(0);
+      } finally {
+        respond();
+      }
+      await expect(page.getByText("New part", { exact: true })).toBeVisible();
+      await expect(page.getByText("Queued", { exact: true })).toBeVisible();
+      await expect(completed).toHaveCount(0);
     });
 
     for (const outcome of ["partial", "failed", "success"]) {

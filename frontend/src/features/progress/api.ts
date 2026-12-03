@@ -30,6 +30,7 @@ export function useProgressState(documentId: string) {
   const queryClient = useQueryClient();
   const documentResult = useQuery({
     ...documentQuery(documentId),
+    refetchOnMount: "always",
     refetchInterval: (query) =>
       query.state.data?.status === "generating" ||
       query.state.data?.latest_generation?.outcome === "generating"
