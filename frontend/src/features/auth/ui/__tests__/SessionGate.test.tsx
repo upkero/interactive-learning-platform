@@ -38,7 +38,7 @@ const user = {
   last_answers: null,
 } as const;
 const unauthorized = {
-  error: { error_code: "not_authenticated", detail: "Expired" },
+  error: { error_code: "not_authenticated" as const, detail: "Expired" },
   response: new Response(null, { status: 401 }),
 };
 
