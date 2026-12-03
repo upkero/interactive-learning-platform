@@ -1,9 +1,13 @@
 import tseslint from "typescript-eslint";
 import boundaries from "eslint-plugin-boundaries";
 import nextPlugin from "@next/eslint-plugin-next";
+import reactHooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
   ...tseslint.configs.strictTypeChecked,
+  {
+    ignores: ["**/*.test.ts", "**/*.test.tsx", "src/__tests__/**"],
+  },
   {
     languageOptions: {
       parserOptions: {
@@ -11,7 +15,11 @@ export default tseslint.config(
         tsconfigRootDir: import.meta.dirname,
       },
     },
-    plugins: { boundaries, "@next/next": nextPlugin },
+    plugins: {
+      boundaries,
+      "@next/next": nextPlugin,
+      "react-hooks": reactHooks,
+    },
     settings: {
       "import/resolver": {
         typescript: {
@@ -81,6 +89,17 @@ export default tseslint.config(
           ],
         },
       ],
+    },
+  },
+  {
+    files: [
+      "src/features/{upload,topics,questions,progress}/**/*.{ts,tsx}",
+      "src/entities/document/guard/**/*.{ts,tsx}",
+      "src/shared/lib/{use-debounced-value.ts,sse/useEventStream.ts}",
+    ],
+    rules: {
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "error",
     },
   },
   // Allow next/link and next/navigation in specific files

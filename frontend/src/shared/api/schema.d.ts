@@ -494,6 +494,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            latest_generation?: components["schemas"]["LatestGenerationOut"] | null;
             /** Page Count */
             page_count: number | null;
             /** Parts */
@@ -624,6 +625,18 @@ export interface components {
              * @enum {string}
              */
             level: "novice" | "intermediate" | "advanced";
+        };
+        /** LatestGenerationOut */
+        LatestGenerationOut: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "generating" | "succeeded" | "partial" | "failed";
+            /** Refunded Credits */
+            refunded_credits: number;
+            /** Start Index */
+            start_index: number;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -794,6 +807,8 @@ export interface components {
             id: string;
             /** Index */
             index: number;
+            /** Stage Changed At */
+            stage_changed_at?: string | null;
             /**
              * Status
              * @enum {string}

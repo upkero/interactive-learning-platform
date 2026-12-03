@@ -1,13 +1,11 @@
-import { getTranslations } from "next-intl/server";
-import { PageShell } from "@/shared/ui";
+import { ProgressFeature } from "@/features/progress";
 
 export default async function ProgressPage({
   params,
 }: {
   params: Promise<{ locale: string; id: string }>;
 }) {
-  const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: "progress" });
+  const { id } = await params;
 
-  return <PageShell title={t("title")} />;
+  return <ProgressFeature documentId={id} />;
 }
