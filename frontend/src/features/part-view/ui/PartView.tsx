@@ -7,7 +7,7 @@ import { ActionLink } from "@/shared/ui/action-link/ActionLink";
 import { usePart } from "@/entities/part";
 import { useDocument } from "@/entities/document";
 import { PartMarkdown, type MarkdownHeading } from "./PartMarkdown";
-import { useApiErrorMessage } from "@/shared/api";
+import { isApiError, useApiErrorMessage } from "@/shared/api";
 import { PageShell } from "@/shared/ui/page-shell/PageShell";
 import { Surface } from "@/shared/ui/surface/Surface";
 import type { Quiz } from "@/entities/part";
@@ -18,6 +18,15 @@ interface PartViewProps {
   renderWidgetActions?: (widgetId: string, partId: string) => React.ReactNode;
   renderQuiz?: (quiz: Quiz) => React.ReactNode;
   renderShareAction?: (documentId: string) => React.ReactNode;
+}
+
+function isTerminalLoadError(error: unknown) {
+  return (
+    isApiError(error) &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429
+  );
 }
 
 export function PartView({
@@ -62,7 +71,7 @@ export function PartView({
   }
 
   // Error state
-  if (partQuery.isError) {
+  if (partQuery.isError && (!part || isTerminalLoadError(partQuery.error))) {
     return (
       <PageShell title={t("materialTitle")}>
         <Surface>
@@ -85,7 +94,11 @@ export function PartView({
     );
   }
 
-  if (part?.document_id && documentQuery.isError) {
+  if (
+    part?.document_id &&
+    documentQuery.isError &&
+    (!document || isTerminalLoadError(documentQuery.error))
+  ) {
     return (
       <PageShell title={t("materialTitle")}>
         <Surface>
@@ -126,6 +139,14 @@ export function PartView({
   const isOwner = document?.role === "owner";
   const hasHeadings = Boolean(markdown) && headings.length > 0;
   const hasTOC = documentParts.length > 1 || hasHeadings;
+  const refreshError = partQuery.isError
+    ? partQueryErrorMessage
+    : documentQuery.isError
+      ? documentQueryErrorMessage
+      : null;
+  const retryRefresh = partQuery.isError
+    ? partQuery.refetch
+    : documentQuery.refetch;
 
   return (
     <PageShell
@@ -143,6 +164,18 @@ export function PartView({
         </>
       }
     >
+      {refreshError && (
+        <div className={styles.refreshError} role="alert">
+          <p>{refreshError}</p>
+          <button
+            type="button"
+            className={styles.retryBtn}
+            onClick={() => void retryRefresh()}
+          >
+            {tCommon("retry")}
+          </button>
+        </div>
+      )}
       <div className={styles.layout}>
         {showTOC && hasTOC && (
           <aside className={styles.toc} aria-label={t("tocTitle")}>

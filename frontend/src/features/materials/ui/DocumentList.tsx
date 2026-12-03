@@ -21,7 +21,8 @@ interface DocumentListProps {
   scope?: Scope;
   renderShareAction?: (
     documentId: string,
-    className: string
+    className: string,
+    title: string
   ) => React.ReactNode;
 }
 
@@ -293,7 +294,7 @@ function DocumentRow({ doc, format, renderShareAction }: DocumentRowProps) {
       <td className={styles.cell}>
         <div className={styles.actions}>
           {doc.role === "owner" &&
-            renderShareAction?.(doc.document_id, styles.actionLink)}
+            renderShareAction?.(doc.document_id, styles.actionLink, doc.title)}
         </div>
       </td>
     </tr>

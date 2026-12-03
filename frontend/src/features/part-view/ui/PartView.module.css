@@ -309,3 +309,11 @@
     display: none;
   }
 }
+
+.refreshError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--g-space-3);
+  margin-bottom: var(--g-space-4);
+}

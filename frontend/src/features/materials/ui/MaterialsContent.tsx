@@ -19,7 +19,8 @@ export function MaterialsContent({
 }: {
   renderShareAction?: (
     documentId: string,
-    className: string
+    className: string,
+    title: string
   ) => React.ReactNode;
 }) {
   const t = useTranslations("materials");
