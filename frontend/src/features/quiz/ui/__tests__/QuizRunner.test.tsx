@@ -450,9 +450,7 @@ describe("QuizRunner", () => {
       renderComponent({ partId: "part-123" });
       fireEvent.click(screen.getByRole("button", { name: "Next question" }));
       await waitFor(() => {
-        expect(
-          screen.getByRole("link", { name: /back/i })
-        ).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /back/i })).toBeInTheDocument();
       });
     });
   });

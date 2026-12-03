@@ -1,5 +1,7 @@
 """Integration test 1.2.5: widget kind CHECK and report uniqueness."""
 
+from uuid import UUID
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +14,8 @@ from src.app.repositories.primitive_repository import PrimitiveRepository
 from src.app.repositories.report_repository import ReportRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
+from src.app.repositories.widget_usage_repository import WidgetUsageRepository
+from src.app.services.solver.library.widget_library import WidgetLibrary
 from tests.support.types import SessionFactory
 
 pytestmark = pytest.mark.integration
@@ -78,6 +82,44 @@ async def test_code_widget_params_is_sql_null(session_factory: SessionFactory) -
         params_type = await session.scalar(select(func.jsonb_typeof(Widget.params)).where(Widget.id == widget.id))
     # jsonb_typeof returns NULL for a SQL NULL argument.
     assert params_type is None
+
+
+async def test_save_code_stores_the_generated_component(
+    session_factory: SessionFactory,
+    part_ids: tuple[UUID, UUID, UUID],
+) -> None:
+    """A generated code widget is stored with its source, the compiled module and the version."""
+    _, _, part_id = part_ids
+    library = WidgetLibrary(
+        session_factory=session_factory,
+        widget_repo=WidgetRepository,
+        widget_desc_repo=None,  # type: ignore[arg-type]
+        widget_usage_repo=WidgetUsageRepository,
+        primitive_repo=PrimitiveRepository,
+    )
+
+    widget_id = await library.save_code(
+        primitive_id=None,
+        mode="steps",
+        params={"categories": "A,B,C"},
+        source_tsx="export default function Widget() { return null; }",
+        compiled_js="compiled js",
+        version=1,
+        part_id=part_id,
+    )
+
+    async with session_factory() as session, session.begin():
+        stored = await session.get(Widget, widget_id)
+
+    assert stored is not None
+    assert stored.kind == WidgetKind.CODE.value
+    assert stored.source_tsx == "export default function Widget() { return null; }"
+    assert stored.compiled_js == "compiled js"
+    assert stored.params == {"categories": "A,B,C"}
+    assert stored.mode == "steps"
+    assert stored.primitive_id is None
+    assert stored.version == 1
+    assert stored.created_from_part_id == part_id
 
 
 async def test_second_report_from_same_user_conflicts(session_factory: SessionFactory) -> None:

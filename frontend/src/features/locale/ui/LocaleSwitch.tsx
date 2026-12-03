@@ -16,12 +16,8 @@ export function LocaleSwitch() {
     const nextLocale = locale === "ru" ? "en" : "ru";
 
     startTransition(() => {
-      // Use getPathname equivalent or manually replace locale in pathname
-      const newPath = pathname.replace(
-        new RegExp(`^\\/${locale}`),
-        `/${nextLocale}`
-      );
-      router.replace(newPath);
+      const { search, hash } = window.location;
+      router.replace(pathname + search + hash, { locale: nextLocale });
     });
   };
 

@@ -26,6 +26,11 @@
     "mobileNavigation": "Мобильная навигация"
   },
   "auth": {
+    "displayNameLabel": "Имя (необязательно)",
+    "invalid_email": "Введите корректный email.",
+    "password_too_short": "Введите не менее 8 символов.",
+    "display_name_too_long": "Введите имя длиной не более 100 символов.",
+    "validation_error": "Проверьте введённые данные.",
     "loginTitle": "Вход в аккаунт",
     "registerTitle": "Регистрация",
     "emailLabel": "Электронная почта",
@@ -50,7 +55,7 @@
     "partsLabel": "Части",
     "statusLabel": "Статус",
     "roleLabel": "Роль",
-    "createdAtLabel": "Дата создания",
+    "createdAtLabel": "Обновлено",
     "actionsLabel": "Действия",
     "sharedLabel": "Общий доступ",
     "ownerLabel": "Владелец",
@@ -60,6 +65,7 @@
     "retryAction": "Повторить",
     "deleteAction": "Удалить",
     "retryNotImplemented": "Функция повтора будет доступна позже.",
+    "statusUnknown": "Неизвестный статус",
     "status": {
       "uploaded": "Загружен",
       "parsing": "Разбор файла",
@@ -81,6 +87,10 @@
     "urlLabel": "Или вставьте ссылку на Google Docs",
     "urlPlaceholder": "https://docs.google.com/document/d/...",
     "importButton": "Импортировать",
+    "stages": {
+      "parsing": "Разбираем структуру документа…",
+      "images": "Изображения извлечены"
+    },
     "parsingTitle": "Разбираем структуру документа...",
     "parsingFailed": "Не удалось разобрать документ",
     "replaceFileButton": "Выбрать другой файл",
@@ -150,7 +160,7 @@
       "published": "Опубликовано",
       "failed": "Сбой генерации"
     },
-    "partFailedHint": "Не удалось сгенерировать часть. Повторная попытка не списывает генерации.",
+    "partFailedHint": "Не удалось сгенерировать часть. Генерация возвращена.",
     "connectionLost": "Связь с сервером потеряна. Переподключаемся...",
     "reconnecting": "Переподключение...",
     "openMaterialButton": "Открыть материал",
@@ -228,6 +238,7 @@
     "moveDown": "Вниз"
   },
   "share": {
+    "forMaterial": "Поделиться материалом «{title}»",
     "title": "Поделиться материалом",
     "emailLabel": "Email получателя",
     "emailPlaceholder": "student@example.com",
@@ -265,6 +276,11 @@
     "recipient_not_registered": "Пользователь с указанной почтой не зарегистрирован.",
     "file_too_large": "Файл слишком большой. Максимальный размер — 50 МБ.",
     "unsupported_file_type": "Неподдерживаемый формат файла. Загрузите PDF, DOCX или MD.",
+    "parse_failed": "Не удалось разобрать документ. Попробуйте загрузить другой файл.",
+    "gdocs_not_public": "Откройте доступ к Google Документу по ссылке и повторите импорт.",
+    "gdocs_import_failed": "Не удалось импортировать Google Документ. Попробуйте ещё раз.",
+    "empty_document": "В документе нет текста для обработки. Загрузите другой файл.",
+    "enqueue_failed": "Не удалось поставить разбор в очередь. Попробуйте загрузить документ позже.",
     "too_many_pages": "В документе слишком много страниц.",
     "http_error": "Ошибка соединения с сервером. Попробуйте повторить запрос.",
     "internal_server_error": "Внутренняя ошибка сервера. Попробуйте повторить позже.",

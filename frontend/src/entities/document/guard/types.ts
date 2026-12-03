@@ -8,20 +8,21 @@ export type WizardStep =
   | "topics" // /documents/[id]/topics
   | "questions" // /documents/[id]/questions
   | "progress" // /documents/[id]/progress
-  | "document"; // /documents/[id]
+  | "document"; // /parts/[id]
 
 /**
  * Map of wizard step to its route pattern (without locale prefix)
  */
 export const WIZARD_STEP_ROUTES: Record<
   WizardStep,
-  (documentId: string) => string
+  (documentId: string, partId?: string) => string
 > = {
   upload: (documentId) => `/upload?document=${documentId}`,
   topics: (documentId) => `/documents/${documentId}/topics`,
   questions: (documentId) => `/documents/${documentId}/questions`,
   progress: (documentId) => `/documents/${documentId}/progress`,
-  document: (documentId) => `/documents/${documentId}`,
+  document: (documentId, partId) =>
+    partId ? `/parts/${partId}` : `/documents/${documentId}/progress`,
 };
 
 /**
@@ -34,18 +35,18 @@ export type MaterialStatus = MaterialOut["status"];
  * Allowed steps for each material status.
  * Based on docs/ux/screens.md section 3 (adapted for new statuses):
  * - uploaded/parsing -> only upload allowed, others redirect to upload
- * - parsed -> topics and questions allowed, progress/document redirect to topics
+ * - parsed -> upload, topics and questions allowed
  * - generating -> progress allowed, others redirect to progress
  * - done -> document allowed, others redirect to document
- * - failed -> topics allowed (to retry), others redirect to topics
+ * - failed -> topics and questions to retry
  */
 export const ALLOWED_STEPS_BY_STATUS: Record<MaterialStatus, WizardStep[]> = {
   uploaded: ["upload"],
   parsing: ["upload"],
-  parsed: ["topics", "questions"],
+  parsed: ["topics", "questions", "upload"],
   generating: ["progress"],
   done: ["document"],
-  failed: ["topics"],
+  failed: ["topics", "questions"],
 };
 
 /**
@@ -70,7 +71,10 @@ export function getRedirectForStatus(
 ): WizardStep | null {
   const allowedSteps = ALLOWED_STEPS_BY_STATUS[materialStatus];
 
-  if (allowedSteps.includes(currentStep)) {
+  if (
+    !Object.hasOwn(ALLOWED_STEPS_BY_STATUS, materialStatus) ||
+    allowedSteps.includes(currentStep)
+  ) {
     return null;
   }
 
@@ -80,6 +84,10 @@ export function getRedirectForStatus(
 /**
  * Get the route string for a wizard step.
  */
-export function getRouteForStep(step: WizardStep, documentId: string): string {
-  return WIZARD_STEP_ROUTES[step](documentId);
+export function getRouteForStep(
+  step: WizardStep,
+  documentId: string,
+  partId?: string
+): string {
+  return WIZARD_STEP_ROUTES[step](documentId, partId);
 }

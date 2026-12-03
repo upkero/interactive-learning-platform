@@ -32,7 +32,9 @@ from src.app.contracts.documents import (
 )
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind, WidgetUsageDraft
+from src.app.core.settings.ingest import IngestSettings
 from src.app.exceptions.tasks import TaskDispatchError
+from src.app.ingest.tokens import get_token_counter
 from src.app.models.document import Document
 from src.app.models.document_part import DocumentPart
 from src.app.models.generation_ledger import GenerationLedger
@@ -42,6 +44,7 @@ from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
 from src.app.repositories.generation_ledger_repository import GenerationLedgerRepository
 from src.app.repositories.image_repository import ImageRepository
+from src.app.repositories.primitive_repository import PrimitiveRepository
 from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
@@ -56,6 +59,7 @@ _PDF_PATH = Path(__file__).resolve().parents[2] / "support" / "fixtures" / "file
 _PDF_BYTES = _PDF_PATH.read_bytes()
 _DOCX_BYTES = (_PDF_PATH.parent / "sample.docx").read_bytes()
 _MD_BYTES = b"# Notes\n\nSome markdown content for the title test.\n"
+_PARSED_TOPIC_TEXTS = ("a" * 1200, "b" * 600)
 
 
 @pytest.fixture
@@ -399,6 +403,61 @@ async def test_published_part_returns_signed_widget_fallback_by_uuid(
     assert "figures/backup.png" in fallback["url"]
 
 
+async def test_published_part_returns_params_for_each_config_widget_slot(
+    client: TestClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    document_id = await _new_parsed_document(client, session_factory)
+    library_params = {"values": [1, 2]}
+    slot_params = {"values": [3, 4]}
+    usage_params = {"values": [5, 6]}
+    async with session_factory() as session, session.begin():
+        part = (await DocumentPartRepository(session).list_by_document(document_id))[0]
+        await PrimitiveRepository(session).upsert(
+            primitive_id="chart", version="1.0.0", description="Chart", modes=["watch"], params_schema={}
+        )
+        widget = await WidgetRepository(session).create(
+            kind=WidgetKind.CONFIG, primitive_id="chart", mode="watch", params=library_params
+        )
+        slot = {"status": "ready", "kind": "config", "title": "Chart", "widget_id": str(widget.id)}
+        await session.execute(
+            update(DocumentPart)
+            .where(DocumentPart.id == part.id)
+            .values(
+                status=PartStatus.PUBLISHED.value,
+                content={
+                    "title": "Page",
+                    "markdown": "# Charts",
+                    "widgets": {
+                        "adapted_usage": {**slot, "params": slot_params},
+                        "empty_usage": {**slot, "params": slot_params},
+                        "adapted_slot": {**slot, "params": slot_params},
+                        "empty_slot": {**slot, "params": {}},
+                        "library_fallback": slot,
+                    },
+                },
+            )
+        )
+        await WidgetUsageRepository(session).add_many(
+            part.id,
+            [
+                WidgetUsageDraft(
+                    widget_id=widget.id, directive_ref=ref, position=position, params=params, status=UsageStatus.READY
+                )
+                for position, (ref, params) in enumerate((("adapted_usage", usage_params), ("empty_usage", {})))
+            ],
+        )
+    response = client.get(f"/api/v1/parts/{part.id}")
+    assert response.status_code == 200, response.text
+    widgets = response.json()["content"]["widgets"]
+    assert {ref: shown["params"] for ref, shown in widgets.items()} == {
+        "adapted_usage": usage_params,
+        "empty_usage": {},
+        "adapted_slot": slot_params,
+        "empty_slot": {},
+        "library_fallback": library_params,
+    }
+
+
 async def test_corrupt_answer_key_is_internal_error_with_context(
     client: TestClient, session_factory: async_sessionmaker[AsyncSession], caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -690,6 +749,8 @@ async def test_topics_of_a_foreign_document_is_404(client: TestClient) -> None:
 async def test_plan_preview_is_stable_and_leaves_the_quota_journal_untouched(
     client: TestClient, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
+    container = cast(ApplicationContainer, cast(FastAPI, client.app).state.container)
+    container.__dict__["ingest_settings"] = IngestSettings(SPLIT_TARGET_TOKENS=250, SPLIT_MAX_TOKENS=500)
     _register(client)
     created = _upload(client, filename="lecture.pdf")
     document_id = UUID(created.json()["id"])
@@ -710,7 +771,8 @@ async def test_plan_preview_is_stable_and_leaves_the_quota_journal_untouched(
 
     body = first.json()
     assert body["cost"] == len(body["parts"]) == 2
-    assert body["parts"][0]["tokens"] == 320
+    counter = get_token_counter()
+    assert [part["tokens"] for part in body["parts"]] == [counter.count(text) for text in _PARSED_TOPIC_TEXTS]
     assert body["available"] == 20  # default monthly limit
 
     # the journal is untouched: nothing was reserved by the preview
@@ -1000,7 +1062,7 @@ async def _make_parsed(
     await container.object_storage.put_object(
         bucket="documents",
         key=parsed_markdown_key(document.owner_id, document_id),
-        data=("a" * 1200 + "b" * 600).encode(),
+        data="".join(_PARSED_TOPIC_TEXTS).encode(),
         content_type="text/markdown",
     )
 

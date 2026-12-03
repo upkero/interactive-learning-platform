@@ -26,6 +26,7 @@ from src.app.core.clock import SystemClock
 from src.app.core.settings.app import get_app_settings
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
+from src.app.repositories.generation_progress_repository import GenerationProgressRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.services.quota.period import current_period
 from src.app.services.quota.quota_ledger import QuotaLedger
@@ -50,6 +51,7 @@ ALL_TABLES: tuple[str, ...] = (
     "reports",
     "quiz_attempts",
     "generation_ledger",
+    "generation_progress_outbox",
 )
 
 
@@ -126,6 +128,7 @@ def recovery(
     container: ApplicationContainer,
 ) -> PartRecovery:
     return PartRecovery(
+        outbox=GenerationProgressRepository,
         session_factory=session_factory,
         parts=DocumentPartRepository,
         documents=DocumentRepository,

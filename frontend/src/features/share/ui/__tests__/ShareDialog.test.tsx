@@ -533,7 +533,10 @@ describe("ShareDialog", () => {
         isOpen: true,
         onClose: mockOnClose,
       });
-      fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+      fireEvent(
+        screen.getByRole("dialog"),
+        new Event("cancel", { cancelable: true })
+      );
       await waitFor(() => {
         expect(mockOnClose).toHaveBeenCalledTimes(1);
       });

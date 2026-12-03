@@ -44,6 +44,8 @@ export interface PartInfo {
   title: string;
   status: PartStatus;
   errorCode?: string;
+  startedAt?: number;
+  durationSeconds?: number;
 }
 
 /**
@@ -147,33 +149,12 @@ export function initializeProgressState(document: {
     stageLog: [],
     keyTerms: [],
     documentStatus: document.status,
-    eta: calculateEta(parts),
+    eta: null,
     connectionLost: false,
     reconnectAttempts: 0,
     errorCode: null,
     hasRedirected: false,
   };
-}
-
-/**
- * Calculate ETA based on completed parts
- * Returns null if no parts are published yet
- */
-function calculateEta(parts: PartInfo[]): number | null {
-  const publishedParts = parts.filter((p) => p.status === "published");
-  const remainingParts = parts.filter(
-    (p) => p.status !== "published" && p.status !== "failed"
-  );
-
-  if (publishedParts.length === 0 || remainingParts.length === 0) {
-    return null;
-  }
-
-  // We don't have actual duration data in the hydrated state,
-  // so we return null initially. The reducer will update ETA
-  // when it receives part_status events with timing info.
-  // This is handled in the reducer by tracking durations.
-  return null;
 }
 
 /**
@@ -262,54 +243,50 @@ export function progressReducer(
       const part = action.payload.part;
       const mappedStatus = mapPartStatus(part.status);
 
-      const newParts = state.parts.map((p) =>
-        p.id === part.id
-          ? { ...p, status: mappedStatus, errorCode: part.error_code }
-          : p
-      );
-
-      // If this is a new part not in the list, add it
-      const isNewPart = !state.parts.some((p) => p.id === part.id);
-      const finalParts = isNewPart
-        ? [
-            ...newParts,
-            {
-              id: part.id,
-              index: part.index,
-              title: part.title,
-              status: mappedStatus,
-              errorCode: part.error_code,
-            },
-          ].sort((a, b) => a.index - b.index)
-        : newParts;
-
-      // Calculate ETA - we need to track durations
-      // For now, we'll compute ETA based on published parts count
-      // The actual duration tracking would need to be passed in the action
-      // For the reducer to be pure, we compute ETA from the parts state
-      const publishedCount = finalParts.filter(
-        (p) => p.status === "published"
-      ).length;
-      const remainingCount = finalParts.filter(
-        (p) => p.status !== "published" && p.status !== "failed"
-      ).length;
-
-      // We can't compute exact ETA without duration data in state
-      // The UI component will compute ETA using its own duration tracking
-      // The reducer just returns null here, UI will override
-      let eta = state.eta;
-      if (publishedCount > 0 && remainingCount > 0) {
-        // ETA will be computed by UI with actual durations
-        // Here we just signal that ETA is now available (non-null)
-        // The actual value comes from UI's useMemo
-      } else if (publishedCount === 0) {
-        eta = null;
+      const existing = state.parts.find((entry) => entry.id === part.id);
+      if (
+        existing?.status === mappedStatus ||
+        existing?.status === "published" ||
+        existing?.status === "failed"
+      ) {
+        return state;
       }
+
+      const { timestamp } = action.payload;
+      const startedAt =
+        existing?.startedAt ??
+        (mappedStatus === "main_pass" ? timestamp : undefined);
+      const durationSeconds =
+        mappedStatus === "published" && startedAt !== undefined
+          ? (timestamp - startedAt) / 1000
+          : undefined;
+      const updatedPart = {
+        id: part.id,
+        index: part.index,
+        title: part.title,
+        status: mappedStatus,
+        errorCode: part.error_code,
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        ...(durationSeconds !== undefined && durationSeconds >= 0
+          ? { durationSeconds }
+          : {}),
+      };
+      const parts = existing
+        ? state.parts.map((entry) =>
+            entry.id === part.id ? updatedPart : entry
+          )
+        : [...state.parts, updatedPart].sort((a, b) => a.index - b.index);
+      const completedDurations = parts.flatMap(
+        ({ durationSeconds }) => durationSeconds ?? []
+      );
+      const remainingCount = parts.filter(
+        ({ status }) => status !== "published" && status !== "failed"
+      ).length;
 
       return {
         ...state,
-        parts: finalParts,
-        eta, // Will be refined by UI component
+        parts,
+        eta: calculateEtaFromDurations(completedDurations, remainingCount),
       };
     }
 
@@ -428,7 +405,11 @@ export const progressActions = {
     type: "STAGE_EVENT" as const,
     payload: { eventId, timestamp, stage },
   }),
-  partStatus: (eventId: string, timestamp: number, part: PartSummaryOut) => ({
+  partStatus: (
+    eventId: string,
+    timestamp: number,
+    part: PartStatusEventData
+  ) => ({
     type: "PART_STATUS" as const,
     payload: { eventId, timestamp, part },
   }),

@@ -12,8 +12,9 @@ vi.mock("@grasp/primitives/registry", () => ({
       ? {
           modes: ["watch"],
           paramsSchema: z.object({ label: z.string() }),
-          component: ({ params }: { params: { label: string } }) =>
-            <div>{params.label}</div>,
+          component: ({ params }: { params: { label: string } }) => (
+            <div>{params.label}</div>
+          ),
         }
       : undefined,
 }));
@@ -34,7 +35,12 @@ function renderWidget(widget: Widget, images = {}) {
   const renderActions = vi.fn(() => <button type="button">Report</button>);
   const view = render(
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <WidgetBlock widget={widget} images={images} partId="part-1" renderActions={renderActions} />
+      <WidgetBlock
+        widget={widget}
+        images={images}
+        partId="part-1"
+        renderActions={renderActions}
+      />
     </NextIntlClientProvider>
   );
   return { ...view, renderActions };
@@ -54,7 +60,9 @@ describe("WidgetBlock", () => {
     { ...config, primitive_id: "missing" },
     { ...config, params: { label: 17 } },
   ])("falls back silently for an unsupported config", (widget) => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
     renderWidget(widget);
     expect(screen.getByText(messages.viewer.widgetFallback)).toBeVisible();
     expect(consoleError).not.toHaveBeenCalled();
@@ -62,7 +70,11 @@ describe("WidgetBlock", () => {
 
   it("does not start a code iframe while the shared host dependency is pending", () => {
     const { container } = renderWidget({
-      status: "ready", kind: "code", widget_id: widgetId, title: "Code", compiled_js: "export default 1",
+      status: "ready",
+      kind: "code",
+      widget_id: widgetId,
+      title: "Code",
+      compiled_js: "export default 1",
     });
     expect(screen.getByText(messages.viewer.widgetFallback)).toBeVisible();
     expect(container.querySelector("iframe")).toBeNull();
@@ -70,7 +82,9 @@ describe("WidgetBlock", () => {
 
   it("shows loading for a pending widget and keeps report actions unavailable", () => {
     const { renderActions } = renderWidget({
-      status: "pending", title: "Pending", fallback: {type:"text", text:"Fallback text"},
+      status: "pending",
+      title: "Pending",
+      fallback: { type: "text", text: "Fallback text" },
     });
     expect(screen.getByText(messages.viewer.widgetPending)).toBeVisible();
     expect(screen.queryByText("Fallback text")).toBeNull();
@@ -78,23 +92,49 @@ describe("WidgetBlock", () => {
   });
 
   it("uses the fallback URL and finds image metadata by UUID under a Markdown alias", () => {
-    renderWidget({
-      status:"fallback", title:"Graph",
-      fallback: {type:"image", image_id:imageId, url:"https://storage.example/figure.png?signature=valid"},
-    }, {
-      markdown_alias: {image_id:imageId, url:"https://storage.example/figure.png?signature=old", caption:"Chart caption"},
-    });
+    renderWidget(
+      {
+        status: "fallback",
+        title: "Graph",
+        fallback: {
+          type: "image",
+          image_id: imageId,
+          url: "https://storage.example/figure.png?signature=valid",
+        },
+      },
+      {
+        markdown_alias: {
+          image_id: imageId,
+          url: "https://storage.example/figure.png?signature=old",
+          caption: "Chart caption",
+        },
+      }
+    );
 
-    expect(screen.getAllByRole("img", {name:"Chart caption"}).find((element) => element.tagName === "IMG"))
-      .toHaveAttribute("src", "https://storage.example/figure.png?signature=valid");
+    expect(
+      screen
+        .getAllByRole("img", { name: "Chart caption" })
+        .find((element) => element.tagName === "IMG")
+    ).toHaveAttribute(
+      "src",
+      "https://storage.example/figure.png?signature=valid"
+    );
   });
 
   it("renders a signed fallback that has no separate image entry", () => {
     renderWidget({
-      status:"fallback", title:"Backup graph",
-      fallback: {type:"image", image_id:imageId, url:"https://storage.example/backup.png"},
+      status: "fallback",
+      title: "Backup graph",
+      fallback: {
+        type: "image",
+        image_id: imageId,
+        url: "https://storage.example/backup.png",
+      },
     });
-    expect(screen.getAllByRole("img", {name:"Backup graph"}).find((element) => element.tagName === "IMG"))
-      .toHaveAttribute("src", "https://storage.example/backup.png");
+    expect(
+      screen
+        .getAllByRole("img", { name: "Backup graph" })
+        .find((element) => element.tagName === "IMG")
+    ).toHaveAttribute("src", "https://storage.example/backup.png");
   });
 });

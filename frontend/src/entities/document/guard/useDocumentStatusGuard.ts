@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "@/shared/i18n/navigation-client";
-import { useDocument } from "../model/useDocument";
-import { isApiError } from "@/shared/api/errors";
+import { getFirstPublishedPart, useDocument } from "../model/useDocument";
 import type { MaterialStatus } from "./types";
 import {
   getRedirectForStatus,
@@ -60,45 +59,53 @@ export function useDocumentStatusGuard({
 }: UseDocumentStatusGuardOptions): UseDocumentStatusGuardResult {
   const router = useRouter();
 
-  const { data: document, isLoading, error } = useDocument(documentId);
+  const {
+    data: document,
+    isLoading,
+    isFetching,
+    error,
+  } = useDocument(documentId);
 
   const status = document?.status ?? null;
-  const hasRedirectedRef = useRef(false);
+  const isFailedParse = status === "failed" && !!document?.error_code;
+  const redirectStep =
+    status === null || (isFailedParse && currentStep === "upload")
+      ? null
+      : isFailedParse && currentStep === "questions"
+        ? "topics"
+        : getRedirectForStatus(status, currentStep);
+  const redirectRef = useRef<string | null>(null);
 
   // Check if redirect is needed and perform it
   useEffect(() => {
-    if (isLoading || !document || hasRedirectedRef.current) return;
-
-    const redirectStep = getRedirectForStatus(document.status, currentStep);
+    if (isFetching || error || !document) return;
 
     if (redirectStep) {
-      hasRedirectedRef.current = true;
+      const partId =
+        redirectStep === "document"
+          ? getFirstPublishedPart(document.parts)?.id
+          : undefined;
+      const targetRoute =
+        redirectStep === "document" && !partId
+          ? "/materials"
+          : getRouteForStep(redirectStep, documentId, partId);
+
+      if (redirectRef.current === targetRoute) return;
+      redirectRef.current = targetRoute;
       onRedirect?.(currentStep, redirectStep);
-
-      // For 'done' status, redirect to first published part or materials
-      let targetRoute: string;
-      if (redirectStep === "document" && document.status === "done") {
-        const firstPublishedPart = document.parts.find(
-          (p) => p.status === "published"
-        );
-        if (firstPublishedPart) {
-          targetRoute = `/parts/${firstPublishedPart.id}`;
-        } else {
-          targetRoute = "/materials";
-        }
-      } else {
-        targetRoute = getRouteForStep(redirectStep, documentId);
-      }
-
       if (useReplace) {
         router.replace(targetRoute);
       } else {
         router.push(targetRoute);
       }
+    } else {
+      redirectRef.current = null;
     }
   }, [
     document,
-    isLoading,
+    redirectStep,
+    isFetching,
+    error,
     currentStep,
     documentId,
     router,
@@ -106,15 +113,11 @@ export function useDocumentStatusGuard({
     useReplace,
   ]);
 
-  // Handle error states (404, 403, etc.) using isApiError and error.code/error.status
-  const isNotFound = isApiError(error) && error.code === "document_not_found";
-  const isForbidden = isApiError(error) && error.status === 403;
-
   return {
     status,
-    isLoading,
-    error: isNotFound || isForbidden ? error : null,
-    hasRedirected: hasRedirectedRef.current,
+    isLoading: isLoading || (isFetching && redirectStep !== null),
+    error,
+    hasRedirected: !isFetching && !error && redirectStep !== null,
   };
 }
 

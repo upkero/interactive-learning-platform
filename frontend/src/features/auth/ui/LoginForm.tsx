@@ -1,6 +1,6 @@
 "use client";
 
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { type SyntheticEvent, useState } from "react";
 import { useLogin, useRegister } from "../api";
@@ -11,7 +11,6 @@ import styles from "./LoginForm.module.css";
 
 export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
   const t = useTranslations("auth");
-  const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -24,7 +23,6 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
   const registerMutation = useRegister();
 
   const mutation = mode === "login" ? loginMutation : registerMutation;
-  const apiErrorMessage = useApiErrorMessage(mutation.error);
 
   const handleSubmit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -46,9 +44,8 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
     mutation.mutate(parsed.data);
   };
 
-  if (mutation.isError) {
-    setFormError(apiErrorMessage);
-  }
+  const apiError = useApiErrorMessage(mutation.error);
+  const errorMessage = formError ?? (mutation.isError ? apiError : null);
 
   return (
     <form onSubmit={handleSubmit} className={styles.form} noValidate>
@@ -56,9 +53,9 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
         {mode === "login" ? t("loginTitle") : t("registerTitle")}
       </h1>
 
-      {formError && (
+      {errorMessage && (
         <div role="alert" className={styles.error}>
-          {formError}
+          {errorMessage}
         </div>
       )}
 
@@ -135,14 +132,11 @@ export function LoginForm({ mode = "login" }: { mode?: "login" | "register" }) {
         <button
           type="button"
           onClick={() => {
-            const nextUrl = sanitizeNextUrl(
-              searchParams.get("next"),
-              `/${locale}/materials`
-            );
+            const nextUrl = sanitizeNextUrl(searchParams.get("next"));
             router.replace(
               mode === "login"
-                ? `/${locale}/register?next=${encodeURIComponent(nextUrl)}`
-                : `/${locale}/login?next=${encodeURIComponent(nextUrl)}`
+                ? `/register?next=${encodeURIComponent(nextUrl)}`
+                : `/login?next=${encodeURIComponent(nextUrl)}`
             );
           }}
           className={styles.switchLink}

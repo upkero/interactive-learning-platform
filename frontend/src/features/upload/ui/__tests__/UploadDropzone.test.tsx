@@ -1,7 +1,8 @@
 /// <reference types="vitest/globals" />
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   render,
+  cleanup,
   screen,
   fireEvent,
   waitFor,
@@ -89,6 +90,8 @@ describe("UploadDropzone", () => {
   const mockRouter = { replace: vi.fn(), push: vi.fn() };
   const mockMutateAsync = vi.fn();
   const mockMutateAsyncGdocs = vi.fn();
+
+  afterEach(cleanup);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -410,8 +413,7 @@ describe("UploadDropzone", () => {
 
       await waitFor(() => {
         const errorElements = screen.getAllByText("Unsupported file type");
-        // Should appear at least once (error is displayed)
-        expect(errorElements.length).toBeGreaterThanOrEqual(1);
+        expect(errorElements).toHaveLength(1);
       });
     });
   });

@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import JsonValue
 
+from src.app.contracts.documents.part_plan import PartSourceRange
+
 
 @dataclass(frozen=True, slots=True)
 class PartDraft:
@@ -19,3 +21,4 @@ class PartDraft:
     quota_period_start: date | None
     profile: dict[str, Any] | None = None
     content: dict[str, JsonValue] | None = None
+    source_ranges: tuple[PartSourceRange, ...] = ()

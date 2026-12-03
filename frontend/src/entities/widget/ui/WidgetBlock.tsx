@@ -20,7 +20,13 @@ interface WidgetBlockProps {
   partId: string;
 }
 
-function ConfigWidgetRenderer({ widget, fallback }: { widget: ConfigWidget; fallback: React.ReactNode }) {
+function ConfigWidgetRenderer({
+  widget,
+  fallback,
+}: {
+  widget: ConfigWidget;
+  fallback: React.ReactNode;
+}) {
   const locale = useLocale();
   const definition = getPrimitive(widget.primitive_id);
   const mode = MODES.find((candidate) => candidate === widget.mode);
@@ -30,11 +36,16 @@ function ConfigWidgetRenderer({ widget, fallback }: { widget: ConfigWidget; fall
   const parsed = definition.paramsSchema.safeParse(widget.params);
   if (!parsed.success) return fallback;
 
-  const Component: ComponentType<PrimitiveProps<unknown>> = definition.component;
+  const Component: ComponentType<PrimitiveProps<unknown>> =
+    definition.component;
   const params: unknown = parsed.data;
   return (
     <ErrorBoundary fallback={fallback} resetKeys={[widget]}>
-      <Component params={params} mode={mode} labels={locale === "ru" ? ru : en} />
+      <Component
+        params={params}
+        mode={mode}
+        labels={locale === "ru" ? ru : en}
+      />
     </ErrorBoundary>
   );
 }

@@ -193,7 +193,10 @@ describe("QuizCard", () => {
         ref: "order",
         type: "ordering",
         prompt: "Order these items",
-        items: [{ id: "a", text: "First" }, { id: "b", text: "Second" }],
+        items: [
+          { id: "a", text: "First" },
+          { id: "b", text: "Second" },
+        ],
       },
     });
     fireEvent.click(screen.getAllByRole("button", { name: "Move down" })[0]);
@@ -203,7 +206,9 @@ describe("QuizCard", () => {
 
   it("blocks partial numeric values", () => {
     renderQuizCard({ quiz: numericQuiz });
-    fireEvent.change(screen.getByPlaceholderText("Enter a number"), { target: { value: "5abc" } });
+    fireEvent.change(screen.getByPlaceholderText("Enter a number"), {
+      target: { value: "5abc" },
+    });
     expect(screen.getByRole("button", { name: "Check answer" })).toBeDisabled();
   });
 

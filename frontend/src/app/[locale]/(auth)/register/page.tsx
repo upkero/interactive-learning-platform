@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { RegisterPageClient } from "./RegisterPageClient";
+import { AuthPage } from "@/features/auth";
 import styles from "../auth.module.css";
 
 export default async function RegisterPage({
@@ -14,7 +14,7 @@ export default async function RegisterPage({
   return (
     <div className={styles.content}>
       <Suspense fallback={<p className={styles.loading}>{t("loading")}</p>}>
-        <RegisterPageClient />
+        <AuthPage mode="register" />
       </Suspense>
     </div>
   );

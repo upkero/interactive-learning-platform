@@ -155,6 +155,23 @@
             "title": "Labels",
             "type": "object"
           },
+          "mode": {
+            "default": "steps",
+            "enum": [
+              "watch",
+              "steps",
+              "predict"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Params",
+            "type": "object"
+          },
           "status": {
             "const": "ready",
             "title": "Status",
@@ -595,6 +612,18 @@
             "const": "image",
             "title": "Type",
             "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presigned image URL, resolved when the part is read.",
+            "title": "Url"
           }
         },
         "required": [

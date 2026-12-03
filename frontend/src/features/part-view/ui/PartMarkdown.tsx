@@ -6,7 +6,10 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkDirective from "remark-directive";
 import rehypeSlug from "rehype-slug";
-import { remarkGraspDirectives, type DirectiveReferences } from "../lib/remark-grasp-directives";
+import {
+  remarkGraspDirectives,
+  type DirectiveReferences,
+} from "../lib/remark-grasp-directives";
 import { WidgetBlock } from "@/entities/widget";
 import {
   PartImage,
@@ -44,21 +47,37 @@ interface DirectiveProps {
 }
 
 function sourceHeading(Heading: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
-  return function MarkdownSourceHeading({ id, children }: { id?: string; children?: React.ReactNode }) {
+  return function MarkdownSourceHeading({
+    id,
+    children,
+  }: {
+    id?: string;
+    children?: React.ReactNode;
+  }) {
     const { sections, sourceUrl } = usePartMarkdown();
     const t = useTranslations("viewer");
     const section = sections.find(({ anchor }) => anchor === id);
-    const validUrl = sourceUrl && /^https?:\/\//i.test(sourceUrl) ? sourceUrl : null;
+    const url = sourceUrl && /^https?:\/\//i.test(sourceUrl) ? sourceUrl : null;
     const page = section?.page;
-    const pdfPage = page != null && validUrl && /\.pdf(?:[?#]|$)/i.test(validUrl) ? page : null;
-    const href = pdfPage == null ? validUrl : `${validUrl?.split("#", 1)[0]}#page=${String(pdfPage)}`;
+    const isPdf = url !== null && /\.pdf(?:[?#]|$)/i.test(url);
+    const href =
+      url && isPdf && page != null
+        ? `${url.split("#", 1)[0]}#page=${String(page)}`
+        : url;
 
     return (
       <>
         <Heading id={id}>{children}</Heading>
         {section && href && (
-          <a className={styles.sourceLink} href={href} target="_blank" rel="noopener noreferrer">
-            {pdfPage == null ? t("sourceFile") : t("sourcePage", { page: pdfPage })}
+          <a
+            className={styles.sourceLink}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {isPdf && page != null
+              ? t("sourcePage", { page })
+              : t("sourceFile")}
           </a>
         )}
       </>
@@ -123,7 +142,11 @@ export function PartMarkdown(props: PartMarkdownProps) {
     <div ref={ref} className={styles.markdownContainer}>
       <PartMarkdownContext.Provider value={props}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkDirective, [remarkGraspDirectives, references]]}
+          remarkPlugins={[
+            remarkGfm,
+            remarkDirective,
+            [remarkGraspDirectives, references],
+          ]}
           rehypePlugins={[rehypeSlug]}
           components={components}
           skipHtml

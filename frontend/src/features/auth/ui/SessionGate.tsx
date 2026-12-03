@@ -1,47 +1,20 @@
 "use client";
 
-import { useLocale, useTranslations } from "next-intl";
-import { useRouter, usePathname } from "@/shared/i18n/navigation-client";
-import { type ReactNode, useEffect, useCallback } from "react";
+import { useTranslations } from "next-intl";
+import { type ReactNode } from "react";
 import { useMe } from "@/entities/user";
-import { logout } from "../api";
-import { useQueryClient } from "@tanstack/react-query";
-import { isApiError } from "@/shared/api/errors";
+import { isApiError, useApiErrorMessage } from "@/shared/api";
+import { useSession } from "@/shared/api/query-provider";
 import styles from "./SessionGate.module.css";
 
 export function SessionGate({ children }: { children: ReactNode }) {
-  const { data: user, isLoading, isError, error, refetch } = useMe();
+  const { ending } = useSession();
+  const { isPending, isError, error, refetch } = useMe(!ending);
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
-  const router = useRouter();
-  const pathname = usePathname();
-  const locale = useLocale();
-  const queryClient = useQueryClient();
+  const message = useApiErrorMessage(error);
+  const isUnauthorized = isApiError(error) && error.status === 401;
 
-  const isUnauthorized =
-    isError &&
-    error instanceof Error &&
-    "status" in error &&
-    (error as { status: number }).status === 401;
-
-  const handleUnauthorized = useCallback(async () => {
-    try {
-      await logout();
-    } catch {
-      // Ignore logout errors
-    }
-    queryClient.clear();
-    const encodedNext = encodeURIComponent(pathname || `/${locale}/materials`);
-    router.replace(`/${locale}/login?next=${encodedNext}`);
-  }, [pathname, locale, router, queryClient]);
-
-  useEffect(() => {
-    if (isUnauthorized) {
-      void handleUnauthorized();
-    }
-  }, [isUnauthorized, handleUnauthorized]);
-
-  if (isLoading || isUnauthorized) {
+  if (ending || isPending || isUnauthorized) {
     return (
       <div className={styles.gate}>
         <div
@@ -54,10 +27,6 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
 
   if (isError) {
-    const message = isApiError(error)
-      ? tErrors(error.code)
-      : tErrors("unknown_error");
-
     return (
       <div className={styles.gate}>
         <div className={styles.errorBox} role="alert">
@@ -72,10 +41,6 @@ export function SessionGate({ children }: { children: ReactNode }) {
         </div>
       </div>
     );
-  }
-
-  if (!user) {
-    return null;
   }
 
   return <>{children}</>;

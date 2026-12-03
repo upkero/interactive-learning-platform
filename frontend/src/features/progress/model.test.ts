@@ -147,6 +147,42 @@ describe("progressReducer", () => {
   });
 
   describe("PART_STATUS action", () => {
+    it("uses elapsed server event time for ETA once a part is published", () => {
+      const first = {
+        id: "part-1",
+        title: "First",
+        index: 0,
+        status: "queued" as const,
+      };
+      const second = {
+        id: "part-2",
+        title: "Second",
+        index: 1,
+        status: "queued" as const,
+      };
+      let state = initializeProgressState({
+        parts: [first, second],
+        status: "generating",
+      });
+
+      state = progressReducer(
+        state,
+        progressActions.partStatus("start", 1_000, {
+          ...first,
+          status: "main_pass",
+        })
+      );
+      expect(state.eta).toBeNull();
+
+      const publish = progressActions.partStatus("finish", 13_000, {
+        ...first,
+        status: "published",
+      });
+      state = progressReducer(state, publish);
+      expect(state.eta).toBe(12);
+      expect(progressReducer(state, publish)).toBe(state);
+    });
+
     it("should add new part", () => {
       const initialState = initializeProgressState(createMockDocument());
       const part = createMockPart({

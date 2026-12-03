@@ -71,6 +71,8 @@ class CodeWidget(PublicModel):
     kind: Literal["code"]
     widget_id: UUID
     title: str
+    mode: Literal["watch", "steps", "predict"] = "steps"
+    params: dict[str, JsonValue] = Field(default_factory=dict)
     labels: dict[str, str] = Field(default_factory=dict)
     compiled_js: str | None = None
 

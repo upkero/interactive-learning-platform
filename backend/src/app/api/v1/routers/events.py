@@ -15,7 +15,15 @@ from src.app.api.v1.responses import error_responses
 from src.app.contracts.progress import ProgressEventType
 
 router = APIRouter(tags=["progress"])
-_STREAM_ID = re.compile(r"^\d+-\d+$")
+_STREAM_ID = re.compile(r"(?:(?P<generation>[0-9]+):)?(?P<cursor>[0-9]+-[0-9]+)")
+
+
+def _redis_cursor(event_id: str | None, generation_index: int | None) -> str | None:
+    if not event_id or (match := _STREAM_ID.fullmatch(event_id)) is None:
+        return None
+    generation = match["generation"]
+    expected = str(generation_index) if generation_index is not None else None
+    return match["cursor"] if generation == expected else None
 
 
 @router.get(
@@ -38,9 +46,9 @@ async def document_events(
 ) -> EventSourceResponse:
     readable = await documents.get_readable(user_id=user.id, document_id=document_id)
     document, locale = readable.document, readable.owner_locale
-    cursor = next(
-        (value for value in (last_event_id, last_event_id_query) if value and _STREAM_ID.fullmatch(value)),
-        "0-0",
+    generation_index = document.progress_generation_index
+    cursor = (
+        _redis_cursor(last_event_id, generation_index) or _redis_cursor(last_event_id_query, generation_index) or "0-0"
     )
 
     async def events() -> AsyncIterator[ServerSentEvent]:
@@ -50,10 +58,13 @@ async def document_events(
             finished_status=document.status,
             locale=locale,
             run_outcome=readable.run_outcome,
+            generation_start_index=document.generation_start_index,
+            generation_index=generation_index,
         ):
             if await request.is_disconnected():
                 return
-            yield ServerSentEvent(id=entry.id, event=entry.type, data=entry.data, retry=3000)
+            event_id = entry.id if generation_index is None else f"{generation_index}:{entry.id}"
+            yield ServerSentEvent(id=event_id, event=entry.type, data=entry.data, retry=3000)
             if entry.type == ProgressEventType.DOCUMENT_DONE.value:
                 return
 

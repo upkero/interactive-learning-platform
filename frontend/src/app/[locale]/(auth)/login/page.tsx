@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { LoginPageClient } from "./LoginPageClient";
+import { AuthPage } from "@/features/auth";
 import styles from "../auth.module.css";
 
 export default async function LoginPage({
@@ -14,7 +14,7 @@ export default async function LoginPage({
   return (
     <div className={styles.content}>
       <Suspense fallback={<p className={styles.loading}>{t("loading")}</p>}>
-        <LoginPageClient />
+        <AuthPage mode="login" />
       </Suspense>
     </div>
   );

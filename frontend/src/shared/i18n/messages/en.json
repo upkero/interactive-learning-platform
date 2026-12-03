@@ -26,6 +26,11 @@
     "mobileNavigation": "Mobile navigation"
   },
   "auth": {
+    "displayNameLabel": "Name (optional)",
+    "invalid_email": "Enter a valid email address.",
+    "password_too_short": "Enter at least 8 characters.",
+    "display_name_too_long": "Enter a name of at most 100 characters.",
+    "validation_error": "Check the details you entered.",
     "loginTitle": "Sign in",
     "registerTitle": "Create an account",
     "emailLabel": "Email",
@@ -50,7 +55,7 @@
     "partsLabel": "Parts",
     "statusLabel": "Status",
     "roleLabel": "Role",
-    "createdAtLabel": "Created",
+    "createdAtLabel": "Updated",
     "actionsLabel": "Actions",
     "sharedLabel": "Shared",
     "ownerLabel": "Owner",
@@ -60,6 +65,7 @@
     "retryAction": "Retry",
     "deleteAction": "Delete",
     "retryNotImplemented": "Retry functionality will be available later.",
+    "statusUnknown": "Unknown status",
     "status": {
       "uploaded": "Uploaded",
       "parsing": "Parsing file",
@@ -81,6 +87,10 @@
     "urlLabel": "Or paste a Google Docs link",
     "urlPlaceholder": "https://docs.google.com/document/d/...",
     "importButton": "Import",
+    "stages": {
+      "parsing": "Analyzing document structure…",
+      "images": "Images extracted"
+    },
     "parsingTitle": "Analyzing document structure...",
     "parsingFailed": "Failed to parse document",
     "replaceFileButton": "Choose another file",
@@ -150,7 +160,7 @@
       "published": "Published",
       "failed": "Generation failed"
     },
-    "partFailedHint": "Failed to generate this part. Retrying does not consume generations.",
+    "partFailedHint": "This part could not be generated. The generation credit was refunded.",
     "connectionLost": "Connection lost. Reconnecting...",
     "reconnecting": "Reconnecting...",
     "openMaterialButton": "Open material",
@@ -228,6 +238,7 @@
     "moveDown": "Move down"
   },
   "share": {
+    "forMaterial": "Share “{title}”",
     "title": "Share material",
     "emailLabel": "Recipient email",
     "emailPlaceholder": "student@example.com",
@@ -265,6 +276,11 @@
     "recipient_not_registered": "No user found with the specified email address.",
     "file_too_large": "File is too large. Maximum allowed size is 50 MB.",
     "unsupported_file_type": "Unsupported file format. Please upload a PDF, DOCX, or MD file.",
+    "parse_failed": "The document could not be analyzed. Try uploading another file.",
+    "gdocs_not_public": "Allow access to the Google Doc using its link, then try importing it again.",
+    "gdocs_import_failed": "The Google Doc could not be imported. Try again.",
+    "empty_document": "The document contains no text to process. Upload another file.",
+    "enqueue_failed": "Document analysis could not be queued. Try uploading the document again later.",
     "too_many_pages": "The document has too many pages.",
     "http_error": "Network connection error. Please try again.",
     "internal_server_error": "Internal server error. Please try again later.",

@@ -17,11 +17,12 @@ export {
   type PlanRequest,
   type PlanResponse,
   type DocumentPart,
+  documentQuery,
+  getFirstPublishedPart,
   useDocument,
   useDocumentTopics,
   useDocumentParts,
   usePart,
-  useGenerateDocument,
 } from "./model/useDocument";
 
 export {
@@ -39,12 +40,9 @@ export {
 
 export {
   SseEventType,
-  type StageEventData,
-  type PartStatusEventData,
-  type PartReadyEventData,
-  type DocumentDoneEventData,
-  type ErrorEventData,
   type SseEvent,
   isFinalEvent,
   parseSseEvent,
 } from "./model/events";
+
+export { useDocumentPlan } from "./model/useDocumentPlan";

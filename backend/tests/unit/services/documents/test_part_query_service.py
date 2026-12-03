@@ -20,7 +20,7 @@ from tests.support.fakes.repositories.documents import (
     FakeImageRepository,
     FakeUserMaterialRepository,
 )
-from tests.support.fakes.repositories.widgets import FakeWidgetRepository
+from tests.support.fakes.repositories.widgets import FakeWidgetRepository, FakeWidgetUsageRepository
 from tests.support.fakes.storage.object_storage_client import FakeObjectStorageClient
 
 pytestmark = pytest.mark.unit
@@ -55,6 +55,7 @@ def _service(
         materials=lambda _: materials,
         images=lambda _: images,
         widgets=lambda _: widgets,
+        usages=lambda _: FakeWidgetUsageRepository(),
         storage=storage,
     )
 
@@ -69,8 +70,15 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
     )
     await materials.create(user_id=user, document_id=doc, role=MaterialRole.SHARED)
     (image,) = await images.add_many(doc, [ImageDraft(object_key="img.png", width=100, height=100)])
-    code = await widgets.create(kind=WidgetKind.CODE, compiled_js="export default 1")
-    config = await widgets.create(kind=WidgetKind.CONFIG, primitive_id="graph", mode="default", params={"x": 1})
+    code = await widgets.create(
+        kind=WidgetKind.CODE, compiled_js="export default 1", params={"image_id": str(image.id)}
+    )
+    config = await widgets.create(
+        kind=WidgetKind.CONFIG,
+        primitive_id="graph",
+        mode="default",
+        params={"x": 1, "attachment": {"image_id": str(image.id)}},
+    )
     (part,) = await parts.add_many(
         doc,
         [PartDraft(index=0, title="Page", topic_ids=[], source_markdown="x", token_count=1, quota_period_start=None)],
@@ -81,7 +89,13 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
         "markdown": "text",
         "images": {"img": {"image_id": str(image.id)}},
         "widgets": {
-            "w1": {"status": "ready", "kind": "code", "title": "Code", "widget_id": str(code.id)},
+            "w1": {
+                "status": "ready",
+                "kind": "code",
+                "title": "Code",
+                "widget_id": str(code.id),
+                "labels": {"title": "Published label"},
+            },
             "w2": {"status": "ready", "kind": "config", "title": "Config", "widget_id": str(config.id)},
             "w3": {
                 "status": "fallback",
@@ -123,7 +137,10 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
     }
     assert "url" not in original["widgets"]["w3"]["fallback"]
     assert public["widgets"]["w1"]["compiled_js"] == "export default 1"
+    assert public["widgets"]["w1"]["params"] == {"image_id": str(image.id)}
+    assert public["widgets"]["w1"]["labels"] == {"title": "Published label"}
     assert public["widgets"]["w2"]["primitive_id"] == "graph"
+    assert public["widgets"]["w2"]["params"]["attachment"]["url"].startswith("http://storage.local/images/img.png")
     assert public["quizzes"][0]["options"] == [{"id": "a", "text": "A"}]
     assert "answer_keys" not in public
     assert public["sections"][0]["topic_id"] is None
@@ -150,3 +167,54 @@ async def test_unpublished_part_has_no_content() -> None:
         storage=FakeObjectStorageClient(),
     )
     assert (await service.get(user_id=user, part_id=part.id)).content is None
+
+
+async def test_the_stored_widget_kind_decides_the_shape_of_the_slot() -> None:
+    user, doc = uuid4(), uuid4()
+    parts, images, materials, widgets = (
+        FakeDocumentPartRepository(),
+        FakeImageRepository(),
+        FakeUserMaterialRepository(),
+        FakeWidgetRepository(),
+    )
+    await materials.create(user_id=user, document_id=doc, role=MaterialRole.SHARED)
+    code = await widgets.create(kind=WidgetKind.CODE, source_tsx="export default 1", compiled_js="export default 1")
+    (part,) = await parts.add_many(
+        doc,
+        [PartDraft(index=0, title="Page", topic_ids=[], source_markdown="x", token_count=1, quota_period_start=None)],
+    )
+    # The slot claims a config widget, but the stored widget is a code one.
+    original: dict[str, Any] = {
+        "schema_version": 1,
+        "title": "Page",
+        "markdown": "text",
+        "widgets": {
+            "w1": {
+                "status": "ready",
+                "kind": "config",
+                "title": "Code",
+                "widget_id": str(code.id),
+                "primitive_id": "graph",
+                "mode": "default",
+                "params": {"x": 1},
+            }
+        },
+        "quizzes": [],
+    }
+    parts._parts[part.id] = replace(part, status=PartStatus.PUBLISHED, content=original)
+    service = _service(
+        parts=parts,
+        images=images,
+        materials=materials,
+        widgets=widgets,
+        storage=FakeObjectStorageClient(),
+    )
+
+    details = await service.get(user_id=user, part_id=part.id)
+
+    assert details.content is not None
+    public = PartContentOut.model_validate(details.content).model_dump()
+    assert public["widgets"]["w1"]["kind"] == "code"
+    assert public["widgets"]["w1"]["compiled_js"] == "export default 1"
+    assert "primitive_id" not in public["widgets"]["w1"]
+    assert public["widgets"]["w1"]["params"] == {"x": 1}

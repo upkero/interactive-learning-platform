@@ -32,12 +32,8 @@ export function MaterialsContent({
 
   const handleFilterChange = (filter: Filter) => {
     const params = new URLSearchParams(searchParams.toString());
-    if (filter === "all") {
-      params.delete("filter");
-    } else {
-      params.set("filter", filter);
-    }
-    router.push(`?${params.toString()}`, { scroll: false });
+    params.set("filter", filter);
+    router.push(`/materials?${params.toString()}`, { scroll: false });
   };
 
   return (
@@ -48,7 +44,7 @@ export function MaterialsContent({
       </aside>
 
       {/* Main Content */}
-      <main className={styles.main}>
+      <div className={styles.main}>
         {/* Filter Tabs */}
         <nav
           className={styles.filterTabs}
@@ -83,14 +79,16 @@ export function MaterialsContent({
               hidden={currentFilter !== value}
               className={styles.panel}
             >
-              <DocumentList
-                scope={value}
-                renderShareAction={renderShareAction}
-              />
+              {currentFilter === value && (
+                <DocumentList
+                  scope={value}
+                  renderShareAction={renderShareAction}
+                />
+              )}
             </div>
           ))}
         </div>
-      </main>
+      </div>
     </div>
   );
 }

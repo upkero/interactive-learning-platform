@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkDirective from "remark-directive";
-import { remarkGraspDirectives, type DirectiveReferences } from "../remark-grasp-directives";
+import {
+  remarkGraspDirectives,
+  type DirectiveReferences,
+} from "../remark-grasp-directives";
 
 function renderMarkdown(markdown: string, references?: DirectiveReferences) {
   return renderToStaticMarkup(
@@ -31,11 +34,17 @@ describe("remarkGraspDirectives", () => {
     try {
       const html = renderMarkdown(
         '::unknown{ref="x"}\n\n::image{}\n\n::widget{ref="missing"}\n\n::widget{ref="good"}',
-        { widget: (ref) => ref === "good", image: () => false, quiz: () => false }
+        {
+          widget: (ref) => ref === "good",
+          image: () => false,
+          quiz: () => false,
+        }
       );
       expect(html).toBe('<grasp-widget data-key="good"></grasp-widget>');
       expect(warning.mock.calls.map(([, detail]) => detail.reason)).toEqual([
-        "unknown_directive", "missing_reference", "unresolved_reference",
+        "unknown_directive",
+        "missing_reference",
+        "unresolved_reference",
       ]);
     } finally {
       warning.mockRestore();

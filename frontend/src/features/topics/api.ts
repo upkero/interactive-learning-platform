@@ -30,28 +30,4 @@ export function useTopics(documentId: string | null) {
   });
 }
 
-/**
- * Generate a plan for the selected topics.
- * POST /api/v1/documents/{document_id}/plan
- * Body: { topic_ids: string[] }
- */
-export function usePlan(documentId: string | null, topicIds: string[] | null) {
-  const sortedTopicIds = topicIds ? [...topicIds].sort() : [];
-
-  return useQuery({
-    queryKey: documentId
-      ? ["document", documentId, "plan", sortedTopicIds.join(",")]
-      : ["document", "null", "plan"],
-    enabled: !!documentId && sortedTopicIds.length > 0,
-    queryFn: async () => {
-      if (!documentId) throw new Error("Document ID is required");
-      if (sortedTopicIds.length === 0) throw new Error("No topic IDs provided");
-      return unwrap(
-        apiClient.POST("/api/v1/documents/{document_id}/plan", {
-          params: { path: { document_id: documentId } },
-          body: { topic_ids: sortedTopicIds },
-        })
-      );
-    },
-  });
-}
+export { useDocumentPlan as usePlan } from "@/entities/document";

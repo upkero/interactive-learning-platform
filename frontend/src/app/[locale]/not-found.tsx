@@ -1,14 +1,10 @@
 export const dynamic = "force-dynamic";
 
 import { getTranslations } from "next-intl/server";
+import { Link } from "@/shared/i18n/navigation";
 
-export default async function NotFound({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: "common" });
+export default async function NotFound() {
+  const t = await getTranslations("common");
 
   return (
     <div style={{ padding: "2rem", textAlign: "center" }}>
@@ -16,8 +12,8 @@ export default async function NotFound({
         {t("notFound")}
       </h1>
       <p style={{ marginBottom: "2rem" }}>{t("notFoundDescription")}</p>
-      <a
-        href={`/${locale}/materials`}
+      <Link
+        href="/materials"
         style={{
           display: "inline-block",
           padding: "0.5rem 1rem",
@@ -28,7 +24,7 @@ export default async function NotFound({
         }}
       >
         {t("goToMaterials")}
-      </a>
+      </Link>
     </div>
   );
 }

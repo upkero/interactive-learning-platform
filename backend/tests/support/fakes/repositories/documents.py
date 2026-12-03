@@ -64,25 +64,32 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
     def store_record(self, record: DocumentRecord) -> None:
         self._documents[record.id] = record
 
-    async def refresh_status(self, document_id: UUID) -> None:
+    async def lock(self, document_id: UUID) -> DocumentRecord | None:
+        return self._documents.get(document_id)
+
+    async def refresh_status(
+        self, document_id: UUID, *, generation_start_index: int | None = None
+    ) -> DocumentRecord | None:
         """Mirror the real aggregation: finish generating documents when all parts are terminal."""
         self.refreshed.append(document_id)
         document = self._documents.get(document_id)
         if document is None or document.status is not DocumentStatus.GENERATING or self._parts is None:
-            return
+            return None
+        if generation_start_index is not None and document.generation_start_index != generation_start_index:
+            return None
         all_parts = await self._parts.list_by_document(document_id)
         current_parts = [p for p in all_parts if p.index >= document.generation_start_index]
-        if current_parts and all(p.status in {PartStatus.PUBLISHED, PartStatus.FAILED} for p in current_parts):
-            # A previous successful run keeps the document usable even when
-            # every part of the current run failed. This matches the SQL
-            # repository, which checks terminality for the current run but
-            # publication across all runs.
-            published = any(p.status is PartStatus.PUBLISHED for p in all_parts)
-            self._documents[document_id] = replace(
-                document,
-                status=DocumentStatus.DONE if published else DocumentStatus.FAILED,
-                updated_at=now(),
-            )
+        if not current_parts or not all(p.status in {PartStatus.PUBLISHED, PartStatus.FAILED} for p in current_parts):
+            return None
+        # A publication from any generation keeps the document usable.
+        published = any(p.status is PartStatus.PUBLISHED for p in all_parts)
+        updated = replace(
+            document,
+            status=DocumentStatus.DONE if published else DocumentStatus.FAILED,
+            updated_at=now(),
+        )
+        self._documents[document_id] = updated
+        return updated
 
     async def lock_stale_uploaded(self, *, older_than: timedelta, limit: int) -> list[DocumentRecord]:
         before = now() - older_than
@@ -194,8 +201,12 @@ class FakeDocumentRepository(DocumentRepositoryProtocol):
         return None
 
     async def set_generation_start(self, document_id: UUID, index: int) -> None:
-        if document_id in self._documents:
-            self._documents[document_id] = replace(self._documents[document_id], generation_start_index=index)
+        row = self._documents.get(document_id)
+        if row is not None:
+            first = row.scoped_progress_from_index
+            self._documents[document_id] = replace(
+                row, generation_start_index=index, scoped_progress_from_index=index if first is None else first
+            )
 
     async def set_topic_tree(
         self,
@@ -249,6 +260,13 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
         if part_id in self._parts:
             self._parts[part_id] = replace(self._parts[part_id], stage_changed_at=now())
 
+    async def claim_stale_pending_widgets(self, *, older_than: timedelta, limit: int) -> list[UUID]:
+        return []
+
+    async def mark_pending_widget_activity(self, part_id: UUID) -> bool:
+        part = self._parts.get(part_id)
+        return part is not None and part.status is PartStatus.PUBLISHED
+
     async def list_by_document(self, document_id: UUID) -> list[PartRecord]:
         return sorted(
             (p for p in self._parts.values() if p.document_id == document_id),
@@ -271,6 +289,7 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
                 title=draft.title,
                 topic_ids=tuple(draft.topic_ids),
                 source_markdown=draft.source_markdown,
+                source_ranges=draft.source_ranges,
                 token_count=draft.token_count,
                 profile=dict(draft.profile or {}),
                 content=dict(draft.content) if draft.content is not None else None,
@@ -308,6 +327,13 @@ class FakeDocumentPartRepository(DocumentPartRepositoryProtocol):
             published_at=datetime.now(UTC) if to is PartStatus.PUBLISHED else row.published_at,
         )
         self._parts[part_id] = updated
+        return True
+
+    async def update_content(self, part_id: UUID, content: dict[str, JsonValue]) -> bool:
+        row = self._parts.get(part_id)
+        if row is None:
+            return False
+        self._parts[part_id] = replace(row, content=content)
         return True
 
 

@@ -21,13 +21,23 @@ export function WidgetFallback({
 
   if (fallback?.type === "image") {
     const image =
-      Object.values(images).find(({ image_id }) => image_id === fallback.image_id) ??
-      (Object.hasOwn(images, fallback.image_id) ? images[fallback.image_id] : undefined);
+      Object.values(images).find(
+        ({ image_id }) => image_id === fallback.image_id
+      ) ??
+      (Object.hasOwn(images, fallback.image_id)
+        ? images[fallback.image_id]
+        : undefined);
     const url = fallback.url ?? image?.url;
     if (url) {
       return (
         <div className={styles.figure}>
-          <PartImage image={{ image_id: image?.image_id ?? fallback.image_id, url, caption: image?.caption ?? title }} />
+          <PartImage
+            image={{
+              image_id: image?.image_id ?? fallback.image_id,
+              url,
+              caption: image?.caption ?? title,
+            }}
+          />
           <p className={styles.caption}>{t("widgetFallback")}</p>
         </div>
       );

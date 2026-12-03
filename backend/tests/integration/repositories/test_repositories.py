@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.contracts.documents.image_draft import ImageDraft
 from src.app.contracts.documents.part_draft import PartDraft
+from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.statuses import DocumentStatus, MaterialRole, PartStatus, SourceType
 from src.app.contracts.quizzes import QuizAttemptRecord
@@ -147,7 +148,13 @@ async def test_document_part_repository_roundtrip(session_factory: SessionFactor
             document_id,
             [
                 PartDraft(
-                    index=1, title="B", topic_ids=["t"], source_markdown="b", token_count=2, quota_period_start=None
+                    index=1,
+                    title="B",
+                    topic_ids=["t"],
+                    source_markdown="b\n\nc",
+                    token_count=2,
+                    quota_period_start=None,
+                    source_ranges=(PartSourceRange(0, 5, 6), PartSourceRange(3, 20, 21)),
                 ),
                 PartDraft(
                     index=0, title="A", topic_ids=[], source_markdown="a", token_count=1, quota_period_start=None
@@ -164,6 +171,10 @@ async def test_document_part_repository_roundtrip(session_factory: SessionFactor
     assert created[0].topic_ids == ("t",)
     assert listed[0].id == created[1].id
     assert content_type is None
+    async with session_factory() as session:
+        without_ranges, with_ranges = await DocumentPartRepository(session).list_by_document(document_id)
+    assert without_ranges.source_ranges == ()
+    assert with_ranges.source_ranges == (PartSourceRange(0, 5, 6), PartSourceRange(3, 20, 21))
 
 
 async def test_document_part_has_published_since(session_factory: SessionFactory) -> None:

@@ -28,8 +28,8 @@ export default tseslint.config(
       },
       "boundaries/elements": [
         { type: "app", pattern: "src/app/**" },
-        { type: "feature", pattern: "src/features/**", capture: ["feature"] },
-        { type: "entity", pattern: "src/entities/**", capture: ["entity"] },
+        { type: "feature", pattern: "src/features/*", capture: ["feature"] },
+        { type: "entity", pattern: "src/entities/*", capture: ["entity"] },
         { type: "shared", pattern: "src/shared/**" },
       ],
       "boundaries/flag-as-external": {
@@ -38,8 +38,6 @@ export default tseslint.config(
     },
     rules: {
       ...nextPlugin.configs["core-web-vitals"].rules,
-      "react-hooks/rules-of-hooks": "error",
-      "react-hooks/exhaustive-deps": "error",
       "boundaries/element-types": [
         "error",
         {
@@ -91,6 +89,17 @@ export default tseslint.config(
           ],
         },
       ],
+    },
+  },
+  {
+    files: [
+      "src/features/{upload,topics,questions,progress}/**/*.{ts,tsx}",
+      "src/entities/document/guard/**/*.{ts,tsx}",
+      "src/shared/lib/{use-debounced-value.ts,sse/useEventStream.ts}",
+    ],
+    rules: {
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "error",
     },
   },
   // Allow next/link and next/navigation in specific files

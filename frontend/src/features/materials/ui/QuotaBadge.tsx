@@ -2,14 +2,14 @@
 
 import { useTranslations } from "next-intl";
 import { useQuota } from "@/entities/user";
-import { ApiError } from "@/shared/api/errors";
+import { useApiErrorMessage } from "@/shared/api";
 import styles from "./QuotaBadge.module.css";
 
 export function QuotaBadge() {
   const t = useTranslations("materials");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
   const quota = useQuota();
+  const message = useApiErrorMessage(quota.error);
 
   if (quota.isPending) {
     return (
@@ -25,11 +25,6 @@ export function QuotaBadge() {
   }
 
   if (quota.isError) {
-    const message =
-      quota.error instanceof ApiError
-        ? tErrors(quota.error.code)
-        : tErrors("unknown_error");
-
     return (
       <span className={`${styles.badge} ${styles.error}`} role="status">
         <span className={styles.value} aria-hidden="true">

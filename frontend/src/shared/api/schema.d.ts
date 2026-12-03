@@ -395,6 +395,16 @@ export interface components {
                 [key: string]: string;
             };
             /**
+             * Mode
+             * @default steps
+             * @enum {string}
+             */
+            mode: "watch" | "steps" | "predict";
+            /** Params */
+            params?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
              * Status
              * @constant
              */
@@ -583,6 +593,11 @@ export interface components {
              * @enum {string}
              */
             type: "image";
+            /**
+             * Url
+             * @description Presigned image URL, resolved when the part is read.
+             */
+            url?: string | null;
         };
         /** ImageOut */
         ImageOut: {

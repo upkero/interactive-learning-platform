@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { useTranslations } from "next-intl";
 import { useStartGeneration, usePlan } from "@/features/questions/api";
-import { useMe, useQuota, useUpdatePreferences } from "@/entities/user";
+import { useMe, useUpdatePreferences } from "@/entities/user";
 import { useDocumentStatusGuard } from "@/entities/document";
-import { ApiError } from "@/shared/api/errors";
+import { ApiError, useApiErrorMessage } from "@/shared/api";
 import { ActionLink } from "@/shared/ui/action-link/ActionLink";
 import { PageShell } from "@/shared/ui/page-shell/PageShell";
 import { Surface } from "@/shared/ui/surface/Surface";
@@ -17,7 +17,7 @@ type Depth = "overview" | "standard" | "deep";
 type Goal = "refresh" | "exam" | "understand";
 
 interface FormData {
-  level: Level;
+  level: Level | null;
   depth: Depth;
   goal: Goal;
   notify_by_email: boolean;
@@ -43,6 +43,7 @@ const GOALS: { value: Goal; labelKey: string }[] = [
 
 export function QuestionsFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("questions");
+  const tTopics = useTranslations("topics");
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
 
@@ -53,18 +54,13 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   const meQuery = useMe();
   const updatePreferencesMutation = useUpdatePreferences();
 
-  // Get plan data for selected topics
-  const selectedTopicIds = (searchParams.get("topics") ?? "")
-    .split(",")
-    .filter(Boolean);
-  const topicsPath = `/documents/${documentId}/topics?topics=${encodeURIComponent(selectedTopicIds.join(","))}`;
-  const planQuery = usePlan(
-    documentId,
-    selectedTopicIds.length > 0 ? selectedTopicIds : null
-  );
-
+  const selectedTopicIds = [
+    ...new Set(searchParams.get("topics")?.split(",").filter(Boolean)),
+  ].sort();
+  const topicsHref = `/documents/${documentId}/topics`;
+  const selectionParam = `topics=${encodeURIComponent(selectedTopicIds.join(","))}`;
+  const planQuery = usePlan(documentId, selectedTopicIds);
   const generateMutation = useStartGeneration();
-  const quotaQuery = useQuota();
 
   // Centralized status guard - questions step allows 'parsed' status
   const {
@@ -76,122 +72,77 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     currentStep: "questions",
   });
 
-  // Initialize form data from user's last_answers
-  const [formData, setFormData] = useState<FormData>({
-    level: "intermediate",
-    depth: "standard",
-    goal: "exam",
-    notify_by_email: false,
-  });
+  const [formOverrides, setFormOverrides] = useState<Partial<FormData>>({});
+  const savedAnswers = meQuery.data?.last_answers;
+  const formData: FormData = {
+    level: savedAnswers?.level ?? null,
+    depth: savedAnswers?.depth ?? "standard",
+    goal: savedAnswers?.goal ?? "exam",
+    notify_by_email: meQuery.data?.notify_email ?? false,
+    ...formOverrides,
+  };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<unknown>(null);
   const inFlightRef = useRef(false);
-
-  // Initialize form from meQuery data when available
-  useEffect(() => {
-    const meData = meQuery.data;
-    if (meData?.last_answers) {
-      const lastAnswers = meData.last_answers;
-      setFormData((prev) => ({
-        ...prev,
-        level: lastAnswers.level,
-        depth: lastAnswers.depth,
-        goal: lastAnswers.goal,
-      }));
-    }
-    if (meData?.notify_email !== undefined) {
-      setFormData((prev) => ({
-        ...prev,
-        notify_by_email: meData.notify_email,
-      }));
-    }
-  }, [meQuery.data]);
-
   const plan = planQuery.data;
-  const planCost = plan?.cost;
-  const planAvailable = plan?.available;
   const isOverQuota = !!plan && plan.cost > plan.available;
   const canSubmit =
-    !isSubmitting && !isOverQuota && !planQuery.isError && !!planCost;
+    !isSubmitting &&
+    formData.level !== null &&
+    planQuery.isSuccess &&
+    !planQuery.isFetching &&
+    !isOverQuota;
+  const planError = useApiErrorMessage(planQuery.error);
+  const submitErrorMessage = useApiErrorMessage(submitError);
+  const preferenceError = useApiErrorMessage(meQuery.error);
 
-  const handleChange = useCallback(
-    <K extends keyof FormData>(field: K, value: FormData[K]) => {
-      setFormData((prev) => ({ ...prev, [field]: value }));
-      setSubmitError(null);
-    },
-    []
-  );
+  const handleChange = <K extends keyof FormData>(
+    field: K,
+    value: FormData[K]
+  ) => {
+    setFormOverrides((previous) => ({ ...previous, [field]: value }));
+    setSubmitError(null);
+  };
 
-  const handleSubmit = useCallback(async () => {
-    if (!canSubmit) return;
-
-    // Protection against multiple synchronous clicks
-    if (inFlightRef.current || generateMutation.isPending) return;
+  const handleSubmit = async () => {
+    if (
+      !canSubmit ||
+      formData.level === null ||
+      inFlightRef.current ||
+      selectedTopicIds.length === 0
+    )
+      return;
     inFlightRef.current = true;
-
     setIsSubmitting(true);
     setSubmitError(null);
 
-    const answers = {
-      level: formData.level,
-      depth: formData.depth,
-      goal: formData.goal,
-    };
-
-    // Update notify_email preference if changed
-    if (
-      meQuery.data &&
-      formData.notify_by_email !== meQuery.data.notify_email
-    ) {
-      try {
-        await updatePreferencesMutation.mutateAsync({
-          notify_email: formData.notify_by_email,
-        });
-      } catch {
-        // Ignore preference update errors, proceed with generation
-      }
-    }
-
+    const { notify_by_email, level, depth, goal } = formData;
+    const answers = { level, depth, goal };
     try {
+      if (meQuery.data && notify_by_email !== meQuery.data.notify_email) {
+        await updatePreferencesMutation.mutateAsync({
+          notify_email: notify_by_email,
+        });
+      }
       await generateMutation.mutateAsync({
         documentId,
         topicIds: selectedTopicIds,
         answers,
       });
-      // Success - navigate to progress page
       router.replace(`/documents/${documentId}/progress`);
-    } catch (error: unknown) {
-      if (error instanceof ApiError) {
-        if (error.code === "quota_exceeded") {
-          // Redirect back to topics with error flag
-          router.replace(`${topicsPath}&error=quota_exceeded`);
-        } else if (error.code === "processing_limit_reached") {
-          // Stay on page, show error
-          setSubmitError(tErrors("processing_limit_reached"));
-        } else {
-          // Other errors - show error, stay on page
-          setSubmitError(tErrors(error.code));
-        }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "quota_exceeded") {
+        router.replace(`${topicsHref}?error=quota_exceeded&${selectionParam}`);
       } else {
-        setSubmitError(tErrors("unknown_error"));
+        setSubmitError(error ?? new Error());
       }
-    } finally {
       inFlightRef.current = false;
       setIsSubmitting(false);
     }
-  }, [
-    canSubmit,
-    documentId,
-    formData,
-    generateMutation,
-    meQuery.data,
-    router,
-    selectedTopicIds,
-    tErrors,
-    topicsPath,
-    updatePreferencesMutation,
-  ]);
+  };
+
+  if (guardRedirected) return null;
 
   // Loading state
   if (isLoading) {
@@ -231,7 +182,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         <Surface>
           <div className={styles.emptyState} role="alert">
             <p className={styles.emptyMessage}>{t("noTopicsSelected")}</p>
-            <ActionLink href={topicsPath} variant="primary">
+            <ActionLink href={topicsHref} variant="primary">
               {t("backToTopics")}
             </ActionLink>
           </div>
@@ -240,8 +191,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     );
   }
 
-  // Loading state for quota
-  if (quotaQuery.isPending || planQuery.isLoading) {
+  if (planQuery.isLoading || meQuery.isLoading) {
     return (
       <PageShell title={t("title")}>
         <QuestionsSkeleton tCommon={tCommon} />
@@ -249,46 +199,46 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     );
   }
 
-  // Error state for quota
-  if (quotaQuery.isError || planQuery.isError) {
+  if (planQuery.isError || meQuery.isError) {
+    const failedQuery = planQuery.isError ? planQuery : meQuery;
     return (
       <PageShell title={t("title")}>
         <Surface>
           <div className={styles.errorState} role="alert">
-            <p className={styles.errorMessage}>{tErrors("network_error")}</p>
+            <p className={styles.errorMessage}>
+              {planQuery.isError ? planError : preferenceError}
+            </p>
             <button
               type="button"
               className={styles.retryButton}
               onClick={() => {
-                void (planQuery.isError
-                  ? planQuery.refetch()
-                  : quotaQuery.refetch());
+                void failedQuery.refetch();
               }}
             >
               {tCommon("retry")}
             </button>
+            <ActionLink
+              href={`${topicsHref}?${selectionParam}`}
+              variant="secondary"
+            >
+              {tCommon("back")}
+            </ActionLink>
           </div>
         </Surface>
       </PageShell>
     );
   }
 
-  if (guardRedirected) {
-    return null;
-  }
-
-  // Show quota_exceeded error if coming from topics page
-  const showQuotaError = searchParams.get("error") === "quota_exceeded";
-
   return (
     <PageShell title={t("title")}>
       <Surface title={t("levelLabel")}>
         <RadioGroup
           name="level"
+          required
           options={LEVELS}
           value={formData.level}
           onChange={(v) => {
-            handleChange("level", v as Level);
+            handleChange("level", v);
           }}
           disabled={isSubmitting}
         />
@@ -300,7 +250,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
           options={DEPTHS}
           value={formData.depth}
           onChange={(v) => {
-            handleChange("depth", v as Depth);
+            handleChange("depth", v);
           }}
           disabled={isSubmitting}
         />
@@ -312,7 +262,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
           options={GOALS}
           value={formData.goal}
           onChange={(v) => {
-            handleChange("goal", v as Goal);
+            handleChange("goal", v);
           }}
           disabled={isSubmitting}
         />
@@ -342,7 +292,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
               <span
                 className={`${styles.quotaValue} ${styles.cost} ${isOverQuota ? styles.overQuota : ""}`}
               >
-                {planCost}
+                {plan.cost}
               </span>
             </div>
             <div className={styles.quotaRow}>
@@ -350,7 +300,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
               <span
                 className={`${styles.quotaValue} ${isOverQuota ? styles.overQuota : ""}`}
               >
-                {planAvailable}
+                {plan.available}
               </span>
             </div>
             {isOverQuota && (
@@ -362,7 +312,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
             {plan.parts.length > 0 && (
               <div className={styles.planPartsPreview}>
                 <div className={styles.planPartsTitle}>
-                  {t("planPreviewTitle")}
+                  {tTopics("planPreviewTitle")}
                 </div>
                 <ul className={styles.planPartsList}>
                   {plan.parts.map((part) => (
@@ -372,7 +322,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
                       </span>
                       <span className={styles.planPartTitle}>{part.title}</span>
                       <span className={styles.planPartTokens}>
-                        {t("partTokens", { tokens: part.tokens })}
+                        {tTopics("partTokens", { tokens: part.tokens })}
                       </span>
                     </li>
                   ))}
@@ -383,23 +333,17 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         </div>
       )}
 
-      {showQuotaError && (
-        <div className={styles.quotaErrorBanner} role="alert">
-          {tErrors("quota_exceeded")}
-        </div>
-      )}
-
-      {submitError && (
+      {submitError !== null && (
         <div className={styles.errorSurface} role="alert">
           <Surface>
-            <p className={styles.submitError}>{submitError}</p>
+            <p className={styles.submitError}>{submitErrorMessage}</p>
           </Surface>
         </div>
       )}
 
       <div className={styles.pageActions}>
         <ActionLink
-          href={topicsPath}
+          href={`${topicsHref}?${selectionParam}`}
           variant="secondary"
           disabled={isSubmitting}
         >
@@ -421,21 +365,23 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   );
 }
 
-interface RadioGroupProps {
+interface RadioGroupProps<T extends string> {
   name: string;
-  options: { value: string; labelKey: string }[];
-  value: string;
-  onChange: (value: string) => void;
+  options: { value: T; labelKey: string }[];
+  value: T | null;
+  onChange: (value: T) => void;
   disabled?: boolean;
+  required?: boolean;
 }
 
-function RadioGroup({
+function RadioGroup<T extends string>({
   name,
   options,
   value,
   onChange,
   disabled,
-}: RadioGroupProps) {
+  required,
+}: RadioGroupProps<T>) {
   const t = useTranslations("questions");
 
   return (
@@ -447,6 +393,7 @@ function RadioGroup({
             name={name}
             value={option.value}
             checked={value === option.value}
+            required={required}
             onChange={() => {
               onChange(option.value);
             }}

@@ -1,11 +1,7 @@
-import "@grasp/primitives/tokens.css";
-import "@/shared/styles/globals.css";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
+import { DocumentLanguage } from "@/shared/i18n/DocumentLanguage";
 import type { ReactNode } from "react";
-import { QueryProvider } from "@/shared/api/query-provider";
-
-export const runtime = "nodejs";
 
 export default async function LocaleLayout({
   children,
@@ -18,12 +14,9 @@ export default async function LocaleLayout({
   const messages = await getMessages({ locale });
 
   return (
-    <html lang={locale}>
-      <body>
-        <NextIntlClientProvider locale={locale} messages={messages}>
-          <QueryProvider>{children}</QueryProvider>
-        </NextIntlClientProvider>
-      </body>
-    </html>
+    <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+      <DocumentLanguage locale={locale} />
+      {children}
+    </NextIntlClientProvider>
   );
 }

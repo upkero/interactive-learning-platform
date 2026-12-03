@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { NavLinks } from "./NavLinks";
 import { LocaleSwitch } from "@/features/locale";
 import { UserMenu } from "@/features/auth";
-import { QuotaCard } from "@/features/materials";
+import { QuotaBadge } from "@/features/materials";
 import styles from "./AppShell.module.css";
 
 interface AppShellProps {
@@ -60,7 +60,11 @@ export async function AppShell({ children, locale }: AppShellProps) {
       <main className={styles.main}>
         {/* Top bar with quota card */}
         <div className={styles.topBar}>
-          <QuotaCard />
+          <QuotaBadge />
+          <div className={styles.mobileAccount}>
+            <LocaleSwitch />
+            <UserMenu />
+          </div>
         </div>
 
         {/* Content container */}

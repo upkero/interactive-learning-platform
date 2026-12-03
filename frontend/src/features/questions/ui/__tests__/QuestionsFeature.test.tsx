@@ -60,6 +60,10 @@ vi.mock("@/shared/i18n/navigation-client", () => ({
 
 // Test messages
 const messages = {
+  topics: {
+    planPreviewTitle: "Study guide part structure",
+    partTokens: "{tokens} tokens",
+  },
   questions: {
     title: "Generation Options",
     levelLabel: "Background level",
@@ -170,6 +174,7 @@ describe("QuestionsFeature", () => {
       data: mockPlan,
       isLoading: false,
       isError: false,
+      isSuccess: true,
       error: null,
     });
     mockUseUpdatePreferences.mockReturnValue({
@@ -227,6 +232,33 @@ describe("QuestionsFeature", () => {
     });
   });
 
+  it("requires a level when the user has no saved answers", () => {
+    mockUseMe.mockReturnValue({
+      data: { ...mockMeData, last_answers: null },
+    });
+    renderComponent();
+    const start = screen.getByRole("button", { name: /start generation/i });
+    expect(start).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: /novice/i }));
+    expect(start).toBeEnabled();
+  });
+
+  it("shows a retry when a server plan cannot be calculated", () => {
+    const refetch = vi.fn();
+    mockUsePlan.mockReturnValue({
+      isError: true,
+      error: new ApiError(422, "unknown_topic"),
+      refetch,
+    });
+    renderComponent();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /start generation/i })
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   describe("Plan display from usePlan", () => {
     it("should display cost and remaining from plan", async () => {
       renderComponent();
@@ -267,10 +299,23 @@ describe("QuestionsFeature", () => {
 
   describe("Submit protection (inFlightRef)", () => {
     it("should prevent double submission when inFlightRef is set", async () => {
-      // This test verifies the inFlightRef mechanism by checking that
-      // the component doesn't allow multiple simultaneous submissions
-      // The actual inFlightRef behavior is tested implicitly through other tests
-      expect(true).toBe(true);
+      const mutateAsync = vi.fn(() => new Promise(() => {}));
+      mockUseStartGeneration.mockReturnValue({ mutateAsync });
+      renderComponent();
+
+      const button = screen.getByRole("button", { name: /start generation/i });
+      act(() => {
+        button.click();
+        button.click();
+      });
+
+      expect(mutateAsync).toHaveBeenCalledTimes(1);
+      expect(mutateAsync).toHaveBeenCalledWith({
+        documentId: "doc-123",
+        topicIds: ["topic-1", "topic-2"],
+        answers: mockMeData.last_answers,
+      });
+      expect(mockRouter.replace).not.toHaveBeenCalled();
     });
   });
 
@@ -295,7 +340,7 @@ describe("QuestionsFeature", () => {
 
       await waitFor(() => {
         expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/topics?topics=topic-1%2Ctopic-2&error=quota_exceeded"
+          "/documents/doc-123/topics?error=quota_exceeded&topics=topic-1%2Ctopic-2"
         );
       });
     });
@@ -464,10 +509,11 @@ describe("QuestionsFeature", () => {
   });
 
   describe("Navigation", () => {
-    it("keeps the selected topics in the back link", async () => {
+    it("links back to the same selection", () => {
       renderComponent();
-      expect(await screen.findByRole("link", { name: "Back" })).toHaveAttribute(
-        "href", expect.stringContaining("/documents/doc-123/topics?topics=topic-1%2Ctopic-2")
+      expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute(
+        "href",
+        "/en/documents/doc-123/topics?topics=topic-1%2Ctopic-2"
       );
     });
   });
