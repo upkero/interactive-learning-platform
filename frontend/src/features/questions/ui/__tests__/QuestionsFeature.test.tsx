@@ -8,6 +8,7 @@ import {
   act,
   cleanup,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { QuestionsFeature } from "../QuestionsFeature";
 import { useStartGeneration, usePlan } from "@/features/questions/api";
@@ -49,7 +50,8 @@ vi.mock("@/entities/user", () => ({
   useUpdatePreferences: mockUseUpdatePreferences,
 }));
 
-vi.mock("@/entities/document", () => ({
+vi.mock("@/entities/document", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/entities/document")>()),
   useDocumentStatusGuard: mockUseDocumentStatusGuard,
 }));
 
@@ -96,8 +98,11 @@ const messages = {
     gdocs_import_failed: "Google Docs import failed",
     queue_unavailable: "Queue unavailable",
     network_error: "Network error",
+    http_error: "Network connection error. Please try again.",
     unknown_error: "An unexpected error occurred.",
     document_not_found: "The requested material was not found.",
+    document_not_ready:
+      "The document is not ready yet. Wait for parsing to complete.",
     quota_exceeded:
       "Not enough available generations to complete this operation.",
     processing_limit_reached: "Processing limit reached. Try again later.",
@@ -138,10 +143,13 @@ const mockPlan = {
 };
 
 function renderWithIntl(ui: React.ReactElement) {
+  const queryClient = new QueryClient();
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
-      {ui}
-    </NextIntlClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <NextIntlClientProvider locale="en" messages={messages}>
+        {ui}
+      </NextIntlClientProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -321,30 +329,119 @@ describe("QuestionsFeature", () => {
   });
 
   describe("Error handling", () => {
-    it("should redirect to topics with error flag on 402 quota_exceeded", async () => {
+    it("returns to topics with the quota notice and the original selection", async () => {
       const error = new ApiError(402, "quota_exceeded", "Quota exceeded");
-      (useStartGeneration as vi.Mock).mockReturnValue({
-        mutateAsync: vi.fn().mockRejectedValue(error),
-        isPending: false,
-        isError: true,
-        error: error,
-      });
+      const mutateAsync = vi.fn().mockRejectedValue(error);
+      mockUseStartGeneration.mockReturnValue({ mutateAsync });
+      mockUseSearchParams.mockReturnValue(
+        new URLSearchParams("topics=topic-3%2Ctopic-1%2Ctopic-2")
+      );
 
       renderComponent();
+      fireEvent.click(
+        screen.getByRole("button", { name: /start generation/i })
+      );
 
       await waitFor(() => {
-        const startButton = screen.getByRole("button", {
-          name: /start generation/i,
-        });
-        fireEvent.click(startButton);
+        expect(mockRouter.replace).toHaveBeenCalledTimes(1);
       });
+      expect(mutateAsync).toHaveBeenCalledWith({
+        documentId: "doc-123",
+        topicIds: ["topic-1", "topic-2", "topic-3"],
+        answers: mockMeData.last_answers,
+      });
+      const destination = new URL(
+        mockRouter.replace.mock.calls[0][0],
+        "https://example.test"
+      );
+      expect(destination.pathname).toBe("/documents/doc-123/topics");
+      expect(destination.searchParams.get("error")).toBe("quota_exceeded");
+      expect(destination.searchParams.get("topics")).toBe(
+        "topic-1,topic-2,topic-3"
+      );
+    });
+
+    it.each(["plan", "generate"])(
+      "returns to upload when %s reports that parsing is incomplete",
+      async (stage) => {
+        const error = ApiError.fromPayload(409, {
+          error_code: "document_not_ready",
+          status: "parsing",
+        });
+        if (stage === "plan") {
+          mockUsePlan.mockReturnValue({
+            isError: true,
+            fetchStatus: "idle",
+            error,
+          });
+        } else {
+          mockUseStartGeneration.mockReturnValue({
+            mutateAsync: vi.fn().mockRejectedValue(error),
+          });
+        }
+        renderComponent();
+        if (stage === "generate") {
+          fireEvent.click(
+            screen.getByRole("button", { name: /start generation/i })
+          );
+        }
+
+        await waitFor(() => {
+          expect(mockRouter.replace).toHaveBeenCalledExactlyOnceWith(
+            "/upload?document=doc-123"
+          );
+        });
+      }
+    );
+
+    it("opens progress when the document is already generating", async () => {
+      const error = ApiError.fromPayload(409, {
+        error_code: "document_not_ready",
+        status: "generating",
+      });
+      mockUseStartGeneration.mockReturnValue({
+        mutateAsync: vi.fn().mockRejectedValue(error),
+      });
+      renderComponent();
+      fireEvent.click(
+        screen.getByRole("button", { name: /start generation/i })
+      );
 
       await waitFor(() => {
-        expect(mockRouter.replace).toHaveBeenCalledWith(
-          "/documents/doc-123/topics?error=quota_exceeded&topics=topic-1%2Ctopic-2"
+        expect(mockRouter.replace).toHaveBeenCalledExactlyOnceWith(
+          "/documents/doc-123/progress"
         );
       });
     });
+
+    it.each([
+      [new ApiError(409, "http_error"), messages.errors.http_error],
+      [
+        ApiError.fromPayload(409, {
+          error_code: "document_not_ready",
+          detail: "Source text for selected topics is not available.",
+        }),
+        messages.errors.document_not_ready,
+      ],
+    ])(
+      "allows recovery from a conflict without a document status",
+      async (error, message) => {
+        mockUseStartGeneration.mockReturnValue({
+          mutateAsync: vi.fn().mockRejectedValue(error),
+        });
+        renderComponent();
+        const start = screen.getByRole("button", { name: /start generation/i });
+        fireEvent.click(start);
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(message);
+        expect(start).toBeEnabled();
+        expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute(
+          "href",
+          "/en/documents/doc-123/topics?topics=topic-1%2Ctopic-2"
+        );
+        expect(mockRouter.replace).not.toHaveBeenCalled();
+      }
+    );
 
     it("should show error and stay on page for processing_limit_reached", async () => {
       const error = new ApiError(

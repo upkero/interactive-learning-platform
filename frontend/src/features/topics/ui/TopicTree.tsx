@@ -20,7 +20,7 @@ import styles from "./TopicTree.module.css";
 interface TopicTreeProps {
   topics: TopicNodeOut[];
   selectedIds: Set<string>;
-  onToggle: (id: string, checked: boolean) => void;
+  onToggle: (id: string) => void;
   disabled?: boolean;
 }
 
@@ -124,10 +124,7 @@ export function TopicTree({
         }
         case " ":
         case "Enter": {
-          onToggle(
-            focusedId,
-            getTopicSelectionState(focusedNode.topic, selectedIds) !== "checked"
-          );
+          onToggle(focusedId);
           preventDefault = true;
           break;
         }
@@ -147,7 +144,7 @@ export function TopicTree({
         e.preventDefault();
       }
     },
-    [disabled, expandedIds, onToggle, selectedIds, visibleNodes]
+    [disabled, expandedIds, onToggle, visibleNodes]
   );
 
   // Set initial focus to first item
@@ -194,7 +191,7 @@ export function TopicTree({
 interface TopicNodeItemProps {
   topic: TopicNodeOut;
   selectedIds: Set<string>;
-  onToggle: (id: string, checked: boolean) => void;
+  onToggle: (id: string) => void;
   disabled: boolean;
   depth: number;
   expandedIds: Set<string>;
@@ -225,9 +222,9 @@ function TopicNodeItem({
   const isIndeterminate = selectionState === "indeterminate";
   const isFocused = focusedId === topic.id;
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = () => {
     if (disabled) return;
-    onToggle(topic.id, e.target.checked);
+    onToggle(topic.id);
   };
 
   const handleFocus = () => {
