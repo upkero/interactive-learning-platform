@@ -189,6 +189,25 @@ test("updates sent while the module imports reach the initial render", async ({ 
 });
 
 test("declarative program renders and handles state through the iframe channel", async ({ page }) => {
+  await page.addInitScript(() => {
+    let workerScript: string;
+    let answered = false;
+    const NativeWorker = globalThis.Worker;
+    const revokeScript = URL.revokeObjectURL.bind(URL);
+    globalThis.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        workerScript = String(url);
+        this.addEventListener("message", () => { answered = true; }, { once: true });
+      }
+    };
+    URL.revokeObjectURL = (url) => {
+      if (url === workerScript) {
+        document.documentElement.dataset.workerScriptRelease = answered ? "after-response" : "early";
+      }
+      revokeScript(url);
+    };
+  });
   await openFrame(page);
   const message = {
     type: "grasp:init",
@@ -210,6 +229,7 @@ test("declarative program renders and handles state through the iframe channel",
   }, message);
   const frame = page.frameLocator("iframe");
   await expect(frame.getByRole("heading")).toHaveText("Count 0");
+  await expect(frame.locator("html")).toHaveAttribute("data-worker-script-release", "after-response");
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:ready")).toBe(true);
   const describeView = (root: HTMLElement) => {
     const origin = root.getBoundingClientRect();

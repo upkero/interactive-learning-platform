@@ -5,7 +5,7 @@ import * as d3 from "d3";
 import * as ui from "@grasp/primitives/ui";
 import "@grasp/primitives/tokens.css";
 import { isConnectMessage, isHostToWidget, type InitMessage, type UpdateMessage, type WidgetToHost } from "@grasp/primitives/widget-protocol";
-import ProgramWorker from "./program.worker?worker&inline";
+import programWorkerSource from "virtual:grasp-program-worker";
 import { ProgramSession } from "./program-session";
 import { ProgramView } from "./ProgramView";
 import type { WidgetCommand } from "@grasp/primitives/widget-program";
@@ -71,13 +71,24 @@ async function init(message: InitMessage): Promise<void> {
   if (message.program !== undefined) {
     try {
       const send = (command: WidgetCommand) => programSession?.send({ type: "dispatch", command });
-      programSession = new ProgramSession(new ProgramWorker(), ({ model, events }) => {
+      // WebKit can fetch a classic worker script after the constructor returns.
+      // Keep the trusted bundle alive until the worker replies or the session stops.
+      const workerUrl = URL.createObjectURL(new Blob([programWorkerSource], { type: "text/javascript" }));
+      const releaseScript = () => URL.revokeObjectURL(workerUrl);
+      let worker: Worker;
+      try {
+        worker = new Worker(workerUrl);
+      } catch (error) {
+        releaseScript();
+        throw error;
+      }
+      programSession = new ProgramSession(worker, ({ model, events }) => {
         root.render(React.createElement(ErrorBoundary, { key: generation, onError: fail },
           React.createElement(React.Fragment, null,
             React.createElement(ProgramView, { model, send }),
             React.createElement(Ready, { generation }))));
         for (const event of events) post({ type: "grasp:state", state: event });
-      }, fail);
+      }, fail, releaseScript);
       programSession.send({ type: "init", program: message.program, inputs: {
         params: message.params, labels: message.labels, mode: message.mode, locale: message.locale,
       } });

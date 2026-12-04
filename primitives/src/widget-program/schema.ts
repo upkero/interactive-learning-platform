@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// The dedicated widget worker runs under a CSP that forbids dynamic evaluation.
+z.config({ jitless: true });
+
 export const MAX_PROGRAM_BYTES = 32 * 1024;
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 export const MAX_TEXT_LENGTH = 256;

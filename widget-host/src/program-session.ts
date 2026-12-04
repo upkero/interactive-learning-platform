@@ -17,7 +17,9 @@ export class ProgramSession {
     private readonly worker: ProgramWorker,
     private readonly render: (result: Success) => void,
     private readonly reportError: (message: string) => void,
+    private readonly releaseScript: () => void,
   ) {
+    worker.addEventListener("message", releaseScript, { once: true });
     worker.addEventListener("message", (event: MessageEvent<ProgramResult>) => this.receive(event.data));
     worker.addEventListener("error", () => this.fail("Widget execution failed"));
     worker.addEventListener("messageerror", () => this.fail("Invalid widget worker response"));
@@ -40,6 +42,7 @@ export class ProgramSession {
     clearTimeout(this.timer);
     this.queue = [];
     this.worker.terminate();
+    this.releaseScript();
   }
 
   private fail(message: string): void {
