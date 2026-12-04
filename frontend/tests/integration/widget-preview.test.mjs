@@ -172,7 +172,7 @@ test(
     await openPart(unavailable);
     await expect(
       unavailable.getByText("This interactive widget is unavailable.")
-    ).toBeVisible({ timeout: 12_000 });
+    ).toHaveCount(2, { timeout: 12_000 });
     await expect(unavailable.locator(frameSelector)).toHaveCount(0);
   }
 );
