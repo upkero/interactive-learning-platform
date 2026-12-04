@@ -17,10 +17,15 @@ function isHorizontalSpace(code: number | null) {
   );
 }
 
-// A bare amount followed by these prose connectors can precede another
-// price or an actual inline formula. Algebra and TeX commands stay eligible.
-const amountConnectors =
-  /^(?:and|or|to|through|then|use|see|и|или|либо|до|затем|далее|см|أو)(?![\p{L}\p{N}])/iu;
+const amountStart =
+  /^\s*\p{Nd}+(?:[.,]\p{Nd}+|[ \u00a0\u2009\u202f]\p{Nd}{3}(?!\p{Nd}))*(?=$|[\s\p{P}\p{S}])/u;
+const descriptionStart =
+  /^[\s\p{Nd}()[\],.;:!?"'“”‘’*_–—-]*(\p{L}\p{M}*(?:\p{L}\p{M}*)+)/u;
+const mathFunction =
+  /^(?:sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|log|ln|exp|lim|max|min|gcd|lcm|mod|det|dim|ker|deg|arg)$/u;
+const measurementUnit =
+  /^(?:mm|cm|km|mg|kg|ms|ns|min|Hz|kHz|MHz|GHz|mol|Pa|kPa|MPa|bar|mL|L|kJ|eV|mV|kW|г|кг|мм|см|км|мл)$/u;
+const mathOperator = /^[\\+−*=^_<>/{×÷·⋅≤≥≠≈±∓-]\s*\S/u;
 
 export function remarkPartMath(this: Processor) {
   const syntax = math();
@@ -70,36 +75,42 @@ export function remarkPartMath(this: Processor) {
         if (source.startsWith("$$")) return ok(next);
 
         const body = source.slice(1, -1);
-        const amount = /^\s*\p{Nd}+(?:[.,]\p{Nd}+)*(?=$|[\s\p{P}\p{S}])/u.exec(
-          body
-        );
+        const amount = amountStart.exec(body);
         if (!amount) return ok(next);
 
         const tail = body.slice(amount[0].length);
-        const words = tail.replace(/^[\s*_,.;:!?/–—−-]+/u, "");
-        const prose = /^\p{L}{2}[\p{L}\p{M}\s,.;:!?"'’–—-]*$/u.test(words);
-        const nextClause =
-          prose &&
-          (/\p{L}[.!?]\s+\p{L}/u.test(words) ||
-            words
-              .split(/[,;:]\s+/u)
-              .slice(1)
-              .some((clause) => amountConnectors.test(clause)));
-        if (
-          amountConnectors.test(words) ||
-          /^[.!?]\s+\p{L}/u.test(tail) ||
-          nextClause
-        ) {
-          return nok(next);
+        const description = descriptionStart.exec(tail);
+        if (description) {
+          const word = description[1];
+          const rest = tail.slice(description[0].length);
+          const openingEmphasis = /(?:\s|\()(\*{1,3}|_{1,3})$/u.exec(
+            description[0].slice(0, -word.length)
+          )?.[1];
+
+          // A separate word after a number can start a price description in
+          // any language. Keep recognizable math syntax and standalone units.
+          if (openingEmphasis && rest.startsWith(openingEmphasis)) {
+            return nok(next);
+          }
+          const unit = measurementUnit.test(word);
+          const continuation = rest.trimStart();
+          const unitFactor = unit && /^\p{L}(?=[_^])/u.test(continuation);
+          if (
+            mathFunction.test(word) ||
+            mathOperator.test(continuation) ||
+            unitFactor
+          ) {
+            return ok(next);
+          }
+          if (!unit || !/^[\s)\]]*$/u.test(rest)) {
+            return nok(next);
+          }
         }
 
-        // The next delimiter starts another price when it follows a range or
-        // list separator, or follows a price description ending in a space
-        // or a currency prefix.
+        // An apparent closing dollar can start the next amount in a range or
+        // list. A standalone unit followed by whitespace is ambiguous as well.
         const separator = /^[\s,.;:/\-–—−]*$/u.test(tail);
-        const currencyPrefix = /\b[A-Z]{1,3}$/u.test(body);
-        const beforePrice =
-          separator || (prose && (/\s$/u.test(body) || currencyPrefix));
+        const beforePrice = separator || (description && /\s$/u.test(body));
         if (isDigit(next) && beforePrice) {
           return nok(next);
         }

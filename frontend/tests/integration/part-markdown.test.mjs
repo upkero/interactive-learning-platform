@@ -66,6 +66,7 @@ const fixtures = {
         "## Optimization $ x + y $",
         "The price rises from $20 to $30. It costs US$ 20 or US$ 30. Стоит $ 20 или $ 30. It costs $20 or A$ 30. Solve $2x+1=5$.",
         "It costs $20 per unit, or $30 per pair. Solve $x^2=4$.",
+        "It costs $20 per 1 kg, or $30 per 2 kg. The boxed option costs $20 (1 kg), or A$ 30 (2 kg). Solve $2x+1=5$.",
         "Prices: $20, $ 30. Prices are $\u202f20 or $\u202f30. At $ 20, use $x^2$.",
         `A long inline formula $\\frac{${longFormula}}{2}$ remains in the paragraph.`,
         `$$\n${longFormula}\n$$`,
@@ -146,6 +147,16 @@ test(
     );
     await expect(unitPrices.locator(".katex math annotation")).toHaveText(
       "x^2=4"
+    );
+    const quantities = page.locator("p").filter({ hasText: "per 1 kg" });
+    await expect(quantities).toContainText(
+      "It costs $20 per 1 kg, or $30 per 2 kg."
+    );
+    await expect(quantities).toContainText(
+      "The boxed option costs $20 (1 kg), or A$ 30 (2 kg)."
+    );
+    await expect(quantities.locator(".katex math annotation")).toHaveText(
+      "2x+1=5"
     );
     const ranges = page.locator("p").filter({ hasText: "Prices: " });
     await expect(ranges).toContainText("Prices: $20, $ 30.");

@@ -321,6 +321,58 @@ it.each([
   ).toEqual(["x^2=4"]);
 });
 
+it.each([
+  [
+    "quantities in price descriptions",
+    "It costs $20 per 1 kg, or $30 per 2 kg.",
+  ],
+  ["parenthesized descriptions", "It costs $20 (per unit) or $30 (per pair)."],
+  [
+    "parenthesized quantities and a currency prefix",
+    "It costs $20 (1 kg), or A$ 30 (2 kg).",
+  ],
+  [
+    "a percentage in the description",
+    "It costs $20 with a 10% fee, or $30 as a bundle.",
+  ],
+  [
+    "grouped amounts and Cyrillic descriptions",
+    "Прайс: $1\u202f200 (за 1 кг), либо $2\u202f000 (за 2 кг).",
+  ],
+  ["typographic quotes and a dash", "Prices: $20 ‘for 1 kg’—$30 ‘for 2 kg’."],
+])("preserves %s beside a genuine formula", (_, prices) => {
+  const { container } = renderMarkdown(`${prices} Solve $2x+1=5$.`);
+  expect(container.querySelector("p")?.textContent).toContain(prices);
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual(["2x+1=5"]);
+});
+
+it("keeps numeric formulas with units, named functions, grouping and TeX commands", () => {
+  const { container } = renderMarkdown(
+    String.raw`Use $2 kg $, $2 sin x $, $2 (x+1)$, $2 (theta+1)$, $2 kg·m/s^2$, $2 kg m^{-2}$, $2 \text{per kg}$ and $$20 per 1 kg$$; finish with $x^2$1.`
+  );
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual([
+    "2 kg ",
+    "2 sin x ",
+    "2 (x+1)",
+    "2 (theta+1)",
+    "2 kg·m/s^2",
+    "2 kg m^{-2}",
+    String.raw`2 \text{per kg}`,
+    "20 per 1 kg",
+    "x^2",
+  ]);
+});
+
 it("highlights syntax tokens in fenced code and leaves plain and inline code intact", () => {
   const { container } = renderMarkdown(
     [
