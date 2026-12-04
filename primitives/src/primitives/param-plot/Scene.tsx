@@ -56,15 +56,31 @@ export function Scene({
   // Keep the compact SVG layout for normal labels; full boundary strings wrap
   // in HTML, where clipping is not hidden by SVG's scrollWidth behavior.
   const width = (label: string) => Array.from(label).length * 15;
-  const pointGroups = Array.from(
-    p.points.reduce((groups, point) => {
-      const group = groups.get(point.x) ?? [];
-      group.push(point);
-      groups.set(point.x, group);
-      return groups;
-    }, new Map<number, typeof p.points>())
-  );
+  // Leave room for a numbered marker in SVG space, at every viewport size.
+  const markerGap = 20;
+  const pointGroups: {
+    left: number;
+    right: number;
+    points: Params["points"];
+  }[] = [];
+  let previousLabelRight = -Infinity;
+  let labelsOverlap = false;
+  for (const point of [...p.points].sort((a, b) => a.x - b.x)) {
+    const position = x(point.x);
+    const halfWidth = width(point.label) / 2;
+    labelsOverlap ||= position - halfWidth < previousLabelRight + 4;
+    previousLabelRight = Math.max(previousLabelRight, position + halfWidth);
+
+    const previous = pointGroups.at(-1);
+    if (previous && position - previous.right < markerGap) {
+      previous.right = position;
+      previous.points.push(point);
+    } else {
+      pointGroups.push({ left: position, right: position, points: [point] });
+    }
+  }
   const useLabelKey =
+    labelsOverlap ||
     pointGroups.length !== p.points.length ||
     p.curves.some((c) => width(`${c.id}: ${c.label}`) > 410) ||
     p.points.some(
@@ -122,11 +138,19 @@ export function Scene({
             </g>
           );
         })}
-        {pointGroups.map(([value, points], i) => (
-          <g key={value}>
-            <path d={`M${x(value)} 30V240`} className={styles.edge} />
+        {pointGroups.map(({ left, right, points }, i) => (
+          <g key={points[0].x}>
+            <path
+              d={
+                left === right
+                  ? `M${left} 30V240`
+                  : `M${left} 30H${right}V240H${left}Z`
+              }
+              className={styles.edge}
+              data-point-guide
+            />
             <text
-              x={x(value)}
+              x={(left + right) / 2}
               y={15}
               className={styles.label}
               data-point-marker
@@ -164,17 +188,16 @@ export function Scene({
               className={labelStyles.points}
               aria-label={t(labels, "param-plot.points")}
             >
-              {pointGroups.map(([value, points]) => (
-                <li key={value} className={labelStyles.entry}>
+              {pointGroups.map(({ left, right, points }) => (
+                <li key={points[0].x} className={labelStyles.entry}>
                   {points.map((point, i) => (
                     <span key={i}>
                       {i > 0 && ", "}
                       <span data-full-point-label>{point.label}</span>
+                      {left !== right && ` (x = ${point.x})`}
                     </span>
                   ))}
-                  {" (x = "}
-                  {value}
-                  {")"}
+                  {left === right && ` (x = ${points[0].x})`}
                 </li>
               ))}
             </ol>

@@ -27,20 +27,26 @@ export const LongLabels: Story = {
 export const LongUnicodeLabels: Story = {
   args: { mode: "watch", params: boundaryLabels(true) },
 };
-export const CoincidentPoints: Story = {
-  args: {
-    mode: "watch",
-    params: {
-      xMin: 1,
-      xMax: 20,
-      curves: [{ id: "line", label: "Line", function: "linear" }],
-      points: [
-        { x: 10, label: "Alpha" },
-        { x: 10, label: "Beta" },
-      ],
+function labeledPoints(secondX: number): Story {
+  return {
+    args: {
+      mode: "watch",
+      params: {
+        xMin: 1,
+        xMax: 20,
+        curves: [{ id: "line", label: "Line", function: "linear" }],
+        points: [
+          { x: 10, label: "Alpha" },
+          { x: secondX, label: "Beta" },
+        ],
+      },
     },
-  },
-};
+  };
+}
+
+export const CoincidentPoints: Story = labeledPoints(10);
+export const NearbyPoints: Story = labeledPoints(10.001);
+export const OverlappingPointLabels: Story = labeledPoints(11.3);
 export const CrossoverPrecision: Story = {
   args: {
     mode: "predict",

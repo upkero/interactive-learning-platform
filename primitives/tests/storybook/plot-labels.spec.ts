@@ -51,22 +51,47 @@ async function checkText(page: Page) {
 }
 
 for (const width of [320, 800]) {
-  test(`coincident points share one marker and retain both labels at ${width}px`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.goto(
-      "/iframe.html?id=primitives-param-plot--coincident-points&viewMode=story"
-    );
-    await page.evaluate(() => document.fonts.ready);
-    await expect(page.locator("[data-point-marker]")).toHaveCount(1);
-    await expect(page.locator("[data-point-marker]")).toHaveText("1");
-    await expect(page.locator("[data-full-point-label]")).toHaveText([
-      "Alpha",
-      "Beta",
-    ]);
-    await checkText(page);
-  });
+  for (const { story, markers, coordinates } of [
+    {
+      story: "coincident-points",
+      markers: ["1"],
+      coordinates: ["Alpha, Beta (x = 10)"],
+    },
+    {
+      story: "nearby-points",
+      markers: ["1"],
+      coordinates: ["Alpha (x = 10), Beta (x = 10.001)"],
+    },
+    {
+      story: "overlapping-point-labels",
+      markers: ["1", "2"],
+      coordinates: ["Alpha (x = 10)", "Beta (x = 11.3)"],
+    },
+  ]) {
+    test(`param-plot: ${story} remain readable at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto(
+        `/iframe.html?id=primitives-param-plot--${story}&viewMode=story`
+      );
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page.locator("[data-point-guide]")).toHaveCount(
+        markers.length
+      );
+      await expect(page.locator("[data-point-marker]")).toHaveText(markers);
+      await expect(page.locator("[data-full-point-label]")).toHaveText([
+        "Alpha",
+        "Beta",
+      ]);
+      await expect(
+        page
+          .locator("li")
+          .filter({ has: page.locator("[data-full-point-label]") })
+      ).toHaveText(coordinates);
+      await checkText(page);
+    });
+  }
 }
 
 for (const width of [320, 800])
