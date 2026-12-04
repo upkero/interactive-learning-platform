@@ -1,13 +1,14 @@
 """Code generation settings for story 2.5 component synthesis."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class CodegenSettings(BaseSettings):
-    """Settings for codegen operations: max attempts and source size limits."""
+    """Settings for format, retry limits, and source size."""
 
     max_attempts: int = Field(
         default=3,
@@ -19,6 +20,10 @@ class CodegenSettings(BaseSettings):
         default=20_480,  # 20 KiB
         ge=1,
         description="Maximum source code size in bytes to generate per attempt (default 20 KiB).",
+    )
+    widget_format: Literal["react-esm", "grasp-json"] = Field(
+        default="react-esm",
+        description="Switch to grasp-json after deploying declarative rendering and storage.",
     )
 
     model_config = SettingsConfigDict(
