@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from src.app.contracts.widgets.statuses import WidgetKind, WidgetStatus
+from src.app.contracts.widgets.statuses import WidgetFormat, WidgetKind, WidgetStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,3 +23,6 @@ class WidgetRecord:
     created_from_part_id: UUID | None
     created_at: datetime
     labels: dict[str, str] | None = None
+    format: WidgetFormat | None = None
+    format_version: int | None = None
+    widget_program: dict[str, Any] | None = None

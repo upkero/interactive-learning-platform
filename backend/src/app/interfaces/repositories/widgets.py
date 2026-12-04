@@ -11,6 +11,7 @@ from src.app.contracts.widgets import (
     ReportRecord,
     UsageStatus,
     WidgetDescriptionRecord,
+    WidgetFormat,
     WidgetKind,
     WidgetRecord,
     WidgetStatus,
@@ -54,6 +55,9 @@ class WidgetRepositoryProtocol(Protocol):
         source_tsx: str | None = None,
         compiled_js: str | None = None,
         labels: dict[str, str] | None = None,
+        format: WidgetFormat | None = None,
+        format_version: int | None = None,
+        widget_program: dict[str, Any] | None = None,
         version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord: ...
