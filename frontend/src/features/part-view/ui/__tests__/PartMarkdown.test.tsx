@@ -373,6 +373,40 @@ it.each([
   ).toEqual(["20/5=4", "20/kg", "20/(sin x)", "20/velocity"]);
 });
 
+it.each([
+  ["quantified tariffs", "It costs $20/100 g or $30/200 g."],
+  ["compact quantities", "It costs $20/100g or $30/200g."],
+  [
+    "decimal quantities and non-breaking spaces",
+    "It costs $20/0.1\u00a0kg or $30/0.2\u00a0kg.",
+  ],
+  ["parenthesized units", "It costs $20/(kg) or $30/(kg)."],
+  ["parenthesized quantities", "It costs $20/(100 g) or $30/(200 g)."],
+])("preserves %s beside products in a denominator", (_, prices) => {
+  const { container } = renderMarkdown(
+    `${prices} Compare $20/(x y)$, $20/(xy)$, $20/x y$, and $20/5=4$.`
+  );
+  expect(container.querySelector("p")?.textContent).toContain(prices);
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual(["20/(x y)", "20/(xy)", "20/x y", "20/5=4"]);
+});
+
+it("keeps a product or function after a grouped denominator", () => {
+  const { container } = renderMarkdown(
+    "Compare $20/(x) yz$ with $20/(kg) sin x$."
+  );
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual(["20/(x) yz", "20/(kg) sin x"]);
+});
+
 it("keeps numeric formulas with units, named functions, grouping and TeX commands", () => {
   const { container } = renderMarkdown(
     String.raw`Use $2 kg $, $2 sin x $, $2 (x+1)$, $2 (theta+1)$, $2 kg·m/s^2$, $2 kg m^{-2}$, $2 \text{per kg}$ and $$20 per 1 kg$$; finish with $x^2$1.`

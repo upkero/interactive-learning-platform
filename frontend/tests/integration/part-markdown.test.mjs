@@ -68,6 +68,7 @@ const fixtures = {
         "It costs $20 per unit, or $30 per pair. Solve $x^2=4$.",
         "It costs $20 per 1 kg, or $30 per 2 kg. The boxed option costs $20 (1 kg), or A$ 30 (2 kg). Solve $2x+1=5$.",
         "It costs $20/kg or $30/kg. Solve $20/5=4$.",
+        "It costs $20/100 g or $30/200 g. Compare $20/(x y)$, $20/(xy)$, and $20/5=4$.",
         "Prices: $20, $ 30. Prices are $\u202f20 or $\u202f30. At $ 20, use $x^2$.",
         `A long inline formula $\\frac{${longFormula}}{2}$ remains in the paragraph.`,
         `$$\n${longFormula}\n$$`,
@@ -162,6 +163,17 @@ test(
     const rates = page.locator("p").filter({ hasText: "It costs $20/kg" });
     await expect(rates).toContainText("It costs $20/kg or $30/kg.");
     await expect(rates.locator(".katex math annotation")).toHaveText("20/5=4");
+    const weightedRates = page
+      .locator("p")
+      .filter({ hasText: "It costs $20/100 g" });
+    await expect(weightedRates).toContainText(
+      "It costs $20/100 g or $30/200 g."
+    );
+    await expect(weightedRates.locator(".katex math annotation")).toHaveText([
+      "20/(x y)",
+      "20/(xy)",
+      "20/5=4",
+    ]);
     const ranges = page.locator("p").filter({ hasText: "Prices: " });
     await expect(ranges).toContainText("Prices: $20, $ 30.");
     await expect(ranges).toContainText("Prices are $\u202f20 or $\u202f30.");

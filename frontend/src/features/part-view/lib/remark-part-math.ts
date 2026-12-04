@@ -21,12 +21,17 @@ const amountStart =
   /^\s*\p{Nd}+(?:[.,]\p{Nd}+|[ \u00a0\u2009\u202f]\p{Nd}{3}(?!\p{Nd}))*(?=$|[\s\p{P}\p{S}])/u;
 const descriptionStart =
   /^[\s\p{Nd}()[\],.;:!?"'“”‘’*_–—-]*(\p{L}\p{M}*(?:\p{L}\p{M}*)+)/u;
-const denominatorStart = /^\s*\/\s*\(?\s*(\p{L}[\p{L}\p{M}]*)/u;
+const rateUnit = String.raw`(?:\p{Nd}+(?:[.,]\p{Nd}+|[ \u00a0\u2009\u202f]\p{Nd}{3}(?!\p{Nd}))*\s*)?(\p{L}[\p{L}\p{M}]*)`;
+const denominatorStart = new RegExp(String.raw`^\s*/\s*${rateUnit}`, "u");
+const groupedRateBeforeProse = new RegExp(
+  String.raw`^\s*/\s*\(\s*${rateUnit}\s*\)[\s,.;:–—-]+(\p{L}\p{M}*(?:\p{L}\p{M}*)+)`,
+  "u"
+);
 const functionOperand = /^(?:[\\([{]|\p{Nd}|\p{L}\p{M}*(?![\p{L}\p{M}]))/u;
 const mathFunction =
   /^(?:sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|log|ln|exp|lim|max|min|gcd|lcm|mod|det|dim|ker|deg|arg)$/u;
 const measurementUnit =
-  /^(?:mm|cm|km|mg|kg|ms|ns|min|Hz|kHz|MHz|GHz|mol|Pa|kPa|MPa|bar|mL|L|kJ|eV|mV|kW|г|кг|мм|см|км|мл)$/u;
+  /^(?:m|s|h|g|mm|cm|km|mg|kg|ms|ns|min|Hz|kHz|MHz|GHz|mol|Pa|kPa|MPa|bar|mL|L|kJ|eV|mV|kW|г|кг|мм|см|км|мл)$/u;
 const mathOperator = /^[\\+−*=^_<>/{×÷·⋅≤≥≠≈±∓-]\s*\S/u;
 
 export function remarkPartMath(this: Processor) {
@@ -81,8 +86,17 @@ export function remarkPartMath(this: Processor) {
         if (!amount) return ok(next);
 
         const tail = body.slice(amount[0].length);
-        // A rate such as 20/kg can lead into prose. A numeric denominator,
-        // a single symbolic divisor, or a continuing expression remains math.
+        // A complete grouped denominator stays math. A grouped unit followed
+        // by prose can instead be part of a price description.
+        const groupedRate = groupedRateBeforeProse.exec(tail);
+        if (
+          groupedRate &&
+          (measurementUnit.test(groupedRate[1]) ||
+            /\p{Nd}/u.test(groupedRate[0])) &&
+          !mathFunction.test(groupedRate[2])
+        ) {
+          return nok(next);
+        }
         const denominator = denominatorStart.exec(tail);
         const description = denominator ?? descriptionStart.exec(tail);
         if (description) {
@@ -103,7 +117,16 @@ export function remarkPartMath(this: Processor) {
           const namedFunction =
             mathFunction.test(word) &&
             (!denominator || functionOperand.test(continuation));
-          if (namedFunction || mathOperator.test(continuation) || unitFactor) {
+          const symbolProduct =
+            denominator &&
+            /^\p{L}\p{M}*$/u.test(word) &&
+            /^(?:\s+\p{L}\p{M}*)+\s*$/u.test(rest);
+          if (
+            namedFunction ||
+            mathOperator.test(continuation) ||
+            unitFactor ||
+            symbolProduct
+          ) {
             return ok(next);
           }
           if ((!unit && !denominator) || !/^[\s)\]]*$/u.test(rest)) {
