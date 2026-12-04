@@ -5,7 +5,10 @@ import { useTranslations } from "next-intl";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkDirective from "remark-directive";
+import remarkMath from "remark-math";
 import rehypeSlug from "rehype-slug";
+import rehypeKatex from "rehype-katex";
+import rehypeHighlight from "rehype-highlight";
 import {
   remarkGraspDirectives,
   type DirectiveReferences,
@@ -117,6 +120,21 @@ const components = {
   },
 } as Components;
 
+function headingTitle(heading: HTMLHeadingElement) {
+  if (!heading.querySelector(".katex, .katex-error"))
+    return heading.textContent;
+
+  // KaTeX renders both MathML and visual markup, so use the source in the TOC.
+  const copy = heading.cloneNode(true) as HTMLHeadingElement;
+  for (const formula of copy.querySelectorAll(".katex, .katex-error")) {
+    const latex = formula.querySelector(
+      'annotation[encoding="application/x-tex"]'
+    );
+    formula.replaceWith(`$${latex?.textContent ?? formula.textContent}$`);
+  }
+  return copy.textContent;
+}
+
 export function PartMarkdown(props: PartMarkdownProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { markdown, onHeadings, widgets, images, quizzes } = props;
@@ -133,7 +151,7 @@ export function PartMarkdown(props: PartMarkdownProps) {
     onHeadings(
       Array.from(headings ?? [], (heading) => ({
         id: heading.id,
-        title: heading.textContent,
+        title: headingTitle(heading),
       }))
     );
   }, [markdown, onHeadings]);
@@ -145,9 +163,14 @@ export function PartMarkdown(props: PartMarkdownProps) {
           remarkPlugins={[
             remarkGfm,
             remarkDirective,
+            remarkMath,
             [remarkGraspDirectives, references],
           ]}
-          rehypePlugins={[rehypeSlug]}
+          rehypePlugins={[
+            rehypeSlug,
+            [rehypeKatex, { trust: false }],
+            [rehypeHighlight, { plainText: ["plaintext", "text", "txt"] }],
+          ]}
           components={components}
           skipHtml
         >
