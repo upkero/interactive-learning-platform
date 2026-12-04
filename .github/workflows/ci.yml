@@ -254,7 +254,7 @@ jobs:
       - name: Worker smoke on the private network and denied sandbox egress
         run: |
           docker network create --internal grasp-sandbox-ci
-          trap 'docker rm -f grasp-sandbox-ci grasp-sandbox-deadline-ci >/dev/null 2>&1 || true; docker network rm grasp-sandbox-ci >/dev/null 2>&1 || true' EXIT
+          trap 'docker rm -f grasp-sandbox-ci grasp-sandbox-deadline-ci grasp-sandbox-reference-ci >/dev/null 2>&1 || true; docker network rm grasp-sandbox-ci >/dev/null 2>&1 || true' EXIT
           start_sandbox() {
             local name="$1" alias="$2"
             shift 2
@@ -280,9 +280,14 @@ jobs:
             'import { createServer } from "./sandbox/dist/server.js"; await createServer(undefined, 3000).listen({ host: "0.0.0.0", port: 3001 });'
           wait_for_sandbox grasp-sandbox-ci
           wait_for_sandbox grasp-sandbox-deadline-ci
-          docker run --rm --network grasp-sandbox-ci \
+          docker run --network grasp-sandbox-ci \
+            --name grasp-sandbox-reference-ci \
             -v "$PWD/backend/tests/support/sandbox_smoke.py:/app/sandbox_smoke.py:ro" \
+            -v "$PWD/frontend/tests/integration/fixtures/widget-stage.json:/app/widget-stage.json:ro" \
+            -e WIDGET_STAGE_FIXTURE=/app/widget-stage.json \
             --entrypoint python grasp-backend-sandbox-ci /app/sandbox_smoke.py
+          docker cp grasp-sandbox-reference-ci:/tmp/widget-stage-reference.json "$RUNNER_TEMP/widget-stage-reference.json"
+          docker rm grasp-sandbox-reference-ci
           docker exec grasp-sandbox-ci sh -ec '
             cd /sys/fs/cgroup
             test "$(cat memory.max)" = 1073741824
@@ -296,6 +301,12 @@ jobs:
             echo 'Sandbox unexpectedly reached the public internet'
             exit 1
           fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: widget-stage-reference
+          path: ${{ runner.temp }}/widget-stage-reference.json
+          if-no-files-found: error
 
   # ---------------------------------------------------------------------------
   # 3. Storybook checks (visual catalogue)
@@ -336,7 +347,18 @@ jobs:
           if-no-files-found: error
 
   widget-isolation:
+    needs: [sandbox-integration]
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: grasp_test
+          POSTGRES_USER: grasp
+          POSTGRES_PASSWORD: grasp
+        ports:
+          - "5432:5432"
+        options: --health-cmd "pg_isready -U grasp" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -382,23 +404,45 @@ jobs:
             }
           done
 
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --no-dev
+        working-directory: backend
+      - uses: actions/download-artifact@v4
+        with:
+          name: widget-stage-reference
+          path: ${{ runner.temp }}
+
       - name: Test widget deadlines on the built material page
         if: ${{ !cancelled() }}
         env:
           WIDGET_TEST_PRODUCTION: "true"
+          WIDGET_STAGE_REFERENCE: ${{ runner.temp }}/widget-stage-reference.json
+          ENVIRONMENT: test
+          DB_URL: postgresql+asyncpg://grasp:grasp@127.0.0.1:5432/grasp_test
+          RATE_LIMIT_STORAGE_URI: memory://
+          AUTH_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-characters-long
+          AUTH_COOKIE_SECURE: "true"
+          PUBLIC_APP_URL: https://127.0.0.1:4174
           WIDGET_ROLLOUT_FORMAT: grasp-json
-          WIDGET_HOST_ORIGIN: https://127.0.0.1:4175
+          WIDGET_HOST_ORIGIN: https://127.0.0.2:4175
           WIDGET_PREVIEW_APP_URL: https://127.0.0.1:4174
-          WIDGET_PREVIEW_HOST_URL: https://127.0.0.1:4175
+          WIDGET_PREVIEW_HOST_URL: https://127.0.0.2:4175
         run: |
           docker rm -f grasp-widget-host-test
           docker build -f widget-host/Dockerfile -t grasp-widget-host-production-test .
           docker run -d --name grasp-widget-host-production-test -p 4173:80 -e APP_ORIGIN=https://127.0.0.1:4174 -e VITE_PARENT_ORIGINS=https://127.0.0.1:4174 grasp-widget-host-production-test
+          (
+            cd backend
+            uv run --no-sync alembic upgrade head
+            uv run --no-sync python -m tests.support.seed_widget_stage ../frontend/tests/integration/fixtures/widget-stage.json
+          )
           pnpm --dir frontend build
           cp -a frontend/.next/static frontend/.next/standalone/frontend/.next/static
           HOSTNAME=127.0.0.1 PORT=4176 node frontend/.next/standalone/frontend/server.js > "$RUNNER_TEMP/widget-production.log" 2>&1 &
           next_pid=$!
-          trap 'kill "$next_pid" 2>/dev/null || true; docker rm -f grasp-widget-proxy-test >/dev/null 2>&1 || true' EXIT
+          (cd backend && exec uv run --no-sync uvicorn src.main:app --host 127.0.0.1 --port 4177) > "$RUNNER_TEMP/widget-api.log" 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" "$next_pid" 2>/dev/null || true; docker rm -f grasp-widget-proxy-test >/dev/null 2>&1 || true' EXIT
           fixture="$RUNNER_TEMP/widget-proxy"
           node frontend/tests/integration/widget-production-proxy.mjs "$fixture" /fixture
           docker run -d --name grasp-widget-proxy-test --network host \
@@ -413,7 +457,7 @@ jobs:
             WIDGET_PREVIEW_BROWSER="$browser" node --test frontend/tests/integration/widget-preview.test.mjs || failed=1
           done
           if [ "$failed" != 0 ]; then
-            cat "$RUNNER_TEMP/widget-production.log"
+            cat "$RUNNER_TEMP/widget-production.log" "$RUNNER_TEMP/widget-api.log"
             docker logs grasp-widget-proxy-test
             exit 1
           fi

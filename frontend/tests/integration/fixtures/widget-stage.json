@@ -1,0 +1,178 @@
+{
+  "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "document_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "index": 0,
+  "status": "published",
+  "title": "Preview part",
+  "content": {
+    "schema_version": 1,
+    "title": "Preview part",
+    "markdown": "# Published material\n\n::widget{ref=\"counter\"}\n\n::widget{ref=\"declarative\"}\n\n::widget{ref=\"neighbor\"}",
+    "widgets": {
+      "counter": {
+        "status": "ready",
+        "kind": "code",
+        "widget_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "title": "Counter preview",
+        "params": {
+          "count": 2
+        },
+        "labels": {
+          "label": "Count"
+        },
+        "compiled_js": "const { createElement, useState } = globalThis.__GRASP_DEPS__.react;\n          export default function Counter({ params, labels, mode }) {\n            const [count, setCount] = useState(params.count);\n            return createElement('button', { onClick: () => setCount(count + 1), 'data-mode': mode }, labels.label + ': ' + count);\n          }"
+      },
+      "declarative": {
+        "status": "ready",
+        "kind": "code",
+        "widget_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        "title": "Declarative counter",
+        "compiled_js": null,
+        "format": "grasp-json",
+        "format_version": 2,
+        "params": {
+          "count": 2,
+          "deadlineTest": true
+        },
+        "labels": {
+          "count": "Count: {n}"
+        },
+        "widget_program": {
+          "version": 2,
+          "variables": {
+            "count": 0
+          },
+          "frames": [
+            {
+              "nodes": [
+                {
+                  "kind": "scene",
+                  "label": "Reference scene",
+                  "width": 96,
+                  "height": 32,
+                  "marks": [
+                    {
+                      "kind": "rect",
+                      "x": 8,
+                      "y": 8,
+                      "width": 24,
+                      "height": 16
+                    },
+                    {
+                      "kind": "rect",
+                      "x": 48,
+                      "y": 8,
+                      "width": 40,
+                      "height": 16
+                    }
+                  ]
+                },
+                {
+                  "kind": "heading",
+                  "text": {
+                    "key": "count",
+                    "fallback": "Count: {n}",
+                    "values": {
+                      "n": {
+                        "state": "count"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "button",
+                  "label": "Set count",
+                  "actions": [
+                    {
+                      "type": "set",
+                      "state": "count",
+                      "value": {
+                        "param": "count",
+                        "fallback": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "neighbor": {
+        "status": "ready",
+        "kind": "code",
+        "widget_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        "title": "Neighbor",
+        "compiled_js": null,
+        "format": "grasp-json",
+        "format_version": 2,
+        "params": {
+          "count": 2
+        },
+        "labels": {
+          "count": "Count: {n}"
+        },
+        "widget_program": {
+          "version": 2,
+          "variables": {
+            "count": 0
+          },
+          "frames": [
+            {
+              "nodes": [
+                {
+                  "kind": "scene",
+                  "label": "Reference scene",
+                  "width": 96,
+                  "height": 32,
+                  "marks": [
+                    {
+                      "kind": "rect",
+                      "x": 8,
+                      "y": 8,
+                      "width": 24,
+                      "height": 16
+                    },
+                    {
+                      "kind": "rect",
+                      "x": 48,
+                      "y": 8,
+                      "width": 40,
+                      "height": 16
+                    }
+                  ]
+                },
+                {
+                  "kind": "heading",
+                  "text": {
+                    "key": "count",
+                    "fallback": "Count: {n}",
+                    "values": {
+                      "n": {
+                        "state": "count"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "button",
+                  "label": "Set count",
+                  "actions": [
+                    {
+                      "type": "set",
+                      "state": "count",
+                      "value": {
+                        "param": "count",
+                        "fallback": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { chromium, expect, firefox, webkit } from "@playwright/test";
 
@@ -114,14 +116,27 @@ const fixtures = {
   },
 };
 
-async function openPart(page, material = part) {
-  await page.route(`${appOrigin}/api/v1/**`, (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === `/api/v1/parts/${partId}`) return route.fulfill({ json: material });
-    return Object.hasOwn(fixtures, path)
-      ? route.fulfill({ json: fixtures[path] })
-      : route.fulfill({ status: 404 });
-  });
+let stageSession;
+async function openPart(page) {
+  if (production) {
+    if (!stageSession) {
+      const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
+        data: { email: "widget-stage@example.com", password: "widget-stage-ci-password" },
+      });
+      assert.equal(login.status(), 200, await login.text());
+      stageSession = (await page.context().cookies(appOrigin)).find(({ name }) => name === "grasp_session");
+      assert.ok(stageSession, "the real API must issue a session cookie");
+    }
+    await page.context().addCookies([stageSession]);
+  } else {
+    await page.route(`${appOrigin}/api/v1/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === `/api/v1/parts/${partId}`) return route.fulfill({ json: part });
+      return Object.hasOwn(fixtures, path)
+        ? route.fulfill({ json: fixtures[path] })
+        : route.fulfill({ status: 404 });
+    });
+  }
   const response = await page.goto(`${appOrigin}/en/parts/${partId}`, {
     timeout: 60_000,
   });
@@ -224,34 +239,62 @@ test(
 );
 
 for (const stage of ["init", "dispatch"]) {
-  test(`production Э6 shows the fallback within five seconds for a stalled ${stage}`, {
+  test(`production Э6 shows the fallback within five seconds for a busy Worker during ${stage}`, {
     skip: !production || !appOrigin || !widgetOrigin,
     timeout: 45_000,
   }, async (t) => {
     const browser = await openBrowser(t);
-    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1200, height: 900 } });
+    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 1400 } });
     collectDiagnostics(t, page);
     let workerStarted;
+    let workerBusy;
+    let workerFinished;
     let workerTerminated;
     await page.exposeBinding("reportWorkerDeadline", (_source, event, time) => {
       if (event === "start") workerStarted = time;
+      if (event === "busy") workerBusy = time;
+      if (event === "finished") workerFinished = time;
       if (event === "terminate") workerTerminated = time;
     });
     await page.addInitScript(({ origin, stage }) => {
       if (new URL(location.href).origin !== origin) return;
       const NativeWorker = globalThis.Worker;
+      const NativeBlob = globalThis.Blob;
+      // This test-only handler runs on the real worker thread before the normal
+      // request handler. The workload is bounded even when termination fails.
+      const busyHandler = `self.addEventListener("message", ({ data }) => {
+        if (!data.stageDeadlineTest) return;
+        self.postMessage({ stageDeadlineEvent: "busy" });
+        const until = performance.now() + 5500;
+        while (performance.now() < until) {
+          for (let i = 0; i < 2048; i++) Math.imul(i, 17);
+        }
+        self.postMessage({ stageDeadlineEvent: "finished" });
+      });\n`;
+      globalThis.Blob = class extends NativeBlob {
+        constructor(parts, options) {
+          super(options?.type === "text/javascript" ? [busyHandler, ...parts] : parts, options);
+        }
+      };
       const timestamp = () => performance.timeOrigin + performance.now();
       let clickStarted;
       document.addEventListener("click", () => { clickStarted = timestamp(); }, { capture: true });
       globalThis.Worker = class extends NativeWorker {
         selected = false;
+        constructor(url, options) {
+          super(url, options);
+          this.addEventListener("message", ({ data }) => {
+            if (data.stageDeadlineEvent) void globalThis.reportWorkerDeadline(data.stageDeadlineEvent, timestamp());
+          });
+        }
         postMessage(message, ...options) {
           if (message.type === "init") this.selected = message.inputs.params.deadlineTest === true;
           if (this.selected && message.type === stage) {
             void globalThis.reportWorkerDeadline("start", stage === "dispatch" ? clickStarted : timestamp());
-            return;
+            super.postMessage({ ...message, stageDeadlineTest: true }, ...options);
+          } else {
+            super.postMessage(message, ...options);
           }
-          super.postMessage(message, ...options);
         }
         terminate() {
           super.terminate();
@@ -260,22 +303,14 @@ for (const stage of ["init", "dispatch"]) {
       };
     }, { origin: widgetOrigin, stage });
 
-    const material = structuredClone(part);
-    material.content.markdown = '::widget{ref="declarative"}\n\n::widget{ref="neighbor"}';
-    const stalled = material.content.widgets.declarative;
-    material.content.widgets.neighbor = {
-      ...structuredClone(stalled),
-      widget_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
-      title: "Neighbor",
-    };
-    stalled.params.deadlineTest = true;
-
     await page.addInitScript(({ title, fallback }) => {
       if (window !== window.top) return;
       const measure = () => {
         const note = Array.from(document.querySelectorAll('[role="note"]'))
           .find((element) => element.getAttribute("aria-label") === title && element.textContent.includes(fallback));
-        if (note?.getClientRects().length && getComputedStyle(note).visibility === "visible") {
+        const bounds = note?.getBoundingClientRect();
+        if (bounds?.width && bounds.height && bounds.top < window.innerHeight && bounds.bottom > 0
+            && getComputedStyle(note).visibility === "visible") {
           globalThis.fallbackVisibleAt = performance.timeOrigin + performance.now();
         } else {
           requestAnimationFrame(measure);
@@ -284,7 +319,7 @@ for (const stage of ["init", "dispatch"]) {
       requestAnimationFrame(measure);
     }, { title: declarativeTitle, fallback: unavailableText });
 
-    await openPart(page, material);
+    await openPart(page);
     const neighbor = page.frameLocator('iframe[title="Neighbor"]');
     const neighborButton = neighbor.getByRole("button", { name: "Set count" });
     if (stage === "dispatch") {
@@ -292,13 +327,20 @@ for (const stage of ["init", "dispatch"]) {
       await stalledButton.click();
     }
     await expect.poll(() => workerStarted).toBeGreaterThan(0);
+    await expect.poll(() => workerBusy).toBeGreaterThan(0);
+    const pageRespondedAt = await page.evaluate(() => new Promise((resolve) => {
+      requestAnimationFrame(() => resolve(performance.timeOrigin + performance.now()));
+    }));
     await neighborButton.click();
     const neighborRespondedAt = await neighbor.getByRole("heading", { name: "Count: 2" })
       .evaluate(() => performance.timeOrigin + performance.now());
     const fallbackVisibleAt = await page.waitForFunction(() => globalThis.fallbackVisibleAt, undefined, { timeout: 6000 })
       .then((handle) => handle.jsonValue());
     await expect.poll(() => workerTerminated).toBeGreaterThan(0);
-    assert.ok(neighborRespondedAt < fallbackVisibleAt, "neighbor must respond during the stall");
+    assert.ok(pageRespondedAt < workerTerminated, "the material page must render while the worker is busy");
+    assert.ok(workerBusy < neighborRespondedAt, "the worker must be processing before the neighbor replies");
+    assert.ok(neighborRespondedAt < workerTerminated, "neighbor must respond during the workload");
+    assert.equal(workerFinished, undefined, "the worker must be stopped before completing the workload");
     assert.ok(workerTerminated <= fallbackVisibleAt, "worker must terminate before the fallback is shown");
     const elapsed = fallbackVisibleAt - workerStarted;
     assert.ok(elapsed > 0 && elapsed <= 5000, `fallback appeared after ${elapsed.toFixed(1)} ms`);
@@ -328,4 +370,65 @@ test("the built material page rejects a widget redirect to another origin", {
     .toBeVisible({ timeout: 12_000 });
   await expect(page.locator(declarativeSelector)).toHaveCount(0);
   assert.deepEqual(responses, [], "the disallowed origin must not receive the frame navigation");
+});
+
+test("the published material matches the isolated /run reference", {
+  skip: !production || browserName !== "chromium",
+}, async (t) => {
+  const reference = JSON.parse(await readFile(process.env.WIDGET_STAGE_REFERENCE, "utf8"));
+  const browser = await openBrowser(t);
+  const page = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 1280, height: 1400 },
+  });
+  await openPart(page);
+  const response = await page.request.get(`${appOrigin}/api/v1/parts/${partId}`);
+  assert.equal(response.status(), 200);
+  const material = await response.json();
+  assert.equal(material.status, "published");
+  const actual = material.content.widgets.declarative;
+  for (const key of ["widget_id", "widget_program", "labels", "params", "format", "format_version"]) {
+    assert.deepEqual(actual[key], reference.widget[key], key);
+  }
+  assert.equal(actual.mode, reference.mode);
+
+  for (const [asset, digest] of Object.entries(reference.manifest)) {
+    const resource = await page.request.get(`${widgetOrigin}/${asset}`);
+    assert.equal(resource.status(), 200);
+    assert.equal(createHash("sha256").update(await resource.body()).digest("hex"), digest, asset);
+  }
+
+  const frame = page.frameLocator(declarativeSelector);
+  await expect(frame.locator("html")).toHaveAttribute("lang", reference.locale);
+  await expect(frame.locator("html")).toHaveAttribute("data-theme", reference.theme);
+  const scene = frame.getByRole("img", { name: "Reference scene" });
+  await scene.scrollIntoViewIfNeeded();
+  const local = await scene.evaluate((svg) => {
+    const rect = svg.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  });
+  assert.deepEqual(local, { x: 0, y: 0, width: 96, height: 32 });
+  const image = await page.screenshot({ clip: await scene.boundingBox(), animations: "disabled" });
+
+  // Compare only the widget's fixed-size vector scene, excluding the page layout
+  // and native controls whose rasterization can vary across Linux images.
+  const decoder = await browser.newPage();
+  const equal = await decoder.evaluate(async ({ expected, actual, crop }) => {
+    async function pixels(base64, x, y) {
+      const image = new Image();
+      image.src = `data:image/png;base64,${base64}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = crop.width;
+      canvas.height = crop.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, x, y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+      return ctx.getImageData(0, 0, crop.width, crop.height).data;
+    }
+    const a = await pixels(expected, crop.x, crop.y);
+    const b = await pixels(actual, 0, 0);
+    return a.every((value, index) => value === b[index]);
+  }, { expected: reference.png, actual: image.toString("base64"), crop: local });
+  assert.ok(equal, "the rendered scene must match the actual /run PNG pixel for pixel");
+  t.diagnostic("Matched 96 × 32 scene pixels and all immutable host assets");
 });

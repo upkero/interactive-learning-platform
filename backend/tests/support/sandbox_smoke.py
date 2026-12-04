@@ -2,8 +2,12 @@
 
 import asyncio
 import base64
+import hashlib
+import json
 import os
+import re
 from collections import Counter
+from pathlib import Path
 from struct import unpack
 from time import perf_counter
 
@@ -36,7 +40,7 @@ JSON_WIDGET = {
 }
 
 
-async def check_pngs(client: HttpSandboxClient, request: SandboxRunRequest, count: int) -> None:
+async def check_pngs(client: HttpSandboxClient, request: SandboxRunRequest, count: int) -> str:
     result = await client.run(request)
     assert result.ok, result.console_errors
     assert not result.console_errors
@@ -48,6 +52,7 @@ async def check_pngs(client: HttpSandboxClient, request: SandboxRunRequest, coun
         png = base64.b64decode(image.data_base64)
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
         assert unpack(">II", png[16:24]) == (request.viewport_width, request.viewport_height)
+    return result.images[0].data_base64
 
 
 async def check_queue(http: httpx.AsyncClient) -> None:
@@ -69,6 +74,41 @@ async def check_queue(http: httpx.AsyncClient) -> None:
             assert body["ok"] and not body["console_errors"], body["console_errors"]
             assert len(body["screenshots"]) == 2
     print(f"Worker sandbox smoke: 12 concurrent requests: {dict(sorted(statuses.items()))}")
+
+
+async def stage_reference(http: httpx.AsyncClient, client: HttpSandboxClient, fixture: Path) -> None:
+    material = json.loads(await asyncio.to_thread(fixture.read_text, encoding="utf-8"))
+    widget = material["content"]["widgets"]["declarative"]
+    request = SandboxRunRequest(
+        widget_program=widget["widget_program"],
+        param_sets=(widget["params"],),
+        mode=widget.get("mode", "steps"),
+        locale="en",
+        labels=widget["labels"],
+    )
+    png = await check_pngs(client, request, 2)
+    host = await http.get("/host/host.html")
+    host.raise_for_status()
+    manifest = {"host.html": hashlib.sha256(host.content).hexdigest()}
+    for asset in re.findall(r'(?:src|href)="\./(assets/[^"]+)"', host.text):
+        if asset == "assets/config.js":
+            continue
+        response = await http.get(f"/host/{asset}")
+        response.raise_for_status()
+        manifest[asset] = hashlib.sha256(response.content).hexdigest()
+    assert len(manifest) == 3, manifest
+    output = json.dumps(
+        {
+            "png": png,
+            "widget": widget,
+            "manifest": manifest,
+            "mode": request.mode,
+            "locale": request.locale,
+            "theme": "light",
+        }
+    )
+    await asyncio.to_thread(Path("/tmp/widget-stage-reference.json").write_text, output, encoding="utf-8")
+    print(f"Published-material reference rendered via HttpSandboxClient: {manifest}")
 
 
 async def main() -> None:
@@ -107,6 +147,8 @@ async def main() -> None:
         assert any("boom" in error for error in result.console_errors)
         print("Worker sandbox smoke: 4 PNGs, viewport boundaries, parameterless widgets, runtime error")
         await check_queue(http)
+        if fixture := os.getenv("WIDGET_STAGE_FIXTURE"):
+            await stage_reference(http, client, Path(fixture))
 
     async with httpx.AsyncClient(base_url=deadline_url, timeout=10) as http:
         client = HttpSandboxClient(client=http)

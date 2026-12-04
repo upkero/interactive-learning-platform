@@ -99,3 +99,11 @@ with loopback upstreams, its own TLS certificate and the exact loopback
 widget origin in `frame-src`. The app and host headers, widget deadlines and
 redirects are checked on that simulation. Record the real DNS, TLS
 terminator and headers when a deployment becomes available.
+
+The simulated stage seeds a published material in an isolated PostgreSQL
+database and reads it through the real API and Nginx after logging in. The
+deadline tests run a bounded workload on the selected Worker and check the
+visible fallback while the page and its neighboring widget still respond.
+The sandbox job captures a reference PNG through the real `/run` endpoint.
+Browser CI compares the fixed-size vector scene and the immutable host
+assets against that reference.
