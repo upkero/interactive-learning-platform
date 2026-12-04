@@ -3,6 +3,21 @@ import boundaries from "eslint-plugin-boundaries";
 import nextPlugin from "@next/eslint-plugin-next";
 import reactHooks from "eslint-plugin-react-hooks";
 
+const sandboxRule = {
+  meta: { type: "problem", schema: [], messages: { invalid: 'WidgetFrame iframe must use sandbox="allow-scripts".' } },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type !== "JSXIdentifier" || node.name.name !== "iframe") return;
+        const attrs = node.attributes.filter((attr) => attr.type === "JSXAttribute" && attr.name.name === "sandbox");
+        if (attrs.length !== 1 || attrs[0].value?.type !== "Literal" || attrs[0].value.value !== "allow-scripts" || node.attributes.some((attr) => attr.type === "JSXSpreadAttribute")) {
+          context.report({ node, messageId: "invalid" });
+        }
+      },
+    };
+  },
+};
+
 export default tseslint.config(
   ...tseslint.configs.strictTypeChecked,
   {
@@ -101,6 +116,11 @@ export default tseslint.config(
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",
     },
+  },
+  {
+    files: ["src/entities/widget/ui/WidgetFrame.tsx"],
+    plugins: { grasp: { rules: { "widget-sandbox": sandboxRule } } },
+    rules: { "grasp/widget-sandbox": "error" },
   },
   // Allow next/link and next/navigation in specific files
   {

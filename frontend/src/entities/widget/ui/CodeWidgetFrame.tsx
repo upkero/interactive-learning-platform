@@ -3,8 +3,13 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useLocale } from "next-intl";
 import type { CodeWidget } from "../model";
+import {
+  isWidgetProgram,
+  WIDGET_PROGRAM_PREFIX,
+} from "../model/widget-program";
 import { getWidgetPreviewOrigin, isLoopbackHostname } from "../preview-config";
 import { WidgetFrame } from "./WidgetFrame";
+import { WidgetProgramPreview } from "./WidgetProgramPreview";
 
 const emptyInputs = {};
 const subscribe = () => () => {};
@@ -37,6 +42,18 @@ export function CodeWidgetFrame({
     getServerOrigin
   );
   if (!widget.compiled_js?.trim() || !widgetsOrigin) return fallback;
+
+  if (widget.compiled_js.startsWith(WIDGET_PROGRAM_PREFIX)) {
+    if (!isWidgetProgram(widget.compiled_js)) return fallback;
+    return (
+      <WidgetProgramPreview
+        key={widget.compiled_js}
+        program={widget.compiled_js}
+        title={widget.title}
+        fallback={fallback}
+      />
+    );
+  }
 
   return (
     <WidgetFrame

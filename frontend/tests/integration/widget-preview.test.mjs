@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, firefox, webkit } from "@playwright/test";
 
 // Run against Next dev with NEXT_PUBLIC_ENABLE_WIDGET_PREVIEW=true and
 // the separate #35 host configured for the exact app origin.
+const browserName = process.env.WIDGET_PREVIEW_BROWSER ?? "chromium";
+const browsers = { chromium, firefox, webkit };
+const browserType = browsers[browserName];
+assert.ok(browserType, `Unsupported browser: ${browserName}`);
 const appOrigin = process.env.WIDGET_PREVIEW_APP_URL;
 const widgetOrigin = process.env.WIDGET_PREVIEW_HOST_URL;
 const partId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -23,21 +27,36 @@ const part = {
   content: {
     schema_version: 1,
     title: partTitle,
-    markdown: '# Code preview\n\n::widget{ref="counter"}',
+    markdown:
+      '# Code preview\n\n::widget{ref="counter"}\n\n::widget{ref="program"}',
     widgets: {
       counter: {
         status: "ready",
         kind: "code",
         widget_id: widgetId,
         title: widgetTitle,
-        mode: "watch",
         params: { count: 2 },
         labels: { label: "Count" },
         compiled_js: `const { createElement, useState } = globalThis.__GRASP_DEPS__.react;
-          export default function Counter({ params, labels }) {
+          export default function Counter({ params, labels, mode }) {
             const [count, setCount] = useState(params.count);
-            return createElement('button', { onClick: () => setCount(count + 1) }, labels.label + ': ' + count);
+            return createElement('button', { onClick: () => setCount(count + 1), 'data-mode': mode }, labels.label + ': ' + count);
           }`,
+      },
+      program: {
+        status: "ready",
+        kind: "code",
+        widget_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        title: "Program preview",
+        compiled_js: `grasp-widget-v1\n${JSON.stringify({
+          screens: [
+            {
+              text: ["First screen"],
+              actions: [{ label: "Next screen", to: 1 }],
+            },
+            { text: ["Second screen"], actions: [] },
+          ],
+        })}`,
       },
     },
   },
@@ -96,8 +115,9 @@ test(
     timeout: 90_000,
   },
   async (t) => {
-    const browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH,
+    const browser = await browserType.launch({
+      executablePath:
+        browserName === "chromium" ? process.env.CHROMIUM_PATH : undefined,
     });
     t.after(() => browser.close());
 
@@ -107,7 +127,13 @@ test(
     await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
     await expect(iframe).toHaveAttribute("referrerpolicy", "no-referrer");
     const frame = page.frameLocator(frameSelector);
-    await frame.getByRole("button", { name: "Count: 2" }).click();
+    const counter = frame.getByRole("button", { name: "Count: 2" });
+    await expect(counter).toHaveAttribute("data-mode", "steps");
+    await expect(frame.locator("html")).toHaveAttribute("lang", "en");
+    await counter.click();
+    await expect(frame.getByRole("button", { name: "Count: 3" })).toBeVisible();
+    await page.getByRole("button", { name: "Next screen" }).click();
+    await expect(page.getByText("Second screen")).toBeVisible();
     await expect(frame.getByRole("button", { name: "Count: 3" })).toBeVisible();
     await page.close();
 
