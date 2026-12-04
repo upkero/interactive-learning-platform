@@ -144,3 +144,225 @@
   color: var(--g-color-primary);
   font-size: var(--g-text-sm);
 }
+
+.markdownContainer :global(.katex) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  font-size: 1em;
+}
+
+.markdownContainer :global(.katex-display) {
+  max-width: 100%;
+  margin: var(--g-space-4) 0;
+  padding-bottom: var(--g-space-2);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* Center short formulas without clipping the start of a long one. */
+.markdownContainer :global(.katex-display) > :global(.katex) {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  overflow: visible;
+}
+
+.markdownContainer pre:has(> :global(.hljs)) {
+  background-color: var(--g-color-surface);
+}
+
+.markdownContainer pre > code:global(.hljs) {
+  display: block;
+  color: var(--g-color-text);
+  line-height: var(--g-leading-normal);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-keyword),
+.markdownContainer :global(.hljs) :global(.hljs-selector-tag),
+.markdownContainer :global(.hljs) :global(.hljs-meta) {
+  color: var(--g-color-accent);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-string),
+.markdownContainer :global(.hljs) :global(.hljs-regexp),
+.markdownContainer :global(.hljs) :global(.hljs-addition) {
+  color: var(--g-color-success);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-comment),
+.markdownContainer :global(.hljs) :global(.hljs-quote) {
+  color: var(--g-color-text-muted);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-number),
+.markdownContainer :global(.hljs) :global(.hljs-literal),
+.markdownContainer :global(.hljs) :global(.hljs-symbol) {
+  color: var(--g-viz-2);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-title),
+.markdownContainer :global(.hljs) :global(.hljs-type),
+.markdownContainer :global(.hljs) :global(.hljs-built_in),
+.markdownContainer :global(.hljs) :global(.hljs-attr),
+.markdownContainer :global(.hljs) :global(.hljs-selector-class) {
+  color: var(--g-viz-4);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-deletion) {
+  color: var(--g-color-danger);
+}
+
+.markdownContainer pre > code:global(.hljs)::before {
+  display: block;
+  margin-bottom: var(--g-space-1);
+  color: var(--g-color-text-muted);
+  font-size: var(--g-text-xs);
+  text-align: right;
+  pointer-events: none;
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-typescript),
+    :global(.language-ts),
+    :global(.language-tsx)
+  )::before {
+  content: "TypeScript";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-javascript),
+    :global(.language-js),
+    :global(.language-jsx)
+  )::before {
+  content: "JavaScript";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-python),
+    :global(.language-py)
+  )::before {
+  content: "Python";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-rust),
+    :global(.language-rs)
+  )::before {
+  content: "Rust";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-go)::before {
+  content: "Go";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-java),
+    :global(.language-jsp)
+  )::before {
+  content: "Java";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(:global(.language-c), :global(.language-h))::before {
+  content: "C";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-cpp),
+    :global(.language-cxx),
+    :global(.language-cc),
+    :global(.language-hpp),
+    :global(.language-hxx),
+    :global(.language-hh),
+    [class~="language-c++"],
+    [class~="language-h++"]
+  )::before {
+  content: "C++";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-css)::before {
+  content: "CSS";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-html),
+    :global(.language-xml)
+  )::before {
+  content: "HTML";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-json)::before {
+  content: "JSON";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-bash),
+    :global(.language-sh),
+    :global(.language-zsh)
+  )::before {
+  content: "Bash";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-shell),
+    :global(.language-console),
+    :global(.language-shellsession)
+  )::before {
+  content: "Shell";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-sql)::before {
+  content: "SQL";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-markdown),
+    :global(.language-md),
+    :global(.language-mkdown),
+    :global(.language-mkd)
+  )::before {
+  content: "Markdown";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-yaml),
+    :global(.language-yml)
+  )::before {
+  content: "YAML";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-dockerfile),
+    :global(.language-docker)
+  )::before {
+  content: "Dockerfile";
+}

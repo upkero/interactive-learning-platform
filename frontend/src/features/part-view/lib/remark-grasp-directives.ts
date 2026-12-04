@@ -9,7 +9,10 @@ export type DirectiveReferences = Record<
   (key: string) => boolean
 >;
 
-export function remarkGraspDirectives(references?: DirectiveReferences) {
+export function remarkGraspDirectives(
+  references?: DirectiveReferences,
+  reportInvalid = true
+) {
   return (tree: Root) => {
     visit(tree, (node, index, parent) => {
       if (!parent || index === undefined) return;
@@ -36,17 +39,18 @@ export function remarkGraspDirectives(references?: DirectiveReferences) {
         return SKIP;
       }
 
-      console.warn("grasp.markdown.directive", {
-        directive: node.name,
-        ref: key,
-        reason: !name
-          ? "unknown_directive"
-          : node.type === "textDirective"
-            ? "inline_directive"
-            : !key
-              ? "missing_reference"
-              : "unresolved_reference",
-      });
+      if (reportInvalid)
+        console.warn("grasp.markdown.directive", {
+          directive: node.name,
+          ref: key,
+          reason: !name
+            ? "unknown_directive"
+            : node.type === "textDirective"
+              ? "inline_directive"
+              : !key
+                ? "missing_reference"
+                : "unresolved_reference",
+        });
       parent.children.splice(index, 1);
       return [SKIP, index];
     });

@@ -1,3 +1,4 @@
+import "katex/dist/katex.min.css";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
 import { DocumentLanguage } from "@/shared/i18n/DocumentLanguage";

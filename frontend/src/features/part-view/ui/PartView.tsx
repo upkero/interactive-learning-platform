@@ -45,6 +45,29 @@ export function PartView({
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [drawerOpen]);
   const [headings, setHeadings] = useState<MarkdownHeading[]>([]);
+  const fragmentHandledForPart = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!headings.length || fragmentHandledForPart.current === partId) return;
+
+    // Headings arrive via API, after the browser's initial fragment lookup.
+    let id: string;
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return;
+    }
+    if (!id) {
+      fragmentHandledForPart.current = partId;
+      return;
+    }
+    if (!headings.some((heading) => heading.id === id)) return;
+    const target = window.document.getElementById(id);
+    if (!target) return;
+    fragmentHandledForPart.current = partId;
+    target.scrollIntoView({ block: "center" });
+  }, [headings, partId]);
+
   const partQuery = usePart(partId);
   const part = partQuery.data;
 
