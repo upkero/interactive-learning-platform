@@ -9,3 +9,5 @@ export {
 } from "./model";
 
 export { WidgetBlock } from "./ui/WidgetBlock";
+export { WidgetFrameSettings } from "./ui/WidgetFrameSettings";
+export { getWidgetProductionOrigin } from "./production-config";

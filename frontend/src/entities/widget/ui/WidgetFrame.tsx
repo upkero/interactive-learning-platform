@@ -16,9 +16,8 @@ import {
 } from "@grasp/primitives/widget-protocol";
 import styles from "./WidgetFrame.module.css";
 
-export interface WidgetFrameProps {
+interface WidgetFrameInputs {
   widgetId: string;
-  code: string;
   /** Immutable, structured-cloneable data. Pass a new value when params change. */
   params: InitMessage["params"];
   mode: InitMessage["mode"];
@@ -32,6 +31,9 @@ export interface WidgetFrameProps {
   onState?: (state: unknown) => void;
 }
 
+export type WidgetFrameProps = WidgetFrameInputs &
+  ({ code: string; program?: never } | { program: string; code?: never });
+
 const READY_TIMEOUT_MS = 5000;
 
 type WidgetInputs = Pick<
@@ -43,6 +45,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
   const identity = JSON.stringify([
     props.widgetId,
     props.code,
+    props.program,
     props.widgetsOrigin,
   ]);
   return <WidgetFrameInstance key={identity} {...props} />;
@@ -115,7 +118,9 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
         const current = latest.current;
         const message: InitMessage = {
           type: "grasp:init",
-          code: current.code,
+          ...(current.program === undefined
+            ? { code: current.code }
+            : { program: current.program }),
           params: current.params,
           mode: current.mode,
           labels: current.labels,
