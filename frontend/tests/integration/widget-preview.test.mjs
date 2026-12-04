@@ -27,7 +27,8 @@ const part = {
   content: {
     schema_version: 1,
     title: partTitle,
-    markdown: '# Code preview\n\n::widget{ref="counter"}',
+    markdown:
+      '# Code preview\n\n::widget{ref="counter"}\n\n::widget{ref="program"}',
     widgets: {
       counter: {
         status: "ready",
@@ -41,6 +42,21 @@ const part = {
             const [count, setCount] = useState(params.count);
             return createElement('button', { onClick: () => setCount(count + 1), 'data-mode': mode }, labels.label + ': ' + count);
           }`,
+      },
+      program: {
+        status: "ready",
+        kind: "code",
+        widget_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        title: "Program preview",
+        compiled_js: `grasp-widget-v1\n${JSON.stringify({
+          screens: [
+            {
+              text: ["First screen"],
+              actions: [{ label: "Next screen", to: 1 }],
+            },
+            { text: ["Second screen"], actions: [] },
+          ],
+        })}`,
       },
     },
   },
@@ -100,7 +116,8 @@ test(
   },
   async (t) => {
     const browser = await browserType.launch({
-      executablePath: browserName === "chromium" ? process.env.CHROMIUM_PATH : undefined,
+      executablePath:
+        browserName === "chromium" ? process.env.CHROMIUM_PATH : undefined,
     });
     t.after(() => browser.close());
 
@@ -114,6 +131,9 @@ test(
     await expect(counter).toHaveAttribute("data-mode", "steps");
     await expect(frame.locator("html")).toHaveAttribute("lang", "en");
     await counter.click();
+    await expect(frame.getByRole("button", { name: "Count: 3" })).toBeVisible();
+    await page.getByRole("button", { name: "Next screen" }).click();
+    await expect(page.getByText("Second screen")).toBeVisible();
     await expect(frame.getByRole("button", { name: "Count: 3" })).toBeVisible();
     await page.close();
 
