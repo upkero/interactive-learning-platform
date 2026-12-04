@@ -298,6 +298,29 @@ it("keeps a price before a formula and renders padded and adjacent formulas", ()
   ).toEqual(["x^2", "2 sin x ", "2 kg ", "x^2", String.raw`2\to 3`]);
 });
 
+it.each([
+  ["unit prices", "It costs $20 per unit, or $30 per pair. Solve"],
+  ["a spaced second price", "It costs $20 per unit, or $ 30 per pair. Solve"],
+  [
+    "prices across sentences",
+    "It costs $20 each. Compare $30 per pair, then solve",
+  ],
+  [
+    "a conjunction without punctuation",
+    "It costs $20 per unit or $30 per pair. Solve",
+  ],
+  ["an unlisted connector", "It costs $20 each versus $30 per pair. Solve"],
+])("preserves %s and the next inline formula", (_, prices) => {
+  const { container } = renderMarkdown(`${prices} $x^2=4$.`);
+  expect(container.querySelector("p")).toHaveTextContent(prices);
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual(["x^2=4"]);
+});
+
 it("highlights syntax tokens in fenced code and leaves plain and inline code intact", () => {
   const { container } = renderMarkdown(
     [

@@ -77,22 +77,33 @@ export function remarkPartMath(this: Processor) {
 
         const tail = body.slice(amount[0].length);
         const words = tail.replace(/^[\s*_,.;:!?/–—−-]+/u, "");
-        if (amountConnectors.test(words) || /^[.!?]\s+\p{L}/u.test(tail)) {
+        const prose = /^\p{L}{2}[\p{L}\p{M}\s,.;:!?"'’–—-]*$/u.test(words);
+        const nextClause =
+          prose &&
+          (/\p{L}[.!?]\s+\p{L}/u.test(words) ||
+            words
+              .split(/[,;:]\s+/u)
+              .slice(1)
+              .some((clause) => amountConnectors.test(clause)));
+        if (
+          amountConnectors.test(words) ||
+          /^[.!?]\s+\p{L}/u.test(tail) ||
+          nextClause
+        ) {
           return nok(next);
         }
 
         // The next delimiter starts another price when it follows a range or
-        // list separator, or follows prose with the shape of a currency marker.
+        // list separator, or follows a price description ending in a space
+        // or a currency prefix.
         const separator = /^[\s,.;:/\-–—−]*$/u.test(tail);
-        const prose = /^\p{L}{2}/u.test(words);
         const currencyPrefix = /\b[A-Z]{1,3}$/u.test(body);
-        if (isDigit(next) && (separator || (prose && currencyPrefix))) {
+        const beforePrice =
+          separator || (prose && (/\s$/u.test(body) || currencyPrefix));
+        if (isDigit(next) && beforePrice) {
           return nok(next);
         }
-        if (
-          isHorizontalSpace(next) &&
-          (separator || (prose && currencyPrefix))
-        ) {
+        if (isHorizontalSpace(next) && beforePrice) {
           return checkForAmount(next);
         }
         return ok(next);
