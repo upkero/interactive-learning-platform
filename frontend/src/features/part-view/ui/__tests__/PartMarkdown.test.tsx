@@ -195,6 +195,22 @@ it("preserves currency next to inline math in the same paragraph", () => {
   ).toEqual(["2x+1=5", "E=mc^2", "2+2", "2 x + 1 ", "2 + 2", "20"]);
 });
 
+it.each([
+  ["spaced dollars in Russian prose", "Стоит $ 20 или $ 30."],
+  ["an Australian dollar prefix", "It costs $20 or A$ 30."],
+])("preserves %s next to valid formulas", (_, prices) => {
+  const { container } = renderMarkdown(
+    `${prices} Use $x^2$, $2x+1=5$, and $2 sin x$ 30 times.`
+  );
+  expect(container.querySelector("p")).toHaveTextContent(prices);
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual(["x^2", "2x+1=5", "2 sin x"]);
+});
+
 it("highlights syntax tokens in fenced code and leaves plain and inline code intact", () => {
   const { container } = renderMarkdown(
     [
