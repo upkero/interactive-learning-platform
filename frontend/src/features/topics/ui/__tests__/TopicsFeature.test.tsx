@@ -137,14 +137,17 @@ function renderWithIntl(ui: React.ReactElement) {
 
 describe("TopicsFeature", () => {
   const mockRouter = { replace: vi.fn(), push: vi.fn() };
+  let notifySearchParamsOnReplace: boolean;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseRouter.mockReturnValue(mockRouter);
+    notifySearchParamsOnReplace = true;
     const replaceState = window.history.replaceState.bind(window.history);
     vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
       replaceState(...args);
-      window.dispatchEvent(new PopStateEvent("popstate"));
+      if (notifySearchParamsOnReplace)
+        window.dispatchEvent(new PopStateEvent("popstate"));
     });
     mockUseSearchParams.mockImplementation(
       () =>
@@ -249,6 +252,64 @@ describe("TopicsFeature", () => {
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
+  it("uses the current URL for rapid toggles and blocks navigation before the router rerenders", async () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, "", "/?topics=topic-2");
+    renderComponent();
+    await advanceTime(300);
+    const next = screen.getByRole("button", { name: "Next" });
+    const firstChild = screen.getByRole("checkbox", { name: "Topic 1.1" });
+    const secondChild = screen.getByRole("checkbox", { name: "Topic 1.2" });
+    expect(next).toBeEnabled();
+
+    notifySearchParamsOnReplace = false;
+    fireEvent.click(firstChild);
+    fireEvent.click(next);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    fireEvent.click(secondChild);
+    expect(new URLSearchParams(location.search).get("topics")).toBe(
+      "topic-1-1,topic-1-2,topic-2"
+    );
+    fireEvent.keyDown(firstChild, { key: " " });
+    expect(new URLSearchParams(location.search).get("topics")).toBe(
+      "topic-1-2,topic-2"
+    );
+
+    notifySearchParamsOnReplace = true;
+    act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+    expect(next).toBeDisabled();
+    await advanceTime(150);
+    fireEvent.click(firstChild);
+    await advanceTime(299);
+    expect(next).toBeDisabled();
+    expect(usePlan).toHaveBeenLastCalledWith("doc-123", ["topic-2"]);
+    await advanceTime(1);
+    expect(usePlan).toHaveBeenLastCalledWith("doc-123", [
+      "topic-1-1",
+      "topic-1-2",
+      "topic-2",
+    ]);
+    expect(next).toBeEnabled();
+  });
+
+  it("waits for a refetch even when the current selection has affordable cached plan data", async () => {
+    vi.useFakeTimers();
+    mockUsePlan.mockReturnValue({
+      data: mockPlan,
+      isSuccess: true,
+      fetchStatus: "fetching",
+    });
+    window.history.replaceState(null, "", "/?topics=topic-2");
+    renderComponent();
+    await advanceTime(300);
+
+    const next = screen.getByRole("button", { name: "Next" });
+    expect(next).toBeDisabled();
+    expect(screen.queryByText("Part 1")).not.toBeInTheDocument();
+    fireEvent.click(next);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
   it("keeps the debounce deadline and stays idle when the selection is unchanged", async () => {
     vi.useFakeTimers();
     const view = renderComponent();
@@ -307,15 +368,57 @@ describe("TopicsFeature", () => {
     );
   });
 
-  it("restores selection before Next and removes the query parameter when cleared", () => {
+  it("restores multiple selected leaves from the encoded quota recovery URL after remount", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?error=quota_exceeded&topics=topic-1-1%2Ctopic-2"
+    );
     const first = renderComponent();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Topic 2" }));
-    expect(new URLSearchParams(location.search).get("topics")).toBe("topic-2");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      messages.errors.quota_exceeded
+    );
+    expect(screen.getByRole("checkbox", { name: "Topic 1.1" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Topic 2" })).toBeChecked();
     first.unmount();
     renderComponent();
+    expect(screen.getByRole("checkbox", { name: "Topic 1.1" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Topic 2" })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Deselect all" }));
     expect(new URLSearchParams(location.search).has("topics")).toBe(false);
+    expect(new URLSearchParams(location.search).has("error")).toBe(false);
+  });
+
+  it("counts unique valid leaves and enables bulk actions independently of plan cost", async () => {
+    vi.useFakeTimers();
+    window.history.replaceState(
+      null,
+      "",
+      "/?topics=topic-1,topic-1-1,missing,topic-1-1"
+    );
+    renderComponent();
+    await advanceTime(300);
+
+    const selectAll = screen.getByRole("button", { name: "Select all" });
+    const deselectAll = screen.getByRole("button", { name: "Deselect all" });
+    expect(screen.getByText("Selected: 1 (2)")).toBeInTheDocument();
+    expect(screen.getAllByText("Cost: 2")).not.toHaveLength(0);
+    expect(selectAll).toBeEnabled();
+    expect(deselectAll).toBeEnabled();
+
+    fireEvent.click(selectAll);
+    expect(selectAll).toBeDisabled();
+    expect(deselectAll).toBeEnabled();
+    expect(new URLSearchParams(location.search).get("topics")).toBe(
+      "topic-1-1,topic-1-2,topic-2"
+    );
+    await advanceTime(300);
+    expect(screen.getByText("Selected: 3 (2)")).toBeInTheDocument();
+
+    fireEvent.click(deselectAll);
+    expect(selectAll).toBeEnabled();
+    expect(deselectAll).toBeDisabled();
+    expect(screen.getByText("Selected: 0 (0)")).toBeInTheDocument();
   });
 
   describe("Empty topics", () => {

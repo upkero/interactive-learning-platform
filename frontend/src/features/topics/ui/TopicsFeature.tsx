@@ -11,12 +11,21 @@ import { useApiErrorMessage } from "@/shared/api";
 import {
   collectLeafTopicIds,
   findTopicById,
+  getTopicSelectionState,
   toggleTopicSelection,
 } from "../model/tree";
 import { TopicTree } from "./TopicTree";
 import { TopicSummary } from "./TopicSummary";
 import { ActionLink, PageShell, Surface } from "@/shared/ui";
 import styles from "./TopicsFeature.module.css";
+
+function getSelectedLeafIds(param: string | null, leafIds: Set<string>) {
+  return new Set(param?.split(",").filter((id) => leafIds.has(id)));
+}
+
+function getSelectionKey(selectedIds: Set<string>) {
+  return [...selectedIds].sort().join(",");
+}
 
 export function TopicsFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("topics");
@@ -29,10 +38,6 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const searchParams = useSearchParams();
 
   const selectedTopicParam = searchParams.get("topics");
-  const selection = useMemo(
-    () => new Set(selectedTopicParam?.split(",")),
-    [selectedTopicParam]
-  );
   const {
     status,
     isLoading,
@@ -50,11 +55,11 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
   const topics = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
   const leafIds = useMemo(() => collectLeafTopicIds(topics), [topics]);
   const selectedIds = useMemo(
-    () => new Set([...selection].filter((id) => leafIds.has(id))),
-    [leafIds, selection]
+    () => getSelectedLeafIds(selectedTopicParam, leafIds),
+    [leafIds, selectedTopicParam]
   );
   const selectionKey = useMemo(
-    () => [...selectedIds].sort().join(","),
+    () => getSelectionKey(selectedIds),
     [selectedIds]
   );
   const debouncedKey = useDebouncedValue(selectionKey, 300);
@@ -86,24 +91,34 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
 
   const updateSelection = (next: Set<string>) => {
     const currentUrl = new URL(window.location.href);
-    if (next.size)
-      currentUrl.searchParams.set("topics", [...next].sort().join(","));
+    if (next.size) currentUrl.searchParams.set("topics", getSelectionKey(next));
     else currentUrl.searchParams.delete("topics");
     currentUrl.searchParams.delete("error");
     window.history.replaceState(null, "", currentUrl);
   };
 
+  // Next.js can render the updated search params after the native URL changes.
+  const getCurrentSelection = () =>
+    getSelectedLeafIds(
+      new URLSearchParams(window.location.search).get("topics"),
+      leafIds
+    );
+
   const handleNext = () => {
     if (!canProceed) return;
+    if (getSelectionKey(getCurrentSelection()) !== selectionKey) return;
     router.push(
       `/documents/${documentId}/questions?topics=${encodeURIComponent(selectionKey)}`
     );
   };
 
-  const handleTopicToggle = (id: string, checked: boolean) => {
+  const handleTopicToggle = (id: string) => {
     const topic = findTopicById(topics, id);
-    if (topic)
-      updateSelection(toggleTopicSelection(selectedIds, topic, checked));
+    if (!topic) return;
+    const currentSelection = getCurrentSelection();
+    const checked =
+      getTopicSelectionState(topic, currentSelection) !== "checked";
+    updateSelection(toggleTopicSelection(currentSelection, topic, checked));
   };
 
   const handleRetryTopics = useCallback(() => {
