@@ -21,6 +21,8 @@ const amountStart =
   /^\s*\p{Nd}+(?:[.,]\p{Nd}+|[ \u00a0\u2009\u202f]\p{Nd}{3}(?!\p{Nd}))*(?=$|[\s\p{P}\p{S}])/u;
 const descriptionStart =
   /^[\s\p{Nd}()[\],.;:!?"'“”‘’*_–—-]*(\p{L}\p{M}*(?:\p{L}\p{M}*)+)/u;
+const denominatorStart = /^\s*\/\s*\(?\s*(\p{L}[\p{L}\p{M}]*)/u;
+const functionOperand = /^(?:[\\([{]|\p{Nd}|\p{L}\p{M}*(?![\p{L}\p{M}]))/u;
 const mathFunction =
   /^(?:sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|log|ln|exp|lim|max|min|gcd|lcm|mod|det|dim|ker|deg|arg)$/u;
 const measurementUnit =
@@ -79,7 +81,10 @@ export function remarkPartMath(this: Processor) {
         if (!amount) return ok(next);
 
         const tail = body.slice(amount[0].length);
-        const description = descriptionStart.exec(tail);
+        // A rate such as 20/kg can lead into prose. A numeric denominator,
+        // a single symbolic divisor, or a continuing expression remains math.
+        const denominator = denominatorStart.exec(tail);
+        const description = denominator ?? descriptionStart.exec(tail);
         if (description) {
           const word = description[1];
           const rest = tail.slice(description[0].length);
@@ -95,14 +100,13 @@ export function remarkPartMath(this: Processor) {
           const unit = measurementUnit.test(word);
           const continuation = rest.trimStart();
           const unitFactor = unit && /^\p{L}(?=[_^])/u.test(continuation);
-          if (
-            mathFunction.test(word) ||
-            mathOperator.test(continuation) ||
-            unitFactor
-          ) {
+          const namedFunction =
+            mathFunction.test(word) &&
+            (!denominator || functionOperand.test(continuation));
+          if (namedFunction || mathOperator.test(continuation) || unitFactor) {
             return ok(next);
           }
-          if (!unit || !/^[\s)\]]*$/u.test(rest)) {
+          if ((!unit && !denominator) || !/^[\s)\]]*$/u.test(rest)) {
             return nok(next);
           }
         }

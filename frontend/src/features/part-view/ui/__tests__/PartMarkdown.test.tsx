@@ -351,6 +351,28 @@ it.each([
   ).toEqual(["2x+1=5"]);
 });
 
+it.each([
+  ["compact tariffs", "It costs $20/kg or $30/kg."],
+  ["single-letter rate units", "It costs $20/h or $30/h."],
+  ["spaced tariffs", "It costs $20 / kg or A$ 30 / kg."],
+  ["tariffs with a written denominator", "It costs $20/hour or $30/hour."],
+  [
+    "tariffs with a denominator that is also a math function",
+    "It costs $20/min or $30/min.",
+  ],
+])("preserves %s beside division", (_, prices) => {
+  const { container } = renderMarkdown(
+    `${prices} Solve $20/5=4$. Units: $20/kg$, $20/(sin x)$, and $20/velocity$.`
+  );
+  expect(container.querySelector("p")?.textContent).toContain(prices);
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual(["20/5=4", "20/kg", "20/(sin x)", "20/velocity"]);
+});
+
 it("keeps numeric formulas with units, named functions, grouping and TeX commands", () => {
   const { container } = renderMarkdown(
     String.raw`Use $2 kg $, $2 sin x $, $2 (x+1)$, $2 (theta+1)$, $2 kg·m/s^2$, $2 kg m^{-2}$, $2 \text{per kg}$ and $$20 per 1 kg$$; finish with $x^2$1.`
