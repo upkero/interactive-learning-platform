@@ -374,3 +374,42 @@ test("rapid repeated clicks do not activate a control in the next frame", async 
   await frame.getByRole("button", { name: "Confirm" }).click();
   await expect.poll(events).toEqual([ping, { type: "grasp:state", state: { name: "confirmed", value: true } }]);
 });
+
+test("rapid repeated Next clicks advance only once from the same frame", async ({ page }) => {
+  await openFrame(page);
+  await page.evaluate(() => {
+    const { port } = window as unknown as { port: MessagePort };
+    const program = {
+      version: 2,
+      frames: [
+        { nodes: [{ kind: "heading", text: "First frame" }] },
+        { nodes: [
+          { kind: "heading", text: "Second frame" },
+          { kind: "button", label: "Confirm frame", actions: [{ type: "emit", name: "second-frame", value: true }] },
+        ] },
+        { nodes: [{ kind: "heading", text: "Third frame" }] },
+      ],
+    };
+    port.postMessage({
+      type: "grasp:init", program: JSON.stringify(program), params: {}, mode: "steps",
+      labels: {}, theme: "light", locale: "en",
+    });
+  });
+  const frame = page.frameLocator("iframe");
+  const next = frame.getByRole("button", { name: "Next" });
+  await expect(frame.getByRole("heading")).toHaveText("First frame");
+  await next.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+
+  // Confirm the frame from the worker after both queued clicks have been processed.
+  await frame.getByRole("button", { name: "Confirm frame" }).click();
+  await expect.poll(() => messages(page)).toContainEqual({
+    type: "grasp:state", state: { name: "second-frame", value: true },
+  });
+  await expect(frame.getByRole("heading")).toHaveText("Second frame");
+
+  await next.click();
+  await expect(frame.getByRole("heading")).toHaveText("Third frame");
+});

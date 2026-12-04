@@ -1,6 +1,6 @@
 # Production widget host
 
-## Updating an existing deployment
+## Preparing production configuration
 
 1. Add both settings to the VPS's existing `backend/.env` before running
    `infra/deploy.sh`. Replace `app.grasp.example` with the HTTPS app origin
@@ -28,7 +28,9 @@
      -f infra/compose.yml -f infra/compose.prod.yml config --quiet
    ```
 
-3. If the check succeeds, run `./infra/deploy.sh`. If the bind-mounted proxy
+3. For an update that keeps the current rollout format, run `./infra/deploy.sh`
+   after the check succeeds. For the first JSON v2 rollout, follow the staged
+   procedure below. If the bind-mounted proxy
    config changed during the upgrade, recreate the Nginx container to load
    the updated file.
 
@@ -42,7 +44,7 @@
 
 The production app server in `infra/nginx/grasp.conf` sends
 `Content-Security-Policy: frame-src 'none'`, including on error responses.
-Keep this directive when adapting the proxy to your domains. After deployment,
+Keep this directive until the JSON v2 rollout is ready. With framing disabled,
 check that the live app responds with the header on `/`, app document routes
 served by the release, and the proxy's `/metrics` 404.
 
@@ -52,65 +54,117 @@ curl -sS -D - -o /dev/null https://app.grasp.example/metrics
 ```
 
 The widget-host origin settings prepare the static host while the production
-app continues to block all frames. Before lifting the block, review the
-effective headers and the widget origin's routes and redirects on the real app
-behind a production-like proxy. Verify that a normal code widget renders and
+app continues to block all frames. During the staged rollout, review the
+effective headers and the widget origin's routes and redirects through the
+real proxy before starting generation. Verify that a normal code widget renders and
 that the network and frame navigation restrictions hold in Chromium, Firefox,
 and WebKit, including transitions and redirects on the trusted widget origin.
 Use the reviewed configuration on that app page for widget-render acceptance.
 
-## Enable declarative widgets after acceptance
+## First JSON v2 rollout
 
-Stage the release with migration `0012` and the default
-`WIDGET_ROLLOUT_FORMAT=react-esm`. Existing ESM widgets have a static
-representation on production material pages. Use a staged JSON v2 fixture for
-browser acceptance before enabling the generator.
+Run these commands from the repository root in Bash. Prepare the production
+environment, certificates, and XFS storage as described above. Set
+`WIDGET_APP_ORIGIN` and `WIDGET_PARENT_ORIGINS` before invoking Compose.
+Keep the optional `seed` profile disabled so the widget library starts empty.
 
-Once the deadline checks pass on the target stage in all three engines, add
-only the exact host origin to the app proxy's `frame-src`. Verify the public
-GET responses for a published material and the widget's `host.html` through the
-TLS terminator. Check that the host allows only the intended parent and reject
-navigation and redirects to other origins in the acceptance run.
+1. Select the image tag published by CI. Pause any existing generation worker
+   and scheduler before changing the rollout configuration.
 
-For the first production deployment with an empty widget library, copy the
-following settings from `backend/.env.example` into `backend/.env` and leave
-the optional Compose `seed` profile disabled. It installs ESM demos.
+   ```bash
+   export IMAGE_TAG='<commit-sha>'
+   compose=(docker compose --env-file backend/.env -f infra/compose.yml -f infra/compose.prod.yml)
+   "${compose[@]}" stop worker beat
+   ```
 
-```dotenv
-WIDGET_ROLLOUT_FORMAT=grasp-json
-WIDGET_HOST_ORIGIN=https://widgets.grasp.example
+2. Set both variables in `backend/.env` and replace the example origin with the
+   widget host’s exact HTTPS origin.
+
+   ```dotenv
+   WIDGET_ROLLOUT_FORMAT=grasp-json
+   WIDGET_HOST_ORIGIN=https://widgets.grasp.example
+   ```
+
+   Update the existing directive in the HTTPS app server block in
+   `infra/nginx/grasp.conf` with that same widget origin.
+
+   ```nginx
+   add_header Content-Security-Policy "frame-src https://widgets.grasp.example" always;
+   ```
+
+3. Bring up the services used by the smoke check. The API dependency chain
+   applies migration `0012`. Recreate Nginx to apply the mounted configuration.
+
+   ```bash
+   "${compose[@]}" config --quiet
+   "${compose[@]}" pull
+   "${compose[@]}" up -d api frontend widget-host sandbox grafana
+   "${compose[@]}" up -d --no-deps --force-recreate nginx
+   ```
+
+4. With generation still stopped, verify that the API is live and that the
+   public endpoints use the expected TLS certificates and CSP headers. Use
+   your actual origins in the commands.
+
+   ```bash
+   "${compose[@]}" exec -T api python -c 'from urllib.request import urlopen; print(urlopen("http://127.0.0.1:8000/health/live", timeout=5).read().decode())'
+   curl -fsS -D - -o /dev/null https://app.grasp.example/en/login
+   curl -fsS -D - -o /dev/null https://widgets.grasp.example/host.html
+   ```
+
+   Check that the app's `frame-src` permits only the widget host and the host's
+   `frame-ancestors` permits only the app. For the browser smoke on an empty
+   first deployment, use a separate acceptance database with a published JSON
+   v2 material and the same release and origin policy. The [CI simulation
+   below](#nginx-acceptance-simulation) shows how the fixture is provisioned
+   without starting generation or adding demo data to the production library.
+   Check rendering, interaction, the deadline, and blocking of navigation or
+   redirects to other origins in Chromium, Firefox, and WebKit. Where an
+   older ESM material exists, check its static representation. Record the
+   image SHA, widget-host artifact digest, and screenshots from `/run` and Э6.
+
+5. Start generation and the remaining monitoring services with the verified
+   configuration after the smoke checks pass.
+
+   ```bash
+   "${compose[@]}" up -d worker beat prometheus loki promtail
+   ```
+
+   Compose passes the same rollout format to Э6 and Celery codegen.
+   `deploy.sh` starts the whole stack, including generation. Use the staged
+   commands above when enabling the format for the first time.
+
+### Rollback
+
+Stop the worker and scheduler first. Set `WIDGET_ROLLOUT_FORMAT=react-esm`,
+restore `frame-src 'none'`, and keep migration `0012` applied so published JSON
+artifacts retain their data and can show a static fallback.
+
+```bash
+"${compose[@]}" stop worker beat
+# Apply the environment and Nginx changes above, then recreate the viewers.
+"${compose[@]}" up -d --no-deps frontend
+"${compose[@]}" up -d --no-deps --force-recreate nginx
 ```
 
-In the HTTPS app server block in `infra/nginx/grasp.conf`, set the directive below
-using the same exact HTTPS origin as `WIDGET_HOST_ORIGIN`.
+Leave generation paused until the team explicitly chooses a supported format.
+Starting the worker with `react-esm` creates ESM entries in the library.
+Migration `0012` refuses to downgrade while any JSON v2 program exists.
+Validate any full database restore against the pre-release backup in a
+separate environment.
 
-```nginx
-add_header Content-Security-Policy "frame-src https://widgets.grasp.example" always;
-```
+## Nginx acceptance simulation
 
-Compose uses the format for both the material viewer and Celery codegen. Stop
-the generation worker for the switch, apply the proxy configuration and
-start the frontend and widget host. Verify a staged JSON v2 widget and a
-previously published ESM material, then start the worker with the same
-configuration. Record the deployed image SHA, the widget-host artifact
-digest and the screenshot evidence from `/run` and the material page.
-
-For rollback after JSON widgets have been written, set the format to
-`react-esm`, restore the restrictive frame policy and keep migration
-`0012` applied. Published JSON artifacts remain stored and can use the
-static material fallback while the viewer is disabled. A schema downgrade
-refuses to proceed while any JSON v2 artifact exists. Validate any full
-database restore against the pre-release backup in a separate environment.
-
-The `widget-isolation` CI job also runs the built material page through an
+The `widget-isolation` CI job runs the built material page through an
 Nginx simulation. It loads the production app and widget virtual servers
 with loopback upstreams, its own TLS certificate and the exact loopback
 widget origin in `frame-src`. The app and host headers, widget deadlines and
 redirects are checked on that simulation. Record the real DNS, TLS
 terminator and headers when a deployment becomes available.
 
-The simulated stage seeds a published material in an isolated PostgreSQL
-database and reads it through the real API and Nginx after logging in. The
+The simulated stage runs `tests.support.seed_widget_stage` with
+`frontend/tests/integration/fixtures/widget-stage.json` against its isolated
+PostgreSQL database and reads it through the real API and Nginx after logging in. The
 deadline tests run a bounded workload on the selected Worker and check the
 visible fallback while the page and its neighboring widget still respond.
 The sandbox job captures a reference PNG through the real `/run` endpoint.

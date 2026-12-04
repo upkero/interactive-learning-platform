@@ -204,12 +204,13 @@ class TestPreflightRuntimeIssues:
         )
 
         gen = CodeGenerator.__new__(CodeGenerator)
-        issues = gen._runtime_issues(run, expected_screenshots=3)
+        issues = gen._runtime_issues(run, expected_screenshots=3, declarative=False)
 
         assert len(issues) == 1
         assert issues[0].check_id == "RUNTIME"
         assert issues[0].severity == "blocker"
         assert "SyntaxError" in issues[0].message
+        assert "Fix the TypeScript errors" in issues[0].fix_hint
 
     def test_runtime_issues_from_console_errors(self) -> None:
         """Test that console errors create RUNTIME issue even when ok=True."""
@@ -222,7 +223,7 @@ class TestPreflightRuntimeIssues:
         )
 
         gen = CodeGenerator.__new__(CodeGenerator)
-        issues = gen._runtime_issues(run, expected_screenshots=3)
+        issues = gen._runtime_issues(run, expected_screenshots=3, declarative=False)
 
         assert len(issues) == 1
         assert issues[0].check_id == "RUNTIME"
@@ -240,7 +241,7 @@ class TestPreflightRuntimeIssues:
         )
 
         gen = CodeGenerator.__new__(CodeGenerator)
-        issues = gen._runtime_issues(run, expected_screenshots=3)
+        issues = gen._runtime_issues(run, expected_screenshots=3, declarative=False)
 
         assert len(issues) == 0
 

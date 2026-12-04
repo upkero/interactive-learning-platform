@@ -19,7 +19,7 @@ export type WidgetCommand =
       path: number[];
       value?: WidgetScalar;
     }
-  | { type: "step"; direction: -1 | 1 }
+  | { type: "step"; frameRevision: number; direction: -1 | 1 }
   | { type: "predict"; option: number };
 type Inputs = {
   params: unknown;
@@ -205,6 +205,12 @@ export function createWidgetProgram(raw: string) {
     },
     dispatch(command: WidgetCommand) {
       const events: WidgetEvent[] = [];
+      if (
+        command.type !== "predict" &&
+        command.frameRevision !== frameRevision
+      ) {
+        return { model: model(), events };
+      }
       if (command.type === "step") {
         goTo(
           Math.min(
@@ -220,7 +226,7 @@ export function createWidgetProgram(raw: string) {
         ) {
           answer = command.option;
         }
-      } else if (command.frameRevision === frameRevision) {
+      } else {
         let nodes = program.frames[frame].nodes;
         let node: ProgramNode | undefined;
         for (const index of command.path) {

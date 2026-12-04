@@ -70,6 +70,8 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
     )
     await materials.create(user_id=user, document_id=doc, role=MaterialRole.SHARED)
     (image,) = await images.add_many(doc, [ImageDraft(object_key="img.png", width=100, height=100)])
+    (foreign,) = await images.add_many(uuid4(), [ImageDraft(object_key="other.png", width=100, height=100)])
+    (opaque,) = await images.add_many(doc, [ImageDraft(object_key="opaque.png", width=100, height=100)])
     code = await widgets.create(
         kind=WidgetKind.CODE, compiled_js="export default 1", params={"image_id": str(image.id)}
     )
@@ -77,17 +79,21 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
         kind=WidgetKind.CONFIG,
         primitive_id="graph",
         mode="default",
-        params={"x": 1, "attachment": {"image_id": str(image.id)}},
+        params={"x": 1, "attachment": {"image_id": str(opaque.id)}},
     )
     (part,) = await parts.add_many(
         doc,
         [PartDraft(index=0, title="Page", topic_ids=[], source_markdown="x", token_count=1, quota_period_start=None)],
     )
+    storage = FakeObjectStorageClient()
     original: dict[str, Any] = {
         "schema_version": 1,
         "title": "Page",
         "markdown": "text",
-        "images": {"img": {"image_id": str(image.id)}},
+        "images": {
+            "img": {"image_id": str(image.id)},
+            "foreign": {"image_id": str(foreign.id), "url": "https://expired.invalid/other.png"},
+        },
         "widgets": {
             "w1": {
                 "status": "ready",
@@ -102,6 +108,15 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
                 "title": "Image only",
                 "fallback": {"type": "image", "image_id": str(image.id)},
             },
+            "w4": {
+                "status": "pending",
+                "title": "Foreign fallback",
+                "fallback": {
+                    "type": "image",
+                    "image_id": str(foreign.id),
+                    "url": "https://expired.invalid/other.png",
+                },
+            },
         },
         "quizzes": [
             {
@@ -115,7 +130,13 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
         "answer_keys": {"q": {"correct_id": "a", "explanation": "secret"}},
         "private_pipeline_detail": "must not reach callers",
         "sections": [
-            {"title": "Unmatched", "anchor": "unmatched", "topic_id": None, "source_span": None, "page": None}
+            {
+                "title": "Unmatched",
+                "anchor": "unmatched",
+                "topic_id": None,
+                "source_span": None,
+                "page": None,
+            }
         ],
     }
     parts._parts[part.id] = replace(part, status=PartStatus.PUBLISHED, content=original)
@@ -124,7 +145,7 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
         images=images,
         materials=materials,
         widgets=widgets,
-        storage=FakeObjectStorageClient(),
+        storage=storage,
     )
     details = await service.get(user_id=user, part_id=part.id)
     assert details.content is not None
@@ -136,11 +157,15 @@ async def test_part_content_is_safe_and_resolves_three_directives() -> None:
         "url": public["images"]["img"]["url"],
     }
     assert "url" not in original["widgets"]["w3"]["fallback"]
+    assert public["images"]["foreign"]["url"] is None
+    assert public["widgets"]["w4"]["fallback"]["url"] is None
+    assert original["widgets"]["w4"]["fallback"]["url"] == "https://expired.invalid/other.png"
+    assert storage.presign_get_url_calls == [("images", image.object_key, None)]
     assert public["widgets"]["w1"]["compiled_js"] == "export default 1"
     assert public["widgets"]["w1"]["params"] == {"image_id": str(image.id)}
     assert public["widgets"]["w1"]["labels"] == {"title": "Published label"}
     assert public["widgets"]["w2"]["primitive_id"] == "graph"
-    assert public["widgets"]["w2"]["params"]["attachment"]["url"].startswith("http://storage.local/images/img.png")
+    assert public["widgets"]["w2"]["params"]["attachment"] == {"image_id": str(opaque.id)}
     assert public["quizzes"][0]["options"] == [{"id": "a", "text": "A"}]
     assert "answer_keys" not in public
     assert public["sections"][0]["topic_id"] is None

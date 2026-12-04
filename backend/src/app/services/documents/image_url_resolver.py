@@ -27,8 +27,8 @@ class ImageUrlResolver:
         self._images = image_repository
         self._storage = object_storage
 
-    async def resolve(self, image_ids: Sequence[UUID]) -> dict[UUID, str]:
-        """Presign every image id that still exists; missing ids are skipped.
+    async def resolve(self, image_ids: Sequence[UUID], *, document_id: UUID) -> dict[UUID, str]:
+        """Presign images attached to the specified document.
 
         One repository query, then one local signing per image
         (``presign_get_url`` never touches the network, no to_thread).
@@ -37,4 +37,8 @@ class ImageUrlResolver:
         if not image_ids:
             return {}
         records = await self._images.get_many(list(image_ids))
-        return {record.id: self._storage.presign_get_url(bucket="images", key=record.object_key) for record in records}
+        return {
+            record.id: self._storage.presign_get_url(bucket="images", key=record.object_key)
+            for record in records
+            if record.document_id == document_id
+        }

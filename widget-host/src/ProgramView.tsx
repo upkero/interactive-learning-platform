@@ -69,12 +69,13 @@ function Node({ node, path, frameRevision, send }: { node: WidgetViewNode; path:
 export function ProgramView({ model, send }: { model: WidgetFrameModel; send: (command: WidgetCommand) => void }) {
   const [playing, setPlaying] = useState(false);
   const ru = model.locale.split("-")[0] === "ru";
+  const { frameRevision } = model;
   const canPlay = model.mode === "watch" && model.frame + 1 < model.count;
   useEffect(() => {
     if (!playing || !canPlay) return;
-    const timer = setTimeout(() => send({ type: "step", direction: 1 }), model.intervalMs);
+    const timer = setTimeout(() => send({ type: "step", frameRevision, direction: 1 }), model.intervalMs);
     return () => clearTimeout(timer);
-  }, [playing, canPlay, model.frame, model.intervalMs, send]);
+  }, [playing, canPlay, frameRevision, model.intervalMs, send]);
   useEffect(() => {
     if (!canPlay) setPlaying(false);
   }, [canPlay]);
@@ -82,9 +83,9 @@ export function ProgramView({ model, send }: { model: WidgetFrameModel; send: (c
   return <section className="program-column">
     {model.nodes.map((node, index) => <Node key={`${model.frameRevision}:${index}`} node={node} path={[index]} frameRevision={model.frameRevision} send={send} />)}
     {model.mode === "steps" && model.count > 1 && <div className="program-row">
-      <button type="button" disabled={model.frame === 0} onClick={() => send({ type: "step", direction: -1 })}>{ru ? "Назад" : "Back"}</button>
+      <button type="button" disabled={model.frame === 0} onClick={() => send({ type: "step", frameRevision, direction: -1 })}>{ru ? "Назад" : "Back"}</button>
       <output>{model.frame + 1} / {model.count}</output>
-      <button type="button" disabled={model.frame + 1 === model.count} onClick={() => send({ type: "step", direction: 1 })}>{ru ? "Далее" : "Next"}</button>
+      <button type="button" disabled={model.frame + 1 === model.count} onClick={() => send({ type: "step", frameRevision, direction: 1 })}>{ru ? "Далее" : "Next"}</button>
     </div>}
     {model.mode === "watch" && model.count > 1 && <button type="button" disabled={!canPlay} onClick={() => setPlaying(!playing)}>
       {playing ? (ru ? "Пауза" : "Pause") : (ru ? "Смотреть" : "Play")}

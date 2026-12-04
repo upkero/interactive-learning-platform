@@ -156,6 +156,63 @@ class TestCodeGeneratorBasic:
         assert fake_sandbox.requests[0].source_tsx is None
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("sandbox_ok", "console_errors", "extra_hint"),
+        [
+            (False, ("Invalid node kind",), "Widget program validation or rendering failed"),
+            (True, ("Error resolving an input label",), "Console errors detected"),
+            (True, (), "first frame also renders in the dark theme"),
+        ],
+    )
+    async def test_declarative_retry_request_explains_how_to_fix_the_program(
+        self,
+        generator: CodeGenerator,
+        settings: CodegenSettings,
+        fake_llm: FakeLLMClient,
+        fake_sandbox: FakeSandbox,
+        fake_judge: FakeJudge,
+        sample_request: CodegenRequest,
+        sandbox_ok: bool,
+        console_errors: tuple[str, ...],
+        extra_hint: str,
+    ) -> None:
+        settings.widget_format = "grasp-json"
+        program = {"version": 2, "frames": [{"nodes": [{"kind": "heading", "text": "Test"}]}]}
+        fields = create_valid_widget().model_dump(exclude={"source_tsx"})
+        widget = GeneratedWidgetProgram(widget_program_json=json.dumps(program), **fields)
+        fake_llm._structured = [widget, widget]
+        fake_sandbox.queue_result(
+            SandboxRunResult(
+                ok=sandbox_ok,
+                widget_program=program if sandbox_ok else None,
+                console_errors=console_errors,
+                screenshots_png_base64=("light-1",) if sandbox_ok else (),
+            )
+        )
+        fake_sandbox.queue_result(
+            SandboxRunResult(
+                ok=True,
+                widget_program=program,
+                screenshots_png_base64=("light-1", "light-2", "dark-1"),
+            )
+        )
+        fake_judge.queue_verdict(JudgeVerdict(accept=True, issues=[]))
+
+        result = await generator.generate(sample_request)
+
+        assert result is not None
+        assert result.attempts == 2
+        assert len(fake_llm.requests) == 2
+        retry = fake_llm.requests[1].messages[0].content
+        assert widget.widget_program_json in retry
+        assert "JSON v2 widget grammar" in retry
+        assert "input parameter and label references" in retry
+        assert "first frame renders for every supplied parameter set" in retry
+        assert extra_hint in retry
+        assert "TypeScript" not in retry
+        assert "component" not in retry
+
+    @pytest.mark.asyncio
     async def test_console_error_first_then_accept_on_third(
         self,
         generator: CodeGenerator,

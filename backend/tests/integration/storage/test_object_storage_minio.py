@@ -102,7 +102,7 @@ async def test_image_url_resolver_presigns_stored_image_end_to_end(
 
     try:
         await object_storage.put_object(bucket="images", key=key, data=b"image-bytes", content_type="image/png")
-        url = (await resolver.resolve([record.id]))[record.id]
+        url = (await resolver.resolve([record.id], document_id=document_id))[record.id]
 
         async with httpx.AsyncClient() as client:
             response = await client.get(url)
