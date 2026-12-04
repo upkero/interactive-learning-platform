@@ -236,6 +236,13 @@ jobs:
       - name: Build packages
         run: pnpm -r build
 
+      - name: Publish widget host for sandbox
+        uses: actions/upload-artifact@v4
+        with:
+          name: widget-host-dist
+          path: widget-host/dist
+          if-no-files-found: error
+
   # ---------------------------------------------------------------------------
   # 3. Storybook checks (visual catalogue)
   # ---------------------------------------------------------------------------
@@ -284,6 +291,53 @@ jobs:
           name: storybook-test-report
           path: primitives/playwright-report
           if-no-files-found: warn
+
+  widget-isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @grasp/widget-host exec playwright install --with-deps chromium firefox webkit
+      - name: Build and start the production widget host
+        run: |
+          docker build -f widget-host/Dockerfile -t grasp-widget-host-test .
+          docker run -d --name grasp-widget-host-test -p 4173:80 -e APP_ORIGIN=http://127.0.0.1:4174 -e VITE_PARENT_ORIGINS=http://127.0.0.1:4174 grasp-widget-host-test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/host.html > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs grasp-widget-host-test
+          exit 1
+      - run: pnpm --filter @grasp/widget-host test:e2e
+      - run: pnpm --filter @grasp/widget-host exec playwright test -c parent-csp.config.ts
+      - run: pnpm --filter @grasp/widget-host exec playwright test -c frame-e2e.spec.config.ts
+      - name: Test the material widget preview in three browsers
+        env:
+          NEXT_PUBLIC_ENABLE_WIDGET_PREVIEW: "true"
+          NEXT_PUBLIC_WIDGET_HOST_URL: http://127.0.0.1:4173
+          WIDGET_PREVIEW_APP_URL: http://127.0.0.1:4174
+          WIDGET_PREVIEW_HOST_URL: http://127.0.0.1:4173
+        run: |
+          pnpm --dir frontend exec next dev -H 127.0.0.1 -p 4174 > "$RUNNER_TEMP/widget-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4174/en/login > /dev/null; then break; fi
+            sleep 1
+          done
+          for browser in chromium firefox webkit; do
+            WIDGET_PREVIEW_BROWSER="$browser" node --test frontend/tests/integration/widget-preview.test.mjs || {
+              cat "$RUNNER_TEMP/widget-preview.log"
+              exit 1
+            }
+          done
 
   # ---------------------------------------------------------------------------
   # 4. Docker image builds

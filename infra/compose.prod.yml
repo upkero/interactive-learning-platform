@@ -122,4 +122,7 @@ services:
     image: ghcr.io/${GITHUB_REPOSITORY:-upkero/interactive-learning-platform}/widget-host:${IMAGE_TAG:?IMAGE_TAG must be the commit sha published by CI (required)}
     build: !reset {}
     ports: !reset []
+    environment:
+      APP_ORIGIN: ${WIDGET_APP_ORIGIN:?Set WIDGET_APP_ORIGIN to the HTTPS app origin}
+      VITE_PARENT_ORIGINS: ${WIDGET_PARENT_ORIGINS:?Set WIDGET_PARENT_ORIGINS to allowed HTTPS app origins}
     restart: unless-stopped

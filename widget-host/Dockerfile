@@ -1,12 +1,20 @@
-# Заглушка до реализации Эпика 3.5 (хост изолированных iframe-виджетов).
-# В alpine:3.20 applet httpd отсутствует (вынесен в busybox-extras),
-# поэтому используем busybox:1.36, где httpd есть в базовом комплекте.
-# nginx в prod резолвит upstream на старте, поэтому заглушка обязана
-# реально слушать порт 80, иначе контейнер nginx не поднимется.
-# Раздаём только /www (индексную страницу), а не корень файловой системы.
-FROM busybox:1.36
+FROM node:22-alpine AS build
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY primitives/package.json primitives/package.json
+COPY frontend/package.json frontend/package.json
+COPY sandbox/package.json sandbox/package.json
+COPY widget-host/package.json widget-host/package.json
+RUN pnpm install --frozen-lockfile
+COPY primitives primitives
+COPY widget-host widget-host
+RUN pnpm --filter @grasp/widget-host build
 
-RUN mkdir -p /www && \
-    printf '<!DOCTYPE html><html><body>Grasp widget-host stub</body></html>\n' > /www/index.html
-
-CMD ["httpd", "-f", "-p", "80", "-h", "/www"]
+FROM nginx:1.27-alpine
+RUN apk add --no-cache nodejs
+COPY --from=build /app/widget-host/dist/ /usr/share/nginx/html/
+COPY --from=build /app/widget-host/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY widget-host/src/origin.mjs /usr/local/lib/grasp/src/
+COPY widget-host/scripts/configure-widget-host.mjs /usr/local/lib/grasp/scripts/
+COPY widget-host/nginx/10-configure-widget-host.sh /docker-entrypoint.d/10-configure-widget-host.sh

@@ -140,8 +140,12 @@ services:
     build:
       context: ..
       dockerfile: widget-host/Dockerfile
+    ports: ["127.0.0.1:8081:80"]
+    environment:
+      APP_ORIGIN: ${WIDGET_APP_ORIGIN:-http://localhost:3000}
+      VITE_PARENT_ORIGINS: ${WIDGET_PARENT_ORIGINS:-http://localhost:3000}
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/host.html"]
       interval: 10s
       timeout: 5s
       retries: 10
