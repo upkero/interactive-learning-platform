@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from hashlib import shake_256
 from math import sqrt
+from sys import argv
 from unittest.mock import patch
 
 from src.app.bootstrap import container
@@ -36,4 +37,4 @@ if __name__ == "__main__":
         patch.object(factory, "get_embedder", return_value=FixtureEmbedder()),
         patch.object(container, "_build_docling_parser", return_value=UnavailableDoclingParser()),
     ):
-        celery_app.worker_main()
+        celery_app.worker_main(argv[1:])

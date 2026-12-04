@@ -249,7 +249,7 @@ export function UploadDropzone() {
               document.getElementById(`${id}-${nextTab}-tab`)?.focus();
             }}
           >
-            {t(tab === "file" ? "dropzoneTitle" : "urlLabel")}
+            {t(tab === "file" ? "fileTab" : "urlLabel")}
           </button>
         ))}
       </div>
@@ -274,7 +274,9 @@ export function UploadDropzone() {
               type="file"
               accept=".pdf,.docx,.md"
               onChange={handleFileInputChange}
-              onClick={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+              }}
               disabled={isSubmitting}
               className={styles.fileInput}
               aria-label={t("dropzoneTitle")}

@@ -88,6 +88,7 @@
   },
   "upload": {
     "title": "Загрузка материала",
+    "fileTab": "Из файла",
     "dropzoneTitle": "Перетащите файл сюда или нажмите для выбора",
     "dropzoneHint": "Поддерживаются форматы PDF, DOCX, MD до 50 МБ",
     "urlLabel": "Или вставьте ссылку на Google Docs",

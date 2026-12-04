@@ -74,7 +74,11 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
       page.getByText("You don't have any materials yet.", { exact: false })
     ).toBeVisible();
     await expect(html).toHaveAttribute("data-theme", "system");
-    await expect(html).toHaveCSS("color-scheme", scheme);
+    await expect(html).toHaveCSS("color-scheme", "light dark");
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      scheme === "dark" ? "rgb(25, 20, 24)" : "rgb(252, 247, 249)"
+    );
     await audit("E1-materials");
   });
 

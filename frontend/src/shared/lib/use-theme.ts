@@ -14,18 +14,25 @@ function getThemePreference() {
   return parseThemePreference(document.documentElement.dataset.theme);
 }
 
+function getSystemThemeQuery() {
+  if (typeof window.matchMedia !== "function") return null;
+  return window.matchMedia(SYSTEM_DARK_QUERY);
+}
+
 function subscribeToPreference(notify: () => void) {
   const observer = new MutationObserver(notify);
   observer.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ["data-theme"],
   });
-  return () => observer.disconnect();
+  return () => {
+    observer.disconnect();
+  };
 }
 
 function subscribeToResolvedTheme(notify: () => void) {
   const unsubscribe = subscribeToPreference(notify);
-  const media = window.matchMedia?.(SYSTEM_DARK_QUERY);
+  const media = getSystemThemeQuery();
   media?.addEventListener("change", notify);
   return () => {
     unsubscribe();
@@ -36,7 +43,7 @@ function subscribeToResolvedTheme(notify: () => void) {
 function getResolvedTheme(): ResolvedTheme {
   const preference = getThemePreference();
   if (preference !== "system") return preference;
-  return window.matchMedia?.(SYSTEM_DARK_QUERY).matches ? "dark" : "light";
+  return getSystemThemeQuery()?.matches ? "dark" : "light";
 }
 
 export function useThemePreference() {

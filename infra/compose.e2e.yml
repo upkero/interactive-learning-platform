@@ -55,8 +55,20 @@ services:
 
   storage:
     image: chrislusf/seaweedfs:3.85
-    command: ["server", "-s3", "-ip=storage", "-ip.bind=0.0.0.0", "-dir=/data"]
+    command:
+      - server
+      - -s3
+      - -ip=storage
+      - -ip.bind=0.0.0.0
+      - -dir=/data
+      - -master.volumeSizeLimitMB=32
+      - -volume.max=16
     ports: ["127.0.0.1:${E2E_STORAGE_PORT:-18333}:8333"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
 
   fake-llm:
     image: python:3.12-slim
@@ -76,7 +88,7 @@ services:
       - ./e2e/prepare_storage.py:/e2e/prepare_storage.py:ro
     depends_on:
       db: { condition: service_healthy }
-      storage: { condition: service_started }
+      storage: { condition: service_healthy }
 
   api:
     <<: *backend

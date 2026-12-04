@@ -42,7 +42,9 @@ export function PartView({
     };
     closeOnDesktop();
     desktop.addEventListener("change", closeOnDesktop);
-    return () => desktop.removeEventListener("change", closeOnDesktop);
+    return () => {
+      desktop.removeEventListener("change", closeOnDesktop);
+    };
   }, [drawerOpen]);
   const [headings, setHeadings] = useState<MarkdownHeading[]>([]);
   const fragmentHandledForPart = useRef<string | null>(null);
@@ -202,7 +204,11 @@ export function PartView({
                     <Link
                       href={`/parts/${docPart.id}`}
                       onNavigate={
-                        inDrawer ? () => setDrawerOpen(false) : undefined
+                        inDrawer
+                          ? () => {
+                              setDrawerOpen(false);
+                            }
+                          : undefined
                       }
                       className={`${styles.tocLink} ${docPart.id === partId ? styles.active : ""}`}
                       aria-current={docPart.id === partId ? "page" : undefined}
@@ -232,7 +238,9 @@ export function PartView({
                   href={`#${encodeURIComponent(heading.id)}`}
                   onClick={
                     inDrawer
-                      ? (event) => closeDrawerAtHeading(event, heading.id)
+                      ? (event) => {
+                          closeDrawerAtHeading(event, heading.id);
+                        }
                       : undefined
                   }
                   className={styles.tocLink}
@@ -278,7 +286,9 @@ export function PartView({
       {hasTOC && (
         <Dialog
           isOpen={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
+          onClose={() => {
+            setDrawerOpen(false);
+          }}
           title={t("tocTitle")}
           triggerRef={drawerTriggerRef}
           placement="end"
@@ -314,7 +324,9 @@ export function PartView({
               type="button"
               ref={drawerTriggerRef}
               className={`${styles.tocReopen} ${styles.drawerTrigger}`}
-              onClick={() => setDrawerOpen(true)}
+              onClick={() => {
+                setDrawerOpen(true);
+              }}
               aria-haspopup="dialog"
               aria-expanded={drawerOpen}
             >

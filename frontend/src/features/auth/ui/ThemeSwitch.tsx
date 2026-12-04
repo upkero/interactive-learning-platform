@@ -26,7 +26,9 @@ export function ThemeSwitch() {
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         title={t("title")}
-        onClick={() => setIsOpen(true)}
+        onClick={() => {
+          setIsOpen(true);
+        }}
       >
         <svg
           width="20"
@@ -45,7 +47,9 @@ export function ThemeSwitch() {
         title={t("title")}
         size="sm"
         isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
+        onClose={() => {
+          setIsOpen(false);
+        }}
         triggerRef={triggerRef}
         initialFocusRef={selectedRef}
       >
@@ -58,7 +62,9 @@ export function ThemeSwitch() {
                 type="radio"
                 name={groupName}
                 checked={preference === option}
-                onChange={() => setThemePreference(option)}
+                onChange={() => {
+                  setThemePreference(option);
+                }}
               />
               {t(option)}
             </label>
