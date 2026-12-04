@@ -12,7 +12,7 @@ resolver works with one directive and keeps no state between calls.
 
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from time import perf_counter
 from typing import Any, Protocol, TypeVar
@@ -39,6 +39,13 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 SEARCH_TOP_K = 5
+
+
+@dataclass(frozen=True, slots=True)
+class RerankDecision:
+    choice: WidgetCandidate | None
+    reason: str
+    fits_as_is: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +108,12 @@ class Resolver:
         self._embeddings = embeddings
         self._code_generator = code_generator
 
+    async def rerank(self, directive: MainPassDirective, candidates: Sequence[WidgetCandidate]) -> RerankDecision:
+        verdict = await self._reranker.choose(directive, candidates)
+        if verdict is None:
+            return RerankDecision(None, "No candidates", False)
+        return RerankDecision(self._candidate_by_label(candidates, verdict.choice), verdict.reason, verdict.fits_as_is)
+
     async def resolve(self, request: ResolveRequest) -> ResolveOutcome:
         """Resolve one directive to a WidgetUsage outcome."""
         trace = ResolutionTrace(started_at=perf_counter())
@@ -147,11 +160,11 @@ class Resolver:
                 "rerank",
                 "configure",
                 default=None,
-                action=lambda: self._reranker.choose(directive, candidates),
+                action=lambda: self.rerank(directive, candidates),
             )
             if verdict is not None:
                 trace.reason = verdict.reason
-                candidate = self._candidate_by_label(candidates, verdict.choice)
+                candidate = verdict.choice
                 if candidate is not None:
                     if verdict.fits_as_is:
                         reused = await self._stage(
@@ -211,7 +224,7 @@ class Resolver:
 
     def _candidate_by_label(
         self,
-        candidates: list[WidgetCandidate],
+        candidates: Sequence[WidgetCandidate],
         label: str | None,
     ) -> WidgetCandidate | None:
         """Translate the label of the model into a candidate.

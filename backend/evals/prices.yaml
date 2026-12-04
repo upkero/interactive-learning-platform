@@ -1,0 +1,8 @@
+# USD per million tokens, standard context and 5-minute cache writes.
+checked: '2026-12-04'
+source: https://platform.claude.com/docs/en/about-claude/pricing
+models:
+  claude-haiku-4-5: &haiku [1, 5, 0.10, 1.25]
+  claude-haiku-4-5-20251001: *haiku
+  claude-sonnet-4-6: [3, 15, 0.30, 3.75]
+  claude-sonnet-5-5: [2, 10, 0.20, 2.50]

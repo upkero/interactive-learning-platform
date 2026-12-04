@@ -279,7 +279,8 @@ class ProcessingPipeline:
             )
 
         # Stage 4: publishing (atomic transaction)
-        published = await self._publisher.publish(context, content, widgets, directive_positions)
+        with tracker.stage("publishing"):
+            published = await self._publisher.publish(context, content, widgets, directive_positions)
 
         if not published:
             logger.info("part.skip_publish", extra={"part_id": str(part_id)})
