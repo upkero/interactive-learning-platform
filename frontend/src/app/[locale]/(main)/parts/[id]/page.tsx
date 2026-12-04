@@ -13,7 +13,7 @@ export default async function PartPage({
   const { id } = await params;
   await connection();
   const productionOrigin = getWidgetProductionOrigin(
-    process.env.WIDGET_JSON_ENABLED,
+    process.env.WIDGET_ROLLOUT_FORMAT,
     process.env.WIDGET_HOST_ORIGIN
   );
   return (

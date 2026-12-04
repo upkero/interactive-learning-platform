@@ -60,7 +60,8 @@ export function isHostToWidget(value: unknown): value is HostToWidget {
     (value.type === "grasp:update" ||
       (theme(value.theme) &&
         ((typeof value.code === "string" && !Object.hasOwn(value, "program")) ||
-          (typeof value.program === "string" && !Object.hasOwn(value, "code"))))) &&
+          (typeof value.program === "string" &&
+            !Object.hasOwn(value, "code"))))) &&
     Object.hasOwn(value, "params") &&
     (value.mode === "watch" ||
       value.mode === "steps" ||

@@ -1,13 +1,17 @@
 """Integration test 1.2.5: widget kind CHECK and report uniqueness."""
 
+import asyncio
+from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.contracts.widgets import ReportReason, WidgetKind
+from src.app.contracts.widgets import ReportReason, WidgetFormat, WidgetKind
 from src.app.exceptions.widgets import WidgetConstraintError
 from src.app.models.widget import Widget
 from src.app.repositories.primitive_repository import PrimitiveRepository
@@ -19,6 +23,7 @@ from src.app.services.solver.library.widget_library import WidgetLibrary
 from tests.support.types import SessionFactory
 
 pytestmark = pytest.mark.integration
+_BACKEND = Path(__file__).resolve().parents[3]
 
 # A real primitive row for FK-backed config widget tests: without it the
 # tests would pass only because Postgres checks the kind-fields CHECK
@@ -148,3 +153,22 @@ async def test_raw_duplicate_report_violates_uniqueness(session_factory: Session
         stmt = insert(Report).values(widget_id=widget.id, user_id=user.id, reason="broken")
         with pytest.raises(IntegrityError):
             await session.execute(stmt)
+
+
+async def test_widget_format_downgrade_refuses_to_lose_published_programs(session_factory: SessionFactory) -> None:
+    program = {"version": 2, "frames": [{"nodes": [{"kind": "heading", "text": "Test"}]}]}
+    async with session_factory() as session, session.begin():
+        widget = await WidgetRepository(session).create(
+            kind=WidgetKind.CODE, format=WidgetFormat.GRASP_JSON, format_version=2, widget_program=program
+        )
+    config = Config(str(_BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(_BACKEND / "migrations"))
+    with pytest.raises(DBAPIError, match="Cannot downgrade 0012 while JSON v2 widgets exist"):
+        await asyncio.to_thread(command.downgrade, config, "0011_scoped_generation_progress")
+
+    async with session_factory() as session:
+        assert await session.scalar(text("SELECT version_num FROM alembic_version")) == "0012_widget_program_formats"
+        saved = await WidgetRepository(session).get(widget.id)
+        assert saved is not None
+        assert saved.widget_program == program
+        assert saved.compiled_js is None

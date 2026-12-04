@@ -31,7 +31,7 @@ from src.app.contracts.documents import (
     SourceType,
 )
 from src.app.contracts.quota import LedgerOp
-from src.app.contracts.widgets import UsageStatus, WidgetKind, WidgetUsageDraft
+from src.app.contracts.widgets import UsageStatus, WidgetFormat, WidgetKind, WidgetUsageDraft
 from src.app.core.settings.ingest import IngestSettings
 from src.app.exceptions.tasks import TaskDispatchError
 from src.app.ingest.tokens import get_token_counter
@@ -457,6 +457,42 @@ async def test_published_part_returns_params_for_each_config_widget_slot(
         "empty_slot": {},
         "library_fallback": library_params,
     }
+
+
+async def test_published_part_returns_legacy_and_declarative_artifacts(
+    client: TestClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    document_id = await _new_parsed_document(client, session_factory)
+    program = {"version": 2, "frames": [{"nodes": [{"kind": "heading", "text": "Test"}]}]}
+    async with session_factory() as session, session.begin():
+        part = (await DocumentPartRepository(session).list_by_document(document_id))[0]
+        repo = WidgetRepository(session)
+        legacy = await repo.create(kind=WidgetKind.CODE, source_tsx="old TSX", compiled_js="old ESM")
+        declarative = await repo.create(
+            kind=WidgetKind.CODE, format=WidgetFormat.GRASP_JSON, format_version=2, widget_program=program
+        )
+        slots = {
+            ref: {"status": "ready", "kind": "code", "title": ref, "widget_id": str(widget.id)}
+            for ref, widget in (("legacy", legacy), ("declarative", declarative))
+        }
+        await session.execute(
+            update(DocumentPart)
+            .where(DocumentPart.id == part.id)
+            .values(
+                status=PartStatus.PUBLISHED.value,
+                content={"title": "Page", "markdown": "# Widgets", "widgets": slots},
+            )
+        )
+    response = client.get(f"/api/v1/parts/{part.id}")
+    assert response.status_code == 200, response.text
+    widgets = response.json()["content"]["widgets"]
+    assert widgets["legacy"]["compiled_js"] == "old ESM"
+    assert widgets["legacy"]["mode"] == "steps"
+    assert widgets["legacy"]["widget_program"] is None
+    assert widgets["declarative"]["compiled_js"] is None
+    assert widgets["declarative"]["format"] == "grasp-json"
+    assert widgets["declarative"]["format_version"] == 2
+    assert widgets["declarative"]["widget_program"] == program
 
 
 async def test_corrupt_answer_key_is_internal_error_with_context(

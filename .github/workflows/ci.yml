@@ -382,6 +382,39 @@ jobs:
             }
           done
 
+      - name: Test widget deadlines on the built material page
+        if: ${{ !cancelled() }}
+        env:
+          WIDGET_TEST_PRODUCTION: "true"
+          WIDGET_ROLLOUT_FORMAT: grasp-json
+          WIDGET_HOST_ORIGIN: https://127.0.0.1:4175
+          WIDGET_PREVIEW_APP_URL: http://127.0.0.1:4174
+          WIDGET_PREVIEW_HOST_URL: https://127.0.0.1:4175
+        run: |
+          docker rm -f grasp-widget-host-test
+          docker build -f widget-host/Dockerfile -t grasp-widget-host-production-test .
+          docker run -d --name grasp-widget-host-production-test -p 4173:80 -e APP_ORIGIN=http://127.0.0.1:4174 -e VITE_PARENT_ORIGINS=http://127.0.0.1:4174 grasp-widget-host-production-test
+          pnpm --dir frontend build
+          cp -a frontend/.next/static frontend/.next/standalone/frontend/.next/static
+          HOSTNAME=127.0.0.1 PORT=4176 node frontend/.next/standalone/frontend/server.js > "$RUNNER_TEMP/widget-production.log" 2>&1 &
+          next_pid=$!
+          node frontend/tests/integration/widget-production-proxy.mjs > "$RUNNER_TEMP/widget-proxy.log" 2>&1 &
+          proxy_pid=$!
+          trap 'kill "$next_pid" "$proxy_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4174/en/login > /dev/null; then break; fi
+            sleep 1
+          done
+          failed=0
+          for browser in chromium firefox webkit; do
+            echo "Testing production material page in $browser"
+            WIDGET_PREVIEW_BROWSER="$browser" node --test frontend/tests/integration/widget-preview.test.mjs || failed=1
+          done
+          if [ "$failed" != 0 ]; then
+            cat "$RUNNER_TEMP/widget-production.log" "$RUNNER_TEMP/widget-proxy.log"
+            exit 1
+          fi
+
   # ---------------------------------------------------------------------------
   # 4. Docker image builds
   # ---------------------------------------------------------------------------

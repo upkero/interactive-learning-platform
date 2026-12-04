@@ -314,3 +314,39 @@ for (const stage of ["init", "dispatch"] as const) {
     await expect(neighbor.getByRole("heading")).toHaveText("Count 2");
   });
 }
+
+test("rapid repeated clicks do not activate a control in the next frame", async ({ page }) => {
+  await openFrame(page);
+  await page.evaluate(() => {
+    const { port } = window as unknown as { port: MessagePort };
+    const program = {
+      version: 2,
+      frames: [
+        { nodes: [{ kind: "button", label: "Advance", actions: [{ type: "goto", frame: 1 }] }] },
+        { nodes: [
+          { kind: "button", label: "Confirm", actions: [{ type: "emit", name: "confirmed", value: true }] },
+          { kind: "button", label: "Ping", actions: [{ type: "emit", name: "ping", value: true }] },
+        ] },
+      ],
+    };
+    port.postMessage({
+      type: "grasp:init", program: JSON.stringify(program), params: {}, mode: "steps",
+      labels: {}, theme: "light", locale: "en",
+    });
+  });
+  const frame = page.frameLocator("iframe");
+  await frame.getByRole("button", { name: "Advance" }).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+
+  // A later event confirms that the earlier action reached the worker first.
+  await frame.getByRole("button", { name: "Ping" }).click();
+  const events = async () => (await messages(page)).filter((message) => message.type === "grasp:state");
+  const ping = { type: "grasp:state", state: { name: "ping", value: true } };
+  await expect.poll(events).toContainEqual(ping);
+  expect(await events()).toEqual([ping]);
+
+  await frame.getByRole("button", { name: "Confirm" }).click();
+  await expect.poll(events).toEqual([ping, { type: "grasp:state", state: { name: "confirmed", value: true } }]);
+});

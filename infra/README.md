@@ -58,3 +58,37 @@ behind a production-like proxy. Verify that a normal code widget renders and
 that the network and frame navigation restrictions hold in Chromium, Firefox,
 and WebKit, including transitions and redirects on the trusted widget origin.
 Use the reviewed configuration on that app page for widget-render acceptance.
+
+## Enable declarative widgets after acceptance
+
+Stage the release with migration `0012` and the default
+`WIDGET_ROLLOUT_FORMAT=react-esm`. Existing ESM widgets have a static
+representation on production material pages. Use a staged JSON v2 fixture for
+browser acceptance before enabling the generator.
+
+Once the deadline checks pass on the target stage in all three engines, add
+only the exact host origin to the app proxy's `frame-src`. Verify the public
+GET responses for a published material and the widget's `host.html` through the
+TLS terminator. Check that the host allows only the intended parent and reject
+navigation and redirects to other origins in the acceptance run.
+
+Set both of these in the same release configuration:
+
+```dotenv
+WIDGET_ROLLOUT_FORMAT=grasp-json
+WIDGET_HOST_ORIGIN=https://widgets.grasp.example
+```
+
+Compose uses the format for both the material viewer and Celery codegen. Stop
+the generation worker for the switch, apply the proxy configuration and
+start the frontend and widget host. Verify a staged JSON v2 widget and a
+previously published ESM material, then start the worker with the same
+configuration. Record the deployed image SHA, the widget-host artifact
+digest and the screenshot evidence from `/run` and the material page.
+
+For rollback after JSON widgets have been written, set the format to
+`react-esm`, restore the restrictive frame policy and keep migration
+`0012` applied. Published JSON artifacts remain stored and can use the
+static material fallback while the viewer is disabled. A schema downgrade
+refuses to proceed while any JSON v2 artifact exists. Validate any full
+database restore against the pre-release backup in a separate environment.

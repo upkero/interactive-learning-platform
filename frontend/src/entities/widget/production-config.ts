@@ -1,8 +1,8 @@
 export function getWidgetProductionOrigin(
-  enabled: string | undefined,
+  format: string | undefined,
   configuredOrigin: string | undefined
 ): string | null {
-  if (enabled !== "true" || !configuredOrigin) return null;
+  if (format !== "grasp-json" || !configuredOrigin) return null;
 
   try {
     const url = new URL(configuredOrigin);

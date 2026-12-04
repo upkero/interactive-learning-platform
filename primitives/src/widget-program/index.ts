@@ -13,7 +13,12 @@ import {
 
 export type WidgetEvent = { name: string; value: WidgetScalar };
 export type WidgetCommand =
-  | { type: "control"; path: number[]; value?: WidgetScalar }
+  | {
+      type: "control";
+      frameRevision: number;
+      path: number[];
+      value?: WidgetScalar;
+    }
   | { type: "step"; direction: -1 | 1 }
   | { type: "predict"; option: number };
 type Inputs = {
@@ -35,6 +40,12 @@ export function createWidgetProgram(raw: string) {
   const program = parseProgram(raw);
   const state = new Map(Object.entries(program.variables));
   let frame = 0;
+  let frameRevision = 0;
+  function goTo(next: number) {
+    if (frame === next) return;
+    frame = next;
+    frameRevision += 1;
+  }
   let answer: number | undefined;
   let inputs: Inputs;
 
@@ -130,6 +141,7 @@ export function createWidgetProgram(raw: string) {
       inputs.mode === "predict" ? program.prediction : undefined;
     return {
       frame,
+      frameRevision,
       count: program.frames.length,
       mode: inputs.mode,
       locale: inputs.locale,
@@ -165,7 +177,7 @@ export function createWidgetProgram(raw: string) {
           break;
         }
         case "goto":
-          frame = action.frame;
+          goTo(action.frame);
           break;
         case "emit":
           events.push({ name: action.name, value: value(action.value) });
@@ -194,9 +206,11 @@ export function createWidgetProgram(raw: string) {
     dispatch(command: WidgetCommand) {
       const events: WidgetEvent[] = [];
       if (command.type === "step") {
-        frame = Math.min(
-          program.frames.length - 1,
-          Math.max(0, frame + command.direction)
+        goTo(
+          Math.min(
+            program.frames.length - 1,
+            Math.max(0, frame + command.direction)
+          )
         );
       } else if (command.type === "predict") {
         if (
@@ -206,7 +220,7 @@ export function createWidgetProgram(raw: string) {
         ) {
           answer = command.option;
         }
-      } else {
+      } else if (command.frameRevision === frameRevision) {
         let nodes = program.frames[frame].nodes;
         let node: ProgramNode | undefined;
         for (const index of command.path) {

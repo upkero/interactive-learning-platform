@@ -163,7 +163,8 @@ function WidgetFrameInstance(props: WidgetFrameProps) {
     }
   }, [clearTimer, fail]);
 
-  useEffect(() => {
+  // Install and clean up before iframe load events can start a connection.
+  useLayoutEffect(() => {
     if (!loaded.current)
       timer.current = setTimeout(() => {
         fail("Widget load timeout");

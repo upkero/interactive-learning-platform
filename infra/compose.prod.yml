@@ -65,7 +65,7 @@ services:
   worker:
     environment:
       ENVIRONMENT: production
-      CODEGEN_WIDGET_FORMAT: ${CODEGEN_WIDGET_FORMAT:-react-esm}
+      CODEGEN_WIDGET_FORMAT: ${WIDGET_ROLLOUT_FORMAT:-react-esm}
     image: ghcr.io/${GITHUB_REPOSITORY:-upkero/interactive-learning-platform}/backend:${IMAGE_TAG:?IMAGE_TAG must be the commit sha published by CI (required)}
     build: !reset {}
     ports: !reset []
@@ -110,7 +110,7 @@ services:
 
   frontend:
     environment:
-      WIDGET_JSON_ENABLED: ${WIDGET_JSON_ENABLED:-false}
+      WIDGET_ROLLOUT_FORMAT: ${WIDGET_ROLLOUT_FORMAT:-react-esm}
       WIDGET_HOST_ORIGIN: ${WIDGET_HOST_ORIGIN:-}
     image: ghcr.io/${GITHUB_REPOSITORY:-upkero/interactive-learning-platform}/frontend:${IMAGE_TAG:?IMAGE_TAG must be the commit sha published by CI (required)}
     build: !reset {}

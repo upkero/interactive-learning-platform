@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { scaleBand, scaleLinear } from "d3";
 import type { WidgetCommand, WidgetFrameModel, WidgetViewNode } from "@grasp/primitives/widget-program";
 
-function Node({ node, path, send }: { node: WidgetViewNode; path: number[]; send: (command: WidgetCommand) => void }) {
-  const change = (value?: boolean | string | number) => send({ type: "control", path, value });
+function Node({ node, path, frameRevision, send }: { node: WidgetViewNode; path: number[]; frameRevision: number; send: (command: WidgetCommand) => void }) {
+  const change = (value?: boolean | string | number) => send({ type: "control", frameRevision, path, value });
   switch (node.kind) {
     case "row":
     case "column":
       return <div className={`program-${node.kind}`}>{node.children.map((child, index) =>
-        <Node key={index} node={child} path={[...path, index]} send={send} />)}</div>;
+        <Node key={index} node={child} path={[...path, index]} frameRevision={frameRevision} send={send} />)}</div>;
     case "heading":
       return <h2 data-tone={node.tone}>{node.text}</h2>;
     case "text":
@@ -80,7 +80,7 @@ export function ProgramView({ model, send }: { model: WidgetFrameModel; send: (c
   }, [canPlay]);
   const prediction = model.prediction;
   return <section className="program-column">
-    {model.nodes.map((node, index) => <Node key={index} node={node} path={[index]} send={send} />)}
+    {model.nodes.map((node, index) => <Node key={`${model.frameRevision}:${index}`} node={node} path={[index]} frameRevision={model.frameRevision} send={send} />)}
     {model.mode === "steps" && model.count > 1 && <div className="program-row">
       <button type="button" disabled={model.frame === 0} onClick={() => send({ type: "step", direction: -1 })}>{ru ? "Назад" : "Back"}</button>
       <output>{model.frame + 1} / {model.count}</output>

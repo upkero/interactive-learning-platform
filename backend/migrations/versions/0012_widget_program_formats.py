@@ -42,8 +42,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("LOCK TABLE widgets IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM widgets WHERE format = 'grasp-json') THEN
+                RAISE EXCEPTION 'Cannot downgrade 0012 while JSON v2 widgets exist. Keep the 0012 schema for rollback.';
+            END IF;
+        END
+        $$;
+    """)
     op.drop_constraint("ck_widgets_kind_fields", "widgets", type_="check")
-    # PostgreSQL rejects the old check while program rows exist.
     op.create_check_constraint("ck_widgets_kind_fields", "widgets", _WIDGET_LEGACY_FIELDS)
     op.drop_column("widgets", "widget_program")
     op.drop_column("widgets", "format_version")
