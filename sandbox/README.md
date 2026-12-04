@@ -35,4 +35,5 @@ Checks: `pnpm --filter sandbox test` checks compilation and queue limits;
 job builds the sandbox and worker images, verifies browser screenshots and
 failure recovery, and checks `/health`, rendering, a runtime error, HTTP deadline,
 and recovery through the worker's HTTP adapter on an internal network. It also
-checks that the sandbox cannot reach external HTTPS.
+checks queue overflow with 12 simultaneous requests, reports peak memory under
+the container's cgroup limits, and confirms external HTTPS is unreachable.

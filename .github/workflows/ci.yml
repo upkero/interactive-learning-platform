@@ -283,6 +283,15 @@ jobs:
           docker run --rm --network grasp-sandbox-ci \
             -v "$PWD/backend/tests/support/sandbox_smoke.py:/app/sandbox_smoke.py:ro" \
             --entrypoint python grasp-backend-sandbox-ci /app/sandbox_smoke.py
+          docker exec grasp-sandbox-ci sh -ec '
+            cd /sys/fs/cgroup
+            test "$(cat memory.max)" = 1073741824
+            test "$(cat pids.max)" = 512
+            peak=$(cat memory.peak)
+            echo "Sandbox memory peak: ${peak} bytes"
+            test "$peak" -le 1073741824
+            grep -qx "oom_kill 0" memory.events
+          '
           if docker exec grasp-sandbox-ci curl -fsS --max-time 4 https://example.com; then
             echo 'Sandbox unexpectedly reached the public internet'
             exit 1

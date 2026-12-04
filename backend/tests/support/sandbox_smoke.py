@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import os
+from collections import Counter
 from struct import unpack
 from time import perf_counter
 
@@ -13,6 +14,7 @@ from src.app.exceptions.sandbox import SandboxTimeoutError
 from src.app.sandbox.http_sandbox_client import HttpSandboxClient
 
 WIDGET = "export default function Widget({params}) { return <div>{params.value ?? 'ready'}</div> }"
+QUEUED_WIDGET = "await new Promise(resolve => setTimeout(resolve, 300));\n" + WIDGET
 DEADLINE_SECONDS = 3
 
 
@@ -25,6 +27,27 @@ async def check_pngs(client: HttpSandboxClient, request: SandboxRunRequest, coun
         png = base64.b64decode(image.data_base64)
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
         assert unpack(">II", png[16:24]) == (request.viewport_width, request.viewport_height)
+
+
+async def check_queue(http: httpx.AsyncClient) -> None:
+    payload = {
+        "source_tsx": QUEUED_WIDGET,
+        "param_sets": [{}],
+        "mode": "watch",
+        "labels": {},
+        "locale": "en",
+    }
+    replies = await asyncio.gather(*(http.post("/run", json=payload) for _ in range(12)))
+    statuses = Counter(reply.status_code for reply in replies)
+    assert statuses == {200: 10, 503: 2}, statuses
+    for reply in replies:
+        body = reply.json()
+        if reply.status_code == 503:
+            assert body == {"error": "busy"}, body
+        else:
+            assert body["ok"] and not body["console_errors"], body["console_errors"]
+            assert len(body["screenshots"]) == 2
+    print(f"Worker sandbox smoke: 12 concurrent requests: {dict(sorted(statuses.items()))}")
 
 
 async def main() -> None:
@@ -48,6 +71,7 @@ async def main() -> None:
         assert not result.ok and result.compiled_js is not None
         assert any("boom" in error for error in result.console_errors)
         print("Worker sandbox smoke: 4 PNGs, viewport boundaries, parameterless widgets, runtime error")
+        await check_queue(http)
 
     async with httpx.AsyncClient(base_url=deadline_url, timeout=10) as http:
         client = HttpSandboxClient(client=http)
