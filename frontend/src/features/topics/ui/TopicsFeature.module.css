@@ -55,7 +55,7 @@
 }
 
 .toolbarButton:hover:not(:disabled) {
-  background: var(--g-color-border);
+  background: var(--g-color-primary-light);
   color: var(--g-color-text);
 }
 

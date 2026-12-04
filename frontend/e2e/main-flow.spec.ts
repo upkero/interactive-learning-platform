@@ -21,6 +21,14 @@ async function checkMobileScreen(page: Page, screen: string) {
     )
     .toEqual({ viewport: 360, scrollWidth: 360 });
 
+  await page.evaluate(async () => {
+    const animations = document
+      .getAnimations()
+      .filter(({ effect }) =>
+        Number.isFinite(effect?.getComputedTiming().endTime)
+      );
+    await Promise.allSettled(animations.map(({ finished }) => finished));
+  });
   const { violations } = await new AxeBuilder({ page })
     .withTags(wcagTags)
     .analyze();
@@ -83,13 +91,13 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
   });
 
   await test.step("Switch locales and verify the document language", async () => {
-    await page.getByRole("button", { name: "Switch language" }).click();
+    await page.getByRole("button", { name: /Switch language/ }).click();
     await expect(page).toHaveURL(/\/ru\/materials$/);
     await expect(
       page.getByRole("heading", { name: "Мои материалы" })
     ).toBeVisible();
     await expect(html).toHaveAttribute("lang", "ru");
-    await page.getByRole("button", { name: "Переключить язык" }).click();
+    await page.getByRole("button", { name: /Переключить язык/ }).click();
     await expect(page).toHaveURL(/\/en\/materials$/);
     await expect(
       page.getByRole("heading", { name: "My Materials" })
@@ -115,6 +123,9 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
     await page
       .getByRole("button", { name: "Upload file", exact: true })
       .click();
+    const next = page.getByRole("link", { name: "Next", exact: true });
+    await expect(next).toBeVisible({ timeout: 60_000 });
+    await next.click();
   });
 
   await test.step("E3 · Select one parsed subtopic", async () => {
@@ -127,7 +138,14 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
       name: "Multiplication",
       exact: true,
     });
-    await topic.check();
+    await tree
+      .getByRole("checkbox", { name: "Arithmetic", exact: true })
+      .press("Home");
+    for (let index = 0; index < 3; index++) {
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect(topic).toBeFocused();
+    await page.keyboard.press("Space");
     await expect(topic).toBeChecked();
     const next = page.getByRole("button", { name: "Next", exact: true });
     await expect(next).toBeEnabled();
@@ -181,6 +199,14 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
     await expect(
       widget.getByText("Result: 5 + 5 = 10.", { exact: true })
     ).toBeVisible();
+
+    const report = widget.getByRole("button", { name: "Something wrong?" });
+    await report.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Report a widget issue" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(report).toBeFocused();
   });
 
   if (isMobile) {
@@ -224,7 +250,9 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
     await page
       .getByRole("button", { name: "Check answer", exact: true })
       .click();
-    await expect(page.getByText("Correct!", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("status").getByText("Correct!", { exact: true })
+    ).toBeVisible();
   });
 
   await test.step("Save a theme that overrides the system and survives a reload", async () => {

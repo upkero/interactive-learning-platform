@@ -9,6 +9,7 @@ import styles from "./LocaleSwitch.module.css";
 export function LocaleSwitch() {
   const t = useTranslations("common");
   const locale = useLocale();
+  const localeLabel = locale.toUpperCase();
   const router = useRouter();
   const pathname = usePathname();
   const { pending, changeLocale } = useLocaleTransition();
@@ -28,11 +29,11 @@ export function LocaleSwitch() {
       onClick={toggleLocale}
       disabled={pending}
       className={styles.button}
-      aria-label={t("switchLocale")}
-      title={t("switchLocale")}
+      aria-label={t("switchLocale", { locale: localeLabel })}
+      title={t("switchLocale", { locale: localeLabel })}
     >
       <span className={styles.current} aria-hidden="true">
-        {locale.toUpperCase()}
+        {localeLabel}
       </span>
       <span className={styles.hint} aria-hidden="true">
         {locale === "ru" ? "EN" : "RU"}

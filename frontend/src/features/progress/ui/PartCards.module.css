@@ -68,7 +68,7 @@
 
 .statusPublished {
   background: var(--g-color-success-bg);
-  color: var(--g-color-success-text);
+  color: var(--g-color-text);
   border-color: var(--g-color-success-border);
 }
 

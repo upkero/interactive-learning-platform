@@ -65,7 +65,7 @@ services:
       - -volume.max=16
     ports: ["127.0.0.1:${E2E_STORAGE_PORT:-18333}:8333"]
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/"]
       interval: 2s
       timeout: 3s
       retries: 20

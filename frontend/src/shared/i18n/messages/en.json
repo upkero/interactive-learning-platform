@@ -12,7 +12,7 @@
     "confirm": "Confirm",
     "share": "Share",
     "logout": "Log out",
-    "switchLocale": "Switch language",
+    "switchLocale": "{locale} · Switch language",
     "notFound": "Page not found",
     "notFoundDescription": "The requested page does not exist or has been moved.",
     "goToMaterials": "Go to materials",

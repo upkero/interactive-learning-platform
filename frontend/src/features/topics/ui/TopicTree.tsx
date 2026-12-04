@@ -236,7 +236,6 @@ function TopicNodeItem({
       className={styles.item}
       style={{ "--depth": depth } as React.CSSProperties}
       role="treeitem"
-      aria-labelledby={`${checkboxId}-title`}
       aria-expanded={hasChildren ? isExpanded : undefined}
       data-topic-id={topic.id}
     >
