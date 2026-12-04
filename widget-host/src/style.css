@@ -8,3 +8,10 @@ html, body { margin: 0; padding: 0; }
 .program-column [data-tone="accent"] { color: var(--g-color-accent); }
 .program-column svg { display: block; max-width: 100%; fill: currentColor; }
 .program-column figure { margin: 0; max-width: 100%; }
+
+#root > .program-column {
+  background: var(--g-color-bg);
+  color: var(--g-color-text);
+  color-scheme: light;
+}
+[data-theme="dark"] #root > .program-column { color-scheme: dark; }

@@ -255,6 +255,8 @@ test("declarative program renders and handles state through the iframe channel",
   await expect(frame.getByRole("heading")).toHaveText("Count 1");
   await expect.poll(async () => (await messages(page)).find((message) => message.type === "grasp:state"))
     .toMatchObject({ state: { name: "count", value: 1 } });
+  const lightBackground = await frame.locator(".program-column")
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
   await page.evaluate(() => {
     const { port } = window as unknown as { port: MessagePort };
     port.postMessage({ type: "grasp:theme", theme: "dark" });
@@ -263,6 +265,8 @@ test("declarative program renders and handles state through the iframe channel",
   await expect(frame.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(frame.locator("html")).toHaveAttribute("lang", "ru");
   await expect(frame.getByRole("heading")).toHaveText("Счёт 1");
+  await expect.poll(() => frame.locator(".program-column")
+    .evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(lightBackground);
 });
 
 for (const stage of ["init", "dispatch"] as const) {

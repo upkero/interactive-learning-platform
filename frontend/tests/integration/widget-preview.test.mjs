@@ -318,9 +318,11 @@ test("the built material page rejects a widget redirect to another origin", {
   page.on("response", (response) => {
     if (response.url() === deniedDestination) responses.push(response.status());
   });
-  await page.route(`${widgetOrigin}/host.html`, (route) =>
-    route.fulfill({ status: 302, headers: { location: deniedDestination } })
-  );
+  const headers = { "x-grasp-stage-redirect": "1" };
+  const redirect = await page.request.get(`${widgetOrigin}/host.html`, { headers, maxRedirects: 0 });
+  assert.equal(redirect.status(), 302);
+  assert.equal(redirect.headers().location, deniedDestination);
+  await page.setExtraHTTPHeaders(headers);
   await openPart(page);
   await expect(page.getByRole("note", { name: declarativeTitle }).getByText(unavailableText))
     .toBeVisible({ timeout: 12_000 });

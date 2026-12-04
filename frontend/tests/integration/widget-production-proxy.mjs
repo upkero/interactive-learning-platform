@@ -36,7 +36,11 @@ const app = virtualServer("app", 4174)
   .replace("http://frontend:3000", `http://${host}:4176`)
   .replaceAll("http://api:8000", `http://${host}:4177`);
 const widgets = virtualServer("widgets", 4175)
-  .replace("http://widget-host:80", `http://${host}:4173`);
+  .replace("http://widget-host:80", `http://${host}:4173`)
+  .replace("    location / {", `    location / {
+        if ($http_x_grasp_stage_redirect = "1") {
+            return 302 https://${host}:4174/en/login;
+        }`);
 
 writeFileSync(join(output, "nginx.conf"), `
 daemon off;
