@@ -50,6 +50,25 @@ async function checkText(page: Page) {
   ).toEqual([]);
 }
 
+for (const width of [320, 800]) {
+  test(`coincident points share one marker and retain both labels at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(
+      "/iframe.html?id=primitives-param-plot--coincident-points&viewMode=story"
+    );
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator("[data-point-marker]")).toHaveCount(1);
+    await expect(page.locator("[data-point-marker]")).toHaveText("1");
+    await expect(page.locator("[data-full-point-label]")).toHaveText([
+      "Alpha",
+      "Beta",
+    ]);
+    await checkText(page);
+  });
+}
+
 for (const width of [320, 800])
   for (const unicode of [false, true])
     test(`param-plot: full boundary ${unicode ? "Unicode" : "W"} labels at ${width}px`, async ({

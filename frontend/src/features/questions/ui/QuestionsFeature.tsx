@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { useTranslations } from "next-intl";
 import { useStartGeneration, usePlan } from "@/features/questions/api";
 import { useMe, useUpdatePreferences } from "@/entities/user";
-import { useDocumentStatusGuard } from "@/entities/document";
-import { ApiError, useApiErrorMessage } from "@/shared/api";
+import { getRouteForStep, useDocumentStatusGuard } from "@/entities/document";
+import { ApiError, qk, useApiErrorMessage } from "@/shared/api";
 import { ActionLink, PageShell, Surface } from "@/shared/ui";
 import styles from "./QuestionsFeature.module.css";
 
@@ -38,6 +39,26 @@ const GOALS: { value: Goal; labelKey: string }[] = [
   { value: "understand", labelKey: "goalUnderstand" },
 ];
 
+function getDocumentRecoveryStep(error: unknown): "upload" | "progress" | null {
+  if (
+    !(error instanceof ApiError) ||
+    error.status !== 409 ||
+    error.code !== "document_not_ready"
+  )
+    return null;
+
+  switch (error.details?.status) {
+    case "uploaded":
+    case "parsing":
+    case "failed":
+      return "upload";
+    case "generating":
+      return "progress";
+    default:
+      return null;
+  }
+}
+
 export function QuestionsFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("questions");
   const tTopics = useTranslations("topics");
@@ -45,6 +66,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   const tErrors = useTranslations("errors");
 
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
 
   // Get user preferences for initial form values
@@ -71,6 +93,31 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     currentStep: "questions",
     suspendRedirect: isSubmitting,
   });
+
+  const recoverDocument = useCallback(
+    (step: "upload" | "progress") => {
+      // Refresh the snapshot on the destination without redirecting the current screen twice.
+      void queryClient.invalidateQueries({
+        queryKey: qk.document(documentId),
+        exact: true,
+        refetchType: "none",
+      });
+      router.replace(getRouteForStep(step, documentId));
+    },
+    [documentId, queryClient, router]
+  );
+  const planRecoveryStep =
+    !isSubmitting &&
+    !isLoading &&
+    !error &&
+    !guardRedirected &&
+    planQuery.fetchStatus === "idle"
+      ? getDocumentRecoveryStep(planQuery.error)
+      : null;
+
+  useEffect(() => {
+    if (planRecoveryStep) recoverDocument(planRecoveryStep);
+  }, [planRecoveryStep, recoverDocument]);
 
   const [formOverrides, setFormOverrides] = useState<Partial<FormData>>({});
   const savedAnswers = meQuery.data?.last_answers;
@@ -132,13 +179,18 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         router.replace(`${topicsHref}?error=quota_exceeded&${selectionParam}`);
         return;
       }
+      const step = getDocumentRecoveryStep(error);
+      if (step) {
+        recoverDocument(step);
+        return;
+      }
       setSubmitError(error ?? new Error());
       inFlightRef.current = false;
       setIsSubmitting(false);
     }
   };
 
-  if (guardRedirected) return null;
+  if (guardRedirected || planRecoveryStep) return null;
 
   // Loading state
   if (isLoading) {

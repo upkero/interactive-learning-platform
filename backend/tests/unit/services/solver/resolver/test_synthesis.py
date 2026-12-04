@@ -77,11 +77,12 @@ class RecordingLibrary(WidgetLibrary):
         primitive_id: str | None,
         mode: str | None,
         params: dict[str, Any],
-        source_tsx: str,
-        compiled_js: str,
+        source_tsx: str | None,
+        compiled_js: str | None,
         labels: dict[str, str] | None = None,
         version: int,
         part_id: UUID,
+        widget_program: dict[str, object] | None = None,
     ) -> UUID:
         """Record the saved code widget and return its id."""
         self.saved_code.append(
@@ -91,6 +92,7 @@ class RecordingLibrary(WidgetLibrary):
                 "params": params,
                 "source_tsx": source_tsx,
                 "compiled_js": compiled_js,
+                "widget_program": widget_program,
                 "labels": labels,
                 "version": version,
                 "part_id": part_id,

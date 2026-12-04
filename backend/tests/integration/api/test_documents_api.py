@@ -31,7 +31,7 @@ from src.app.contracts.documents import (
     SourceType,
 )
 from src.app.contracts.quota import LedgerOp
-from src.app.contracts.widgets import UsageStatus, WidgetKind, WidgetUsageDraft
+from src.app.contracts.widgets import UsageStatus, WidgetFormat, WidgetKind, WidgetUsageDraft
 from src.app.core.settings.ingest import IngestSettings
 from src.app.exceptions.tasks import TaskDispatchError
 from src.app.ingest.tokens import get_token_counter
@@ -457,6 +457,61 @@ async def test_published_part_returns_params_for_each_config_widget_slot(
         "empty_slot": {},
         "library_fallback": library_params,
     }
+
+
+async def test_published_part_returns_legacy_and_declarative_artifacts(
+    client: TestClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    container = cast(ApplicationContainer, cast(FastAPI, client.app).state.container)
+    storage = FakeObjectStorageClient()
+    container.__dict__["object_storage"] = storage
+    document_id = await _new_parsed_document(client, session_factory)
+    async with session_factory() as session, session.begin():
+        part = (await DocumentPartRepository(session).list_by_document(document_id))[0]
+        (image,) = await ImageRepository(session).add_many(
+            document_id, [ImageDraft(object_key="figures/preview.png", width=100, height=100)]
+        )
+        program = {
+            "version": 2,
+            "variables": {"image_id": str(image.id)},
+            "frames": [{"nodes": [{"kind": "heading", "text": "Test"}]}],
+        }
+        repo = WidgetRepository(session)
+        legacy = await repo.create(kind=WidgetKind.CODE, source_tsx="old TSX", compiled_js="old ESM")
+        declarative = await repo.create(
+            kind=WidgetKind.CODE, format=WidgetFormat.GRASP_JSON, format_version=2, widget_program=program
+        )
+        slots: dict[str, object] = {
+            ref: {"status": "ready", "kind": "code", "title": ref, "widget_id": str(widget.id)}
+            for ref, widget in (("legacy", legacy), ("declarative", declarative))
+        }
+        slots["image_fallback"] = {
+            "status": "fallback",
+            "title": "Preview image",
+            "fallback": {"type": "image", "image_id": str(image.id)},
+        }
+        await session.execute(
+            update(DocumentPart)
+            .where(DocumentPart.id == part.id)
+            .values(
+                status=PartStatus.PUBLISHED.value,
+                content={"title": "Page", "markdown": "# Widgets", "widgets": slots},
+            )
+        )
+    response = client.get(f"/api/v1/parts/{part.id}")
+    assert response.status_code == 200, response.text
+    widgets = response.json()["content"]["widgets"]
+    assert widgets["legacy"]["compiled_js"] == "old ESM"
+    assert widgets["legacy"]["mode"] == "steps"
+    assert widgets["legacy"]["widget_program"] is None
+    assert widgets["declarative"]["compiled_js"] is None
+    assert widgets["declarative"]["format"] == "grasp-json"
+    assert widgets["declarative"]["format_version"] == 2
+    assert widgets["declarative"]["widget_program"] == program
+    fallback = widgets["image_fallback"]["fallback"]
+    assert fallback["image_id"] == str(image.id)
+    assert fallback["url"].startswith("http://storage.local/images/figures/preview.png")
+    assert storage.presign_get_url_calls == [("images", image.object_key, None)]
 
 
 async def test_corrupt_answer_key_is_internal_error_with_context(

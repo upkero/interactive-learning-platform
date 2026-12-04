@@ -19,7 +19,7 @@ from src.app.contracts.sandbox.run import SandboxRunResult
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
 from src.app.services.solver.codegen.prompts import SEMANTIC_CHECKS, build_judge_system
-from src.app.services.solver.codegen.schemas import DesignCatalog, GeneratedWidget, JudgeIssue, JudgeVerdict
+from src.app.services.solver.codegen.schemas import DesignCatalog, JudgeIssue, JudgeVerdict, WidgetDraft
 
 _SEVERITY_RANK = {"minor": 0, "major": 1, "blocker": 2}
 
@@ -45,7 +45,7 @@ class Judge:
     async def evaluate(
         self,
         request: CodegenRequest,
-        draft: GeneratedWidget,
+        draft: WidgetDraft,
         run: SandboxRunResult,
     ) -> JudgeVerdict:
         """Evaluate a generated widget and return a verdict.
@@ -85,7 +85,7 @@ class Judge:
     def _build_user_content(
         self,
         request: CodegenRequest,
-        draft: GeneratedWidget,
+        draft: WidgetDraft,
         run: SandboxRunResult,
     ) -> tuple[TextPart | ImagePart, ...]:
         """Build the multimodal user message content.
@@ -104,7 +104,7 @@ class Judge:
             f"<source>{request.source_fragment}</source>\n\n"
             f"Mode: {request.mode}\n\n"
             f"<labels>{json.dumps(draft.labels, ensure_ascii=False)}</labels>\n\n"
-            f"<code>\n{draft.source_tsx}\n</code>\n\n"
+            f"<code>\n{draft.artifact_source}\n</code>\n\n"
             f"Screenshots: {screenshot_count} total. "
             f"Light-theme renders first; the last screenshot is the first parameter set in dark theme.\n"
             f"Screenshot numbers: #1 through #{screenshot_count}.\n\n"

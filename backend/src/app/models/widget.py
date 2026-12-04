@@ -17,7 +17,7 @@ class Widget(Base):
 
     Two kinds share this table:
     - config: rendered as a React primitive configuration;
-    - code:   LLM-generated TSX compiled into standalone JS (sandboxed iframe).
+    - code: a declarative program or a legacy compiled React module.
     The CHECK constraint keeps the kind-specific fields consistent.
     """
 
@@ -26,8 +26,19 @@ class Widget(Base):
         CheckConstraint("kind IN ('config', 'code')", name="ck_widgets_kind"),
         CheckConstraint("status IN ('active', 'excluded', 'merged')", name="ck_widgets_status"),
         CheckConstraint(
-            "(kind = 'config' AND primitive_id IS NOT NULL AND mode IS NOT NULL AND params IS NOT NULL) OR "
-            "(kind = 'code' AND source_tsx IS NOT NULL AND compiled_js IS NOT NULL)",
+            """
+            (kind = 'config' AND primitive_id IS NOT NULL AND mode IS NOT NULL AND params IS NOT NULL
+                AND format IS NULL AND format_version IS NULL AND widget_program IS NULL)
+            OR (kind = 'code' AND (
+                (source_tsx IS NOT NULL AND compiled_js IS NOT NULL AND widget_program IS NULL AND (
+                    (format IS NULL AND format_version IS NULL)
+                    OR (format IS NOT DISTINCT FROM 'react-esm' AND format_version IS NOT DISTINCT FROM 1)))
+                OR (format IS NOT DISTINCT FROM 'grasp-json' AND format_version IS NOT DISTINCT FROM 2
+                    AND source_tsx IS NULL AND compiled_js IS NULL
+                    AND jsonb_typeof(widget_program) IS NOT DISTINCT FROM 'object'
+                    AND (widget_program -> 'version') IS NOT DISTINCT FROM '2'::jsonb)
+            ))
+            """,
             name="ck_widgets_kind_fields",
         ),
     )
@@ -40,6 +51,9 @@ class Widget(Base):
     labels: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     source_tsx: Mapped[str | None] = mapped_column(Text)
     compiled_js: Mapped[str | None] = mapped_column(Text)
+    format: Mapped[str | None] = mapped_column(String(16))
+    format_version: Mapped[int | None]
+    widget_program: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     status: Mapped[str] = mapped_column(String(16), server_default="active")
     canonical_id: Mapped[UUID | None] = mapped_column(ForeignKey("widgets.id", ondelete="SET NULL"))
     version: Mapped[int] = mapped_column(server_default="1")

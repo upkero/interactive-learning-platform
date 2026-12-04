@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from src.app.contracts.codegen.request import CodegenRequest
 from src.app.contracts.sandbox.run import SandboxRunResult
-from src.app.services.solver.codegen.schemas import GeneratedWidget, JudgeVerdict
+from src.app.services.solver.codegen.schemas import JudgeVerdict, WidgetDraft
 
 
 class FakeJudge:
@@ -20,7 +20,7 @@ class FakeJudge:
     async def evaluate(
         self,
         request: CodegenRequest,
-        draft: GeneratedWidget,
+        draft: WidgetDraft,
         run: SandboxRunResult,
     ) -> JudgeVerdict:
         if not self._verdicts:

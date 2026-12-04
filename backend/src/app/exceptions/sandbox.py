@@ -48,11 +48,20 @@ class SandboxUnavailableError(SandboxError):
         self.__cause__ = cause
 
 
+class SandboxInvalidRequestError(SandboxError):
+    """The request could not be encoded or was rejected by the sandbox schema."""
+
+    status_code = 400
+    public = False
+    error_code = "sandbox_invalid_request"
+    default_detail = "Sandbox request is invalid."
+
+
 class SandboxTimeoutError(SandboxError):
     """Sandbox execution exceeded the 30-second timeout.
 
-    Raised by HttpSandboxClient when the sandbox does not respond
-    within SANDBOX_TIMEOUT_SECONDS (35 seconds total, including retries).
+    Raised by HttpSandboxClient on an HTTP 504 from the sandbox or a
+    client-side transport timeout.
 
     This indicates the widget took too long to render (possibly an
     infinite loop or extremely heavy computation). The resolver

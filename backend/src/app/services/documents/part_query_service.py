@@ -1,7 +1,6 @@
 """Read accessible published parts without disclosing quiz solutions."""
 
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
 from copy import deepcopy
 from uuid import UUID
 
@@ -36,22 +35,22 @@ def _public_quiz(quiz: dict[str, object]) -> dict[str, object]:
     return result
 
 
-def _collect_image_ids(value: object) -> set[UUID]:
-    """Every ``image_id`` referenced by the content, in one walk."""
-    found: set[UUID] = set()
-    if isinstance(value, dict):
-        raw = value.get("image_id")
-        if raw is not None:
-            with suppress(ValueError):
-                found.add(UUID(str(raw)))
-        # Code parameters are passed unchanged to the host. Their image_id keys are widget data.
-        for key, child in value.items():
-            if key != "params" or value.get("kind") != "code":
-                found |= _collect_image_ids(child)
-    elif isinstance(value, list):
-        for child in value:
-            found |= _collect_image_ids(child)
-    return found
+def _image_references(content: dict[str, object]) -> Iterator[dict[str, object]]:
+    """Yield the image references declared by the published content schema."""
+    images = content.get("images")
+    if isinstance(images, dict):
+        for image in images.values():
+            if isinstance(image, dict):
+                yield image
+
+    widgets = content.get("widgets")
+    if isinstance(widgets, dict):
+        for widget in widgets.values():
+            if not isinstance(widget, dict) or widget.get("status") not in ("pending", "fallback"):
+                continue
+            fallback = widget.get("fallback")
+            if isinstance(fallback, dict) and fallback.get("type") == "image":
+                yield fallback
 
 
 class PartQueryService:
@@ -90,7 +89,7 @@ class PartQueryService:
                 raise ValueError("Invalid quizzes in published content")
             content["quizzes"] = [_public_quiz(quiz) for quiz in quizzes]
             await self._fill_widgets(content, part_id, self._widgets(session), self._usages(session))
-            await self._fill_images(content, self._images(session))
+            await self._fill_images(content, part.document_id, self._images(session))
             return PartDetails(part=part, content=content)
 
     async def _fill_widgets(
@@ -135,6 +134,9 @@ class PartQueryService:
                 mode = widget.mode or directive.get("mode")
                 directive.update(
                     compiled_js=widget.compiled_js,
+                    format=widget.format,
+                    format_version=widget.format_version,
+                    widget_program=widget.widget_program,
                     mode=mode if mode in ("watch", "steps", "predict") else "steps",
                     params=params if params is not None else {},
                     labels=widget.labels if widget.labels is not None else directive.get("labels", {}),
@@ -148,32 +150,26 @@ class PartQueryService:
     async def _fill_images(
         self,
         content: dict[str, object],
+        document_id: UUID,
         images: ImageRepositoryProtocol,
     ) -> None:
-        image_ids = _collect_image_ids(content)
-        if not image_ids:
+        references: dict[UUID, list[dict[str, object]]] = {}
+        for reference in _image_references(content):
+            reference.pop("url", None)
+            try:
+                image_id = UUID(str(reference.get("image_id")))
+            except ValueError:
+                continue
+            references.setdefault(image_id, []).append(reference)
+
+        if not references:
             return
+
         resolver = ImageUrlResolver(image_repository=images, object_storage=self._storage)
-        urls = await resolver.resolve(list(image_ids))
-
-        def replace_images(value: object) -> None:
-            if isinstance(value, dict):
-                raw = value.get("image_id")
-                if raw is not None:
-                    try:
-                        image_id = UUID(str(raw))
-                    except ValueError:
-                        image_id = None
-                    if image_id is not None and image_id in urls:
-                        value["url"] = urls[image_id]
-                for key, child in value.items():
-                    if key != "params" or value.get("kind") != "code":
-                        replace_images(child)
-            elif isinstance(value, list):
-                for child in value:
-                    replace_images(child)
-
-        replace_images(content)
+        urls = await resolver.resolve(list(references), document_id=document_id)
+        for image_id, url in urls.items():
+            for reference in references[image_id]:
+                reference["url"] = url
 
 
 __all__ = ["PartQueryService"]

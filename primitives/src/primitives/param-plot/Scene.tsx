@@ -56,7 +56,16 @@ export function Scene({
   // Keep the compact SVG layout for normal labels; full boundary strings wrap
   // in HTML, where clipping is not hidden by SVG's scrollWidth behavior.
   const width = (label: string) => Array.from(label).length * 15;
+  const pointGroups = Array.from(
+    p.points.reduce((groups, point) => {
+      const group = groups.get(point.x) ?? [];
+      group.push(point);
+      groups.set(point.x, group);
+      return groups;
+    }, new Map<number, typeof p.points>())
+  );
   const useLabelKey =
+    pointGroups.length !== p.points.length ||
     p.curves.some((c) => width(`${c.id}: ${c.label}`) > 410) ||
     p.points.some(
       (v) =>
@@ -113,11 +122,16 @@ export function Scene({
             </g>
           );
         })}
-        {p.points.map((v, i) => (
-          <g key={i}>
-            <path d={`M${x(v.x)} 30V240`} className={styles.edge} />
-            <text x={x(v.x)} y={15} className={styles.label}>
-              {useLabelKey ? i + 1 : v.label}
+        {pointGroups.map(([value, points], i) => (
+          <g key={value}>
+            <path d={`M${x(value)} 30V240`} className={styles.edge} />
+            <text
+              x={x(value)}
+              y={15}
+              className={styles.label}
+              data-point-marker
+            >
+              {useLabelKey ? i + 1 : points[0].label}
             </text>
           </g>
         ))}
@@ -150,11 +164,16 @@ export function Scene({
               className={labelStyles.points}
               aria-label={t(labels, "param-plot.points")}
             >
-              {p.points.map((v, i) => (
-                <li key={i} className={labelStyles.entry}>
-                  <span data-full-point-label>{v.label}</span>
+              {pointGroups.map(([value, points]) => (
+                <li key={value} className={labelStyles.entry}>
+                  {points.map((point, i) => (
+                    <span key={i}>
+                      {i > 0 && ", "}
+                      <span data-full-point-label>{point.label}</span>
+                    </span>
+                  ))}
                   {" (x = "}
-                  {v.x}
+                  {value}
                   {")"}
                 </li>
               ))}

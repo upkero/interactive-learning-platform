@@ -33,6 +33,7 @@ class Sandbox(Protocol):
             console errors, screenshots, and timings.
 
         Raises:
+            SandboxInvalidRequestError: If the request cannot be encoded or is rejected by the service.
             SandboxUnavailableError: If the sandbox service is unreachable.
             SandboxTimeoutError: If execution exceeds the timeout limit.
         """

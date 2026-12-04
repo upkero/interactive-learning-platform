@@ -27,12 +27,12 @@ interface DocumentListProps {
 }
 
 const STATUS_STYLES: Record<MaterialOut["status"], string> = {
-  uploaded: "status-parsing",
-  parsing: "status-parsing",
-  parsed: "status-topics",
-  generating: "status-generating",
-  done: "status-ready",
-  failed: "status-error",
+  uploaded: styles.statusParsing,
+  parsing: styles.statusParsing,
+  parsed: styles.statusTopics,
+  generating: styles.statusGenerating,
+  done: styles.statusReady,
+  failed: styles.statusError,
 };
 
 function getStatusLabel(
@@ -116,12 +116,9 @@ export function DocumentList({
       >
         {Array.from({ length: 5 }).map((_, i) => (
           <div key={i} className={styles.skeletonRow}>
-            <div className={styles.skeletonCell} style={{ width: "30%" }} />
-            <div className={styles.skeletonCell} style={{ width: "15%" }} />
-            <div className={styles.skeletonCell} style={{ width: "20%" }} />
-            <div className={styles.skeletonCell} style={{ width: "15%" }} />
-            <div className={styles.skeletonCell} style={{ width: "10%" }} />
-            <div className={styles.skeletonCell} style={{ width: "10%" }} />
+            {Array.from({ length: 6 }).map((_, column) => (
+              <div key={column} className={styles.skeletonCell} />
+            ))}
           </div>
         ))}
       </div>
@@ -178,30 +175,30 @@ export function DocumentList({
 
   return (
     <div className={styles.tableWrapper}>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th scope="col" className={styles.headerCell}>
+      <table className={styles.table} role="table">
+        <thead className={styles.tableHead} role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" className={styles.headerCell}>
               {t("titleLabel")}
             </th>
-            <th scope="col" className={styles.headerCell}>
+            <th scope="col" role="columnheader" className={styles.headerCell}>
               {t("partsLabel")}
             </th>
-            <th scope="col" className={styles.headerCell}>
+            <th scope="col" role="columnheader" className={styles.headerCell}>
               {t("statusLabel")}
             </th>
-            <th scope="col" className={styles.headerCell}>
+            <th scope="col" role="columnheader" className={styles.headerCell}>
               {t("roleLabel")}
             </th>
-            <th scope="col" className={styles.headerCell}>
+            <th scope="col" role="columnheader" className={styles.headerCell}>
               {t("createdAtLabel")}
             </th>
-            <th scope="col" className={styles.headerCell}>
+            <th scope="col" role="columnheader" className={styles.headerCell}>
               {t("actionsLabel")}
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className={styles.tableBody} role="rowgroup">
           {documents.map((doc) => (
             <DocumentRow
               key={doc.document_id}
@@ -244,7 +241,7 @@ function DocumentRow({ doc, format, renderShareAction }: DocumentRowProps) {
     }
   }
 
-  const statusStyle = STATUS_STYLES[doc.status];
+  const statusStyle = STATUS_STYLES[doc.status] ?? "";
   const route = getMaterialRoute(doc);
   const statusLabel = getStatusLabel(t, doc);
   const roleLabel = getRoleLabel(t, doc);
@@ -257,8 +254,8 @@ function DocumentRow({ doc, format, renderShareAction }: DocumentRowProps) {
   });
 
   return (
-    <tr className={styles.row}>
-      <td className={styles.cell}>
+    <tr className={styles.row} role="row">
+      <td className={`${styles.cell} ${styles.titleCell}`} role="cell">
         {doc.status === "done" ? (
           <button
             type="button"
@@ -275,27 +272,37 @@ function DocumentRow({ doc, format, renderShareAction }: DocumentRowProps) {
         )}
         {openError !== null && <span role="alert">{openErrorMessage}</span>}
       </td>
-      <td className={styles.cell}>
+      <td className={styles.cell} role="cell">
+        <span className={styles.cardLabel} aria-hidden="true">
+          {t("partsLabel")}
+        </span>
         <span className={styles.partsCount}>
           {doc.parts_published}/{doc.parts_total}
         </span>
       </td>
-      <td className={styles.cell}>
-        <span className={`${styles.statusBadge} ${styles[statusStyle]}`}>
+      <td className={styles.cell} role="cell">
+        <span className={styles.cardLabel} aria-hidden="true">
+          {t("statusLabel")}
+        </span>
+        <span className={`${styles.statusBadge} ${statusStyle}`}>
           {statusLabel}
         </span>
       </td>
-      <td className={styles.cell}>
+      <td className={styles.cell} role="cell">
+        <span className={styles.cardLabel} aria-hidden="true">
+          {t("roleLabel")}
+        </span>
         <span className={styles.roleBadge}>{roleLabel}</span>
       </td>
-      <td className={styles.cell}>
+      <td className={styles.cell} role="cell">
+        <span className={styles.cardLabel} aria-hidden="true">
+          {t("createdAtLabel")}
+        </span>
         <time dateTime={doc.updated_at}>{formattedDate}</time>
       </td>
-      <td className={styles.cell}>
-        <div className={styles.actions}>
-          {doc.role === "owner" &&
-            renderShareAction?.(doc.document_id, styles.actionLink, doc.title)}
-        </div>
+      <td className={`${styles.cell} ${styles.actionCell}`} role="cell">
+        {doc.role === "owner" &&
+          renderShareAction?.(doc.document_id, styles.actionLink, doc.title)}
       </td>
     </tr>
   );

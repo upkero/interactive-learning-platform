@@ -7,7 +7,7 @@ import pytest
 
 from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.sandbox.run import SandboxRunRequest
-from src.app.exceptions.sandbox import SandboxTimeoutError, SandboxUnavailableError
+from src.app.exceptions.sandbox import SandboxInvalidRequestError, SandboxTimeoutError, SandboxUnavailableError
 from src.app.sandbox.http_sandbox_client import HttpSandboxClient
 from src.app.services.solver.codegen.schemas import JudgeVerdict
 from tests.support.fakes.codegen import create_sample_request, create_valid_widget
@@ -110,19 +110,42 @@ async def test_invalid_http_response_is_unavailable() -> None:
             await HttpSandboxClient(client=http).run(SandboxRunRequest(source_tsx="code", param_sets=({},)))
 
 
-async def test_sandbox_execution_timeout_preserves_the_failed_run() -> None:
+async def test_sandbox_deadline_response_maps_to_timeout_without_a_retry() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(504, json={"error": "timeout", "timings": {"total_ms": 30_000}})
+
+    async with httpx.AsyncClient(base_url="http://sandbox:3001", transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(SandboxTimeoutError):
+            await HttpSandboxClient(client=http).run(SandboxRunRequest(source_tsx="code"))
+
+    assert len(seen) == 1
+    assert json.loads(seen[0].content)["param_sets"] == [{}]
+
+
+@pytest.mark.parametrize("status", [400, 413])
+async def test_rejected_http_request_maps_to_invalid_input(status: int) -> None:
+    async with httpx.AsyncClient(
+        base_url="http://sandbox:3001", transport=httpx.MockTransport(lambda _: httpx.Response(status))
+    ) as http:
+        with pytest.raises(SandboxInvalidRequestError):
+            await HttpSandboxClient(client=http).run(SandboxRunRequest(source_tsx="code"))
+
+
+async def test_sandbox_widget_error_preserves_the_failed_run() -> None:
     response = {
         "ok": False,
-        "compiled_js": None,
-        "console_errors": ["sandbox execution timed out"],
+        "compiled_js": "code",
+        "console_errors": ["widget failed"],
         "screenshots": [],
-        "timings": {"total_ms": 30_000},
+        "timings": {"total_ms": 24},
     }
     async with httpx.AsyncClient(
-        base_url="http://sandbox:3001",
-        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=response)),
+        base_url="http://sandbox:3001", transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response))
     ) as http:
-        result = await HttpSandboxClient(client=http).run(SandboxRunRequest(source_tsx="code", param_sets=({},)))
+        result = await HttpSandboxClient(client=http).run(SandboxRunRequest(source_tsx="code"))
 
     assert not result.ok
-    assert result.console_errors == ("sandbox execution timed out",)
+    assert result.console_errors == ("widget failed",)

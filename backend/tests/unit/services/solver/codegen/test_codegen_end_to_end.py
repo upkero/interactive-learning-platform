@@ -77,6 +77,30 @@ class TestCodegenEndToEnd:
     """Story 2.5 acceptance flow: console error -> judge reject -> accept."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("source", ["", " \n\t"])
+    async def test_empty_source_is_retried_before_sandbox(self, source: str) -> None:
+        draft = create_valid_widget()
+        empty_draft = GeneratedWidget.model_validate({**draft.model_dump(), "source_tsx": source})
+        llm = FakeLLMClient(structured=[empty_draft, draft, JudgeVerdict(accept=True)])
+        sandbox = FakeSandbox([_clean_run()])
+        catalog = create_sample_catalog()
+        generator = CodeGenerator(
+            llm=llm,
+            sandbox=sandbox,
+            judge=Judge(llm=llm, catalog=catalog),
+            catalog=catalog,
+            settings=create_settings(),
+            decisions=create_decision_log(RecordingMetricsCollector()),
+        )
+
+        result = await generator.generate(create_sample_request())
+
+        assert result is not None and result.attempts == 2
+        assert [request.purpose for request in llm.requests] == ["codegen", "codegen", "judge"]
+        assert "EMPTY_SOURCE" in llm.requests[1].messages[0].content
+        assert [request.source_tsx for request in sandbox.requests] == [draft.source_tsx]
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("stage", ["codegen", "judge"])
     async def test_truncated_response_uses_one_attempt_and_recovers(
         self, stage: Literal["codegen", "judge"], caplog: pytest.LogCaptureFixture

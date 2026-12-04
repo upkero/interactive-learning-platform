@@ -1,7 +1,7 @@
 """Pydantic response schemas for code generation.
 
 Defines the response structures for LLM calls:
-- GeneratedWidget: Output from the generator (TSX + JSON metadata)
+- GeneratedWidget and GeneratedWidgetProgram: legacy TSX and declarative outputs
 - JudgeIssue: Issue identified by the judge
 - JudgeVerdict: Verdict from the judge with acceptance status
 - DesignCatalog: Design-system catalog used by the prompts
@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
@@ -26,18 +26,16 @@ DEFAULT_DESIGN_CATALOG_PATH: Path = _BACKEND_ROOT / "resources" / "catalog.json"
 type IssueSeverity = Literal["blocker", "major", "minor"]
 
 
-class GeneratedWidget(BaseModel, extra="forbid"):
-    """Generated widget output from the LLM.
+class _GeneratedWidgetMetadata(BaseModel, extra="forbid"):
+    """Parameter and localization metadata shared by both generator formats.
 
     Attributes:
-        source_tsx: The generated React component in TSX format.
         params_schema_json: JSON Schema definition for widget parameters.
         usage_params_json: Parameters for this specific intent (must validate against params_schema).
         extra_param_sets_json: 0-2 additional parameter sets for testing (must validate against params_schema).
         labels_json: Record of string keys to label texts in the response locale.
     """
 
-    source_tsx: str = Field(description="Generated React component in TSX format")
     params_schema_json: str = Field(description="JSON Schema for params validation")
     usage_params_json: str = Field(description="Params for this intent, validates against schema")
     extra_param_sets_json: str = Field(description="0-2 extra param sets for testing, validates against schema")
@@ -69,7 +67,7 @@ class GeneratedWidget(BaseModel, extra="forbid"):
         return v
 
     @model_validator(mode="after")
-    def validate_payloads(self) -> GeneratedWidget:
+    def validate_payloads(self) -> Self:
         """Validate usage params, extra param sets and labels against the schema."""
         schema = json.loads(self.params_schema_json)
         usage_params = self._parse_object(self.usage_params_json, "usage_params_json")
@@ -148,6 +146,29 @@ class GeneratedWidget(BaseModel, extra="forbid"):
     def param_sets_for_prompt(self) -> list[str]:
         """JSON texts of all parameter sets, for the judge prompt."""
         return [json.dumps(param_set, ensure_ascii=False) for param_set in self.param_sets()]
+
+
+class GeneratedWidget(_GeneratedWidgetMetadata):
+    """Legacy React component in TSX format."""
+
+    source_tsx: str = Field(description="Generated React component in TSX format")
+
+    @property
+    def artifact_source(self) -> str:
+        return self.source_tsx
+
+
+class GeneratedWidgetProgram(_GeneratedWidgetMetadata):
+    """Declarative widget program encoded as JSON text in the LLM output."""
+
+    widget_program_json: str = Field(description="JSON text containing a single Grasp widget program, version 2")
+
+    @property
+    def artifact_source(self) -> str:
+        return self.widget_program_json
+
+
+type WidgetDraft = GeneratedWidget | GeneratedWidgetProgram
 
 
 class JudgeIssue(BaseModel, extra="forbid"):
@@ -291,17 +312,19 @@ class CodegenResult:
     """Result of a successful code generation attempt.
 
     Attributes:
-        draft: The generated widget with TSX source and metadata.
-        compiled_js: The compiled JavaScript from the sandbox (None if not run).
+        draft: The generated widget with its artifact and metadata.
+        compiled_js: The compiled JavaScript for a legacy React widget.
         attempts: Number of attempts made (1-indexed).
         verdict: The judge's verdict for the accepted attempt.
         screenshots_png_base64: Screenshots of the accepted attempt. The
             resolver (story 2.4) needs one of them to describe the new widget
             for the search index.
+        widget_program: The validated declarative artifact for a JSON widget.
     """
 
-    draft: GeneratedWidget
+    draft: WidgetDraft
     compiled_js: str | None
     attempts: int
     verdict: JudgeVerdict
     screenshots_png_base64: tuple[str, ...] = ()
+    widget_program: dict[str, object] | None = None
