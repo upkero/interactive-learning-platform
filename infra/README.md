@@ -72,11 +72,20 @@ GET responses for a published material and the widget's `host.html` through the
 TLS terminator. Check that the host allows only the intended parent and reject
 navigation and redirects to other origins in the acceptance run.
 
-Set both of these in the same release configuration:
+For the first production deployment with an empty widget library, copy the
+following settings from `backend/.env.example` into `backend/.env` and leave
+the optional Compose `seed` profile disabled. It installs ESM demos.
 
 ```dotenv
 WIDGET_ROLLOUT_FORMAT=grasp-json
 WIDGET_HOST_ORIGIN=https://widgets.grasp.example
+```
+
+In the HTTPS app server block in `infra/nginx/grasp.conf`, set the directive below
+using the same exact HTTPS origin as `WIDGET_HOST_ORIGIN`.
+
+```nginx
+add_header Content-Security-Policy "frame-src https://widgets.grasp.example" always;
 ```
 
 Compose uses the format for both the material viewer and Celery codegen. Stop
