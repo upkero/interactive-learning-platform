@@ -1,6 +1,7 @@
 """Preflight validation for generated TSX code.
 
 Detects obvious issues before running the sandbox:
+- empty source
 - disallowed imports
 - forbidden tokens (fetch, eval, etc.)
 - size limits
@@ -54,6 +55,16 @@ def preflight(source_tsx: str, max_bytes: int = 20 * 1024) -> tuple[CodegenIssue
     Returns:
         Issues found; an empty tuple means the code passed the preflight.
     """
+    if not source_tsx.strip():
+        return (
+            CodegenIssue(
+                check_id="EMPTY_SOURCE",
+                severity="blocker",
+                message="The generated widget source is empty.",
+                fix_hint="Return the complete TSX component with a default export.",
+            ),
+        )
+
     issues: list[CodegenIssue] = []
 
     utf8_size = len(source_tsx.encode("utf-8"))
