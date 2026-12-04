@@ -27,12 +27,15 @@ function getClientOrigin() {
 }
 
 function getPreviewOrigin(appOrigin: string | null) {
-  if (!appOrigin || !isLoopbackHostname(new URL(appOrigin).hostname)) return null;
+  if (!appOrigin || !isLoopbackHostname(new URL(appOrigin).hostname))
+    return null;
   const previewOrigin = getWidgetPreviewOrigin();
   return previewOrigin === appOrigin ? null : previewOrigin;
 }
 
-function serializedProgram(program: CodeWidget["widget_program"]): string | null {
+function serializedProgram(
+  program: CodeWidget["widget_program"]
+): string | null {
   if (!program || Array.isArray(program) || program.version !== 2) return null;
   try {
     const data = JSON.stringify(program);
@@ -40,7 +43,8 @@ function serializedProgram(program: CodeWidget["widget_program"]): string | null
       data &&
       data.length <= MAX_PROGRAM_BYTES &&
       new TextEncoder().encode(data).length <= MAX_PROGRAM_BYTES
-    ) return data;
+    )
+      return data;
   } catch {
     // The host rejects invalid JSON, and the viewer can show the fallback.
   }
@@ -77,6 +81,7 @@ export function CodeWidgetFrame({
     fallback,
   } as const;
 
+  const legacyFormat = widget.format == null || widget.format === "react-esm";
   if (widget.format === "grasp-json") {
     const widgetsOrigin = productionOrigin ?? previewOrigin;
     if (
@@ -86,7 +91,8 @@ export function CodeWidgetFrame({
       widget.format_version !== 2 ||
       widget.compiled_js != null ||
       !program
-    ) return fallback;
+    )
+      return fallback;
     return (
       <WidgetFrame
         {...frameInputs}
@@ -98,11 +104,12 @@ export function CodeWidgetFrame({
 
   if (
     !previewOrigin ||
-    (widget.format !== undefined && widget.format !== "react-esm") ||
-    (widget.format_version !== undefined && widget.format_version !== 1) ||
+    !legacyFormat ||
+    (widget.format_version != null && widget.format_version !== 1) ||
     widget.widget_program != null ||
     !widget.compiled_js?.trim()
-  ) return fallback;
+  )
+    return fallback;
   if (widget.compiled_js.startsWith(WIDGET_PROGRAM_PREFIX)) {
     if (!isWidgetProgram(widget.compiled_js)) return fallback;
     return (

@@ -187,3 +187,110 @@ test("updates sent while the module imports reach the initial render", async ({ 
   await expect(page.frameLocator('iframe').locator('#late')).toHaveText('latest:updated:steps');
   await expect(page.frameLocator('iframe').locator('html')).toHaveAttribute('lang', 'ru');
 });
+
+test("declarative program renders and handles state through the iframe channel", async ({ page }) => {
+  await openFrame(page);
+  await page.evaluate(() => {
+    const { port } = window as unknown as { port: MessagePort };
+    const program = {
+      version: 2,
+      variables: { count: 0 },
+      frames: [{ nodes: [
+        { kind: "heading", text: { key: "count", fallback: "Count {n}", values: { n: { state: "count" } } } },
+        { kind: "button", label: "Increment", actions: [
+          { type: "add", state: "count", value: 1 },
+          { type: "emit", name: "count", value: { state: "count" } },
+        ] },
+      ] }],
+    };
+    port.postMessage({
+      type: "grasp:init", program: JSON.stringify(program), params: {}, mode: "steps",
+      labels: {}, theme: "light", locale: "en",
+    });
+  });
+  const frame = page.frameLocator("iframe");
+  await expect(frame.getByRole("heading")).toHaveText("Count 0");
+  await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:ready")).toBe(true);
+  await frame.getByRole("button", { name: "Increment" }).click();
+  await expect(frame.getByRole("heading")).toHaveText("Count 1");
+  await expect.poll(async () => (await messages(page)).find((message) => message.type === "grasp:state"))
+    .toMatchObject({ state: { name: "count", value: 1 } });
+  await page.evaluate(() => {
+    const { port } = window as unknown as { port: MessagePort };
+    port.postMessage({ type: "grasp:theme", theme: "dark" });
+    port.postMessage({ type: "grasp:update", params: {}, mode: "steps", labels: { count: "Счёт {n}" }, locale: "ru" });
+  });
+  await expect(frame.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(frame.locator("html")).toHaveAttribute("lang", "ru");
+  await expect(frame.getByRole("heading")).toHaveText("Счёт 1");
+});
+
+for (const stage of ["init", "dispatch"] as const) {
+  test(`declarative worker deadline during ${stage} leaves a neighboring widget responsive`, async ({ page }, testInfo) => {
+    await page.addInitScript(({ host, stage }) => {
+      if (location.href !== `${host}#stalled`) return;
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        override postMessage(message: { type: string }, options?: StructuredSerializeOptions): void {
+          if (message.type !== stage) super.postMessage(message, options);
+        }
+        override terminate(): void {
+          document.documentElement.dataset.workerTerminated = "true";
+          super.terminate();
+        }
+      };
+    }, { host, stage });
+    await page.goto("/");
+    await page.evaluate(async ({ host, stage }) => {
+      const program = JSON.stringify({
+        version: 2,
+        variables: { count: 0 },
+        frames: [{ nodes: [
+          { kind: "heading", text: { key: "count", fallback: "Count {n}", values: { n: { state: "count" } } } },
+          { kind: "button", label: "Increment", actions: [{ type: "add", state: "count", value: 1 }] },
+        ] }],
+      });
+      const entry = async (id: string) => {
+        const iframe = document.createElement("iframe");
+        iframe.id = id;
+        iframe.sandbox.add("allow-scripts");
+        iframe.src = `${host}#${id}`;
+        await new Promise<void>((resolve) => {
+          iframe.onload = () => resolve();
+          document.body.append(iframe);
+        });
+        const channel = new MessageChannel();
+        channel.port1.onmessage = ({ data }) => {
+          if (data.type === "grasp:connected") {
+            if (id === "stalled" && stage === "init") iframe.dataset.started = String(performance.now());
+            channel.port1.postMessage({
+              type: "grasp:init", program, params: {}, mode: "steps", labels: {}, theme: "light", locale: "en",
+            });
+          }
+          if (data.type === "grasp:error" && iframe.dataset.started) {
+            iframe.dataset.elapsed = String(performance.now() - Number(iframe.dataset.started));
+            iframe.dataset.error = data.message;
+          }
+        };
+        iframe.contentWindow?.postMessage({ type: "grasp:connect" }, "*", [channel.port2]);
+      };
+      await Promise.all([entry("stalled"), entry("neighbor")]);
+    }, { host, stage });
+    const stalled = page.locator("#stalled");
+    if (stage === "dispatch") {
+      await page.frameLocator("#stalled").getByRole("button", { name: "Increment" }).click();
+      await stalled.evaluate((frame) => { frame.dataset.started = String(performance.now()); });
+    }
+    const neighbor = page.frameLocator("#neighbor");
+    await neighbor.getByRole("button", { name: "Increment" }).click();
+    await expect(neighbor.getByRole("heading")).toHaveText("Count 1");
+    await expect(stalled).toHaveAttribute("data-error", "Widget execution timeout", { timeout: 5_000 });
+    const elapsed = Number(await stalled.getAttribute("data-elapsed"));
+    expect(elapsed).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThanOrEqual(5_000);
+    testInfo.annotations.push({ type: "worker-deadline-ms", description: elapsed.toFixed(1) });
+    await expect(page.frameLocator("#stalled").locator("html")).toHaveAttribute("data-worker-terminated", "true");
+    await neighbor.getByRole("button", { name: "Increment" }).click();
+    await expect(neighbor.getByRole("heading")).toHaveText("Count 2");
+  });
+}

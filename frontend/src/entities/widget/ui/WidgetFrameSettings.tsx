@@ -19,7 +19,9 @@ function subscribeTheme(notify: () => void) {
     attributes: true,
     attributeFilter: ["data-theme"],
   });
-  return () => observer.disconnect();
+  return () => {
+    observer.disconnect();
+  };
 }
 
 function getTheme(): WidgetTheme {

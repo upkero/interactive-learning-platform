@@ -135,6 +135,9 @@ class PartQueryService:
                 mode = widget.mode or directive.get("mode")
                 directive.update(
                     compiled_js=widget.compiled_js,
+                    format=widget.format,
+                    format_version=widget.format_version,
+                    widget_program=widget.widget_program,
                     mode=mode if mode in ("watch", "steps", "predict") else "steps",
                     params=params if params is not None else {},
                     labels=widget.labels if widget.labels is not None else directive.get("labels", {}),

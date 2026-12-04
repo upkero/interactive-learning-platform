@@ -55,7 +55,11 @@ const set = z.strictObject({
 const add = set.extend({ type: z.literal("add") });
 const goTo = z.strictObject({
   type: z.literal("goto"),
-  frame: z.number().int().min(0).max(MAX_FRAMES - 1),
+  frame: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_FRAMES - 1),
 });
 const emit = z.strictObject({ type: z.literal("emit"), name: key, value });
 export type ProgramAction =
@@ -83,7 +87,7 @@ const action: z.ZodType<ProgramAction> = z.lazy(() =>
       right: value,
       then: actions,
     }),
-  ]),
+  ])
 );
 const actions = z.array(action).max(MAX_ACTIONS_PER_CONTROL);
 
@@ -134,7 +138,10 @@ const slider = z.strictObject({
 const choice = z.strictObject({
   kind: z.literal("choice"),
   ...inputFields,
-  options: z.array(z.strictObject({ value: label, label: text })).min(2).max(MAX_OPTIONS),
+  options: z
+    .array(z.strictObject({ value: label, label: text }))
+    .min(2)
+    .max(MAX_OPTIONS),
 });
 const scene = z.strictObject({
   kind: z.literal("scene"),
@@ -179,7 +186,7 @@ const node: z.ZodType<ProgramNode> = z.lazy(() =>
     choice,
     scene,
     chart,
-  ]),
+  ])
 );
 
 const programSchema = z.strictObject({
@@ -221,7 +228,8 @@ function enforceStructure(root: unknown): void {
         throw new Error("Widget program exceeds the structural limits");
       }
       for (const [name, nested] of entries) {
-        if (reservedKeys.has(name)) throw new Error("Invalid widget field name");
+        if (reservedKeys.has(name))
+          throw new Error("Invalid widget field name");
         pending.push({ value: nested, depth: current.depth + 1 });
       }
     }
@@ -243,7 +251,8 @@ function checkReferences(program: WidgetProgram): void {
   };
   const checkText = (content: ProgramText) => {
     if (typeof content !== "string") {
-      for (const source of Object.values(content.values ?? {})) valueType(source);
+      for (const source of Object.values(content.values ?? {}))
+        valueType(source);
     }
   };
   const checkActions = (list: readonly ProgramAction[]) => {
@@ -261,7 +270,10 @@ function checkReferences(program: WidgetProgram): void {
           }
           break;
         case "add":
-          if (stateType(action.state) !== "number" || valueType(action.value) !== "number") {
+          if (
+            stateType(action.state) !== "number" ||
+            valueType(action.value) !== "number"
+          ) {
             throw new Error("Widget arithmetic requires numeric values");
           }
           break;
@@ -276,7 +288,10 @@ function checkReferences(program: WidgetProgram): void {
         case "if": {
           const left = valueType(action.left);
           const right = valueType(action.right);
-          if (left !== right || (action.operator !== "eq" && left !== "number")) {
+          if (
+            left !== right ||
+            (action.operator !== "eq" && left !== "number")
+          ) {
             throw new Error("Widget comparison operand types are incompatible");
           }
           pending.push(...action.then);
@@ -308,7 +323,10 @@ function checkReferences(program: WidgetProgram): void {
       case "choice":
         checkText(current.label);
         checkActions(current.actions ?? []);
-        if (current.kind === "toggle" && stateType(current.state) !== "boolean") {
+        if (
+          current.kind === "toggle" &&
+          stateType(current.state) !== "boolean"
+        ) {
           throw new Error("Widget toggle requires boolean state");
         }
         if (current.kind === "slider") {
@@ -327,7 +345,9 @@ function checkReferences(program: WidgetProgram): void {
           if (
             stateType(current.state) !== "string" ||
             new Set(values).size !== values.length ||
-            !current.options.some((option) => option.value === program.variables[current.state])
+            !current.options.some(
+              (option) => option.value === program.variables[current.state]
+            )
           ) {
             throw new Error("Invalid widget choice options or state");
           }
@@ -349,21 +369,27 @@ function checkReferences(program: WidgetProgram): void {
         for (const point of current.values) {
           graphItems++;
           if (typeof point.x !== xType || valueType(point.y) !== "number") {
-            throw new Error("Widget chart requires a consistent axis and numeric values");
+            throw new Error(
+              "Widget chart requires a consistent axis and numeric values"
+            );
           }
         }
         break;
       }
     }
-    if (graphItems > MAX_GRAPH_ITEMS) throw new Error("Widget graph exceeds its item limit");
+    if (graphItems > MAX_GRAPH_ITEMS)
+      throw new Error("Widget graph exceeds its item limit");
   }
 
-  for (const frame of program.frames) frame.nodes.forEach((current) => visit(current, 1));
+  for (const frame of program.frames)
+    frame.nodes.forEach((current) => visit(current, 1));
   if (program.prediction) {
     checkText(program.prediction.question);
     checkText(program.prediction.explanation);
     program.prediction.options.forEach((option) => checkText(option.label));
-    if (program.prediction.options.filter((option) => option.correct).length !== 1) {
+    if (
+      program.prediction.options.filter((option) => option.correct).length !== 1
+    ) {
       throw new Error("Widget prediction must have exactly one correct option");
     }
   }
@@ -371,14 +397,15 @@ function checkReferences(program: WidgetProgram): void {
 
 export function isSliderValue(
   value: unknown,
-  range: { min: number; max: number; step: number },
+  range: { min: number; max: number; step: number }
 ): value is number {
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||
     value < range.min ||
     value > range.max
-  ) return false;
+  )
+    return false;
   const offset = (value - range.min) / range.step;
   return Math.abs(offset - Math.round(offset)) <= 1e-7;
 }
@@ -401,7 +428,9 @@ export function parseProgram(raw: string): WidgetProgram {
   const result = programSchema.safeParse(document);
   if (!result.success) {
     const path = result.error.issues[0]?.path.join(".");
-    throw new Error(path ? `Invalid widget program field: ${path}` : "Invalid widget program");
+    throw new Error(
+      path ? `Invalid widget program field: ${path}` : "Invalid widget program"
+    );
   }
   checkReferences(result.data);
   return result.data;
@@ -411,6 +440,8 @@ export function isScalar(value: unknown): value is WidgetScalar {
   return (
     typeof value === "boolean" ||
     (typeof value === "string" && value.length <= MAX_TEXT_LENGTH) ||
-    (typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= MAX_SCALAR_NUMBER)
+    (typeof value === "number" &&
+      Number.isFinite(value) &&
+      Math.abs(value) <= MAX_SCALAR_NUMBER)
   );
 }

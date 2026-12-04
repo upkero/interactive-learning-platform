@@ -74,7 +74,9 @@ class SandboxRunRequest:
         """Freeze the mutable payloads and validate the sandbox limits."""
         if (self.source_tsx is None) == (self.widget_program is None):
             raise ValueError("provide exactly one of source_tsx and widget_program")
-        if self.source_tsx is not None and (not isinstance(self.source_tsx, str) or not 1 <= len(self.source_tsx) <= 500_000):
+        if self.source_tsx is not None and (
+            not isinstance(self.source_tsx, str) or not 1 <= len(self.source_tsx) <= 500_000
+        ):
             raise ValueError("source_tsx must contain 1 to 500000 characters")
         if self.widget_program is not None:
             validate_widget_program_transport(self.widget_program)

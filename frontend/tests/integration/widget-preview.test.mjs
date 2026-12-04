@@ -28,7 +28,7 @@ const part = {
     schema_version: 1,
     title: partTitle,
     markdown:
-      '# Code preview\n\n::widget{ref="counter"}\n\n::widget{ref="program"}',
+      '# Code preview\n\n::widget{ref="counter"}\n\n::widget{ref="program"}\n\n::widget{ref="declarative"}',
     widgets: {
       counter: {
         status: "ready",
@@ -42,6 +42,29 @@ const part = {
             const [count, setCount] = useState(params.count);
             return createElement('button', { onClick: () => setCount(count + 1), 'data-mode': mode }, labels.label + ': ' + count);
           }`,
+      },
+      declarative: {
+        status: "ready",
+        kind: "code",
+        widget_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        title: "Declarative counter",
+        compiled_js: null,
+        format: "grasp-json",
+        format_version: 2,
+        params: { count: 2 },
+        labels: { count: "Count: {n}" },
+        widget_program: {
+          version: 2,
+          variables: { count: 0 },
+          frames: [{
+            nodes: [
+              { kind: "heading", text: { key: "count", fallback: "Count: {n}", values: { n: { state: "count" } } } },
+              { kind: "button", label: "Set count", actions: [{
+                type: "set", state: "count", value: { param: "count", fallback: 0 },
+              }] },
+            ],
+          }],
+        },
       },
       program: {
         status: "ready",
@@ -134,6 +157,11 @@ test(
     await expect(frame.getByRole("button", { name: "Count: 3" })).toBeVisible();
     await page.getByRole("button", { name: "Next screen" }).click();
     await expect(page.getByText("Second screen")).toBeVisible();
+    await expect(frame.getByRole("button", { name: "Count: 3" })).toBeVisible();
+    const declarative = page.frameLocator('iframe[title="Declarative counter"]');
+    await expect(declarative.getByRole("heading")).toHaveText("Count: 0");
+    await declarative.getByRole("button", { name: "Set count" }).click();
+    await expect(declarative.getByRole("heading")).toHaveText("Count: 2");
     await expect(frame.getByRole("button", { name: "Count: 3" })).toBeVisible();
     await page.close();
 

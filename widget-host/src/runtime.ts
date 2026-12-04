@@ -5,6 +5,10 @@ import * as d3 from "d3";
 import * as ui from "@grasp/primitives/ui";
 import "@grasp/primitives/tokens.css";
 import { isConnectMessage, isHostToWidget, type InitMessage, type UpdateMessage, type WidgetToHost } from "@grasp/primitives/widget-protocol";
+import ProgramWorker from "./program.worker?worker&inline";
+import { ProgramSession } from "./program-session";
+import { ProgramView } from "./ProgramView";
+import type { WidgetCommand } from "@grasp/primitives/widget-program";
 import { ErrorBoundary } from "./ErrorBoundary";
 import "./style.css";
 
@@ -23,6 +27,7 @@ let initialized = false;
 let revision = 0;
 let moduleUrl: string | null = null;
 type WidgetComponent = React.ComponentType<{ params: unknown; mode: InitMessage["mode"]; labels: InitMessage["labels"]; onEvent: (state: unknown) => void }>;
+let programSession: ProgramSession | null = null;
 let widget: WidgetComponent | null = null;
 let current: InitMessage | UpdateMessage | null = null;
 const rootElement = document.getElementById("root");
@@ -58,9 +63,33 @@ async function init(message: InitMessage): Promise<void> {
   const generation = ++revision;
   current = message;
   widget = null;
+  programSession?.stop();
+  programSession = null;
   document.documentElement.dataset.theme = message.theme;
   document.documentElement.lang = message.locale;
   if (moduleUrl) URL.revokeObjectURL(moduleUrl);
+  if (message.program !== undefined) {
+    try {
+      const send = (command: WidgetCommand) => programSession?.send({ type: "dispatch", command });
+      programSession = new ProgramSession(new ProgramWorker(), ({ model, events }) => {
+        root.render(React.createElement(ErrorBoundary, { key: generation, onError: fail },
+          React.createElement(React.Fragment, null,
+            React.createElement(ProgramView, { model, send }),
+            React.createElement(Ready, { generation }))));
+        for (const event of events) post({ type: "grasp:state", state: event });
+      }, fail);
+      programSession.send({ type: "init", program: message.program, inputs: {
+        params: message.params, labels: message.labels, mode: message.mode, locale: message.locale,
+      } });
+    } catch (error) {
+      fail(error);
+    }
+    return;
+  }
+  if (!harness && import.meta.env.VITE_LEGACY_WIDGET_PREVIEW !== "true") {
+    fail("Legacy widgets require a static preview");
+    return;
+  }
   const url = URL.createObjectURL(new Blob([message.code], { type: "text/javascript" }));
   moduleUrl = url;
   try {
@@ -73,7 +102,9 @@ async function init(message: InitMessage): Promise<void> {
 }
 function update(message: UpdateMessage): void {
   current = message;
-  renderWidget();
+  document.documentElement.lang = message.locale;
+  if (programSession) programSession.send({ type: "update", inputs: message });
+  else renderWidget();
 }
 window.addEventListener("message", (event: MessageEvent<unknown>) => {
   if (harness || parentPort || event.source !== window.parent || !parentOrigins.has(event.origin) ||
@@ -93,7 +124,7 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
   };
   port.postMessage({ type: "grasp:connected" });
 });
-window.addEventListener("pagehide", () => { parentPort?.close(); parentPort = null; });
+window.addEventListener("pagehide", () => { programSession?.stop(); parentPort?.close(); parentPort = null; });
 window.addEventListener("error", (event) => fail(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => fail(event.reason));
 let lastHeight = -1;

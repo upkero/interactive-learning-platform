@@ -385,6 +385,10 @@ export interface components {
         CodeWidget: {
             /** Compiled Js */
             compiled_js?: string | null;
+            /** Format */
+            format?: ("react-esm" | "grasp-json") | null;
+            /** Format Version */
+            format_version?: number | null;
             /**
              * Kind
              * @constant
@@ -416,6 +420,10 @@ export interface components {
              * Format: uuid
              */
             widget_id: string;
+            /** Widget Program */
+            widget_program?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
         };
         /** ConfigWidget */
         ConfigWidget: {

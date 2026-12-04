@@ -13,6 +13,7 @@ from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.widgets import (
     UsageStatus,
     WidgetDescriptionRecord,
+    WidgetFormat,
     WidgetKind,
     WidgetRecord,
     WidgetUsageDraft,
@@ -107,11 +108,12 @@ class WidgetLibrary:
         primitive_id: str | None,
         mode: str | None,
         params: dict[str, Any],
-        source_tsx: str,
-        compiled_js: str,
+        source_tsx: str | None,
+        compiled_js: str | None,
         labels: dict[str, str] | None = None,
         version: int,
         part_id: UUID,
+        widget_program: dict[str, object] | None = None,
     ) -> UUID:
         """Save a code widget (no deduplication; normalization in 2.8)."""
         async with self._session_factory() as session, session.begin():
@@ -123,6 +125,9 @@ class WidgetLibrary:
                 params=params,
                 source_tsx=source_tsx,
                 compiled_js=compiled_js,
+                format=WidgetFormat.GRASP_JSON if widget_program is not None else None,
+                format_version=2 if widget_program is not None else None,
+                widget_program=widget_program,
                 labels=labels,
                 version=version,
                 created_from_part_id=part_id,
