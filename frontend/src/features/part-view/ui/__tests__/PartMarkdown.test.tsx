@@ -126,6 +126,71 @@ it("keeps TeX source in the contents label and matches the heading's source anch
   );
 });
 
+it("keeps published IDs and PDF citations for spaced formulas and duplicate headings", () => {
+  const onHeadings = vi.fn();
+  const { container } = renderMarkdown(
+    "## Optimization $ x + y $\n\n## Optimization $ x + y $",
+    {
+      onHeadings,
+      sections: [
+        {
+          title: "Optimization",
+          anchor: "optimization--x--y-",
+          topic_id: null,
+          source_span: null,
+          page: 4,
+        },
+        {
+          title: "Optimization",
+          anchor: "optimization--x--y--1",
+          topic_id: null,
+          source_span: null,
+          page: 12,
+        },
+      ],
+      sourceUrl: "https://files.example/report.pdf#previous",
+    }
+  );
+
+  const first = container.querySelector("h2#optimization--x--y-");
+  const second = container.querySelector("h2#optimization--x--y--1");
+  expect(first?.querySelector(".katex math annotation")?.textContent).toBe(
+    "x + y"
+  );
+  expect(second?.querySelector(".katex math annotation")?.textContent).toBe(
+    "x + y"
+  );
+  expect(first?.nextElementSibling).toHaveAttribute(
+    "href",
+    "https://files.example/report.pdf#page=4"
+  );
+  expect(second?.nextElementSibling).toHaveAttribute(
+    "href",
+    "https://files.example/report.pdf#page=12"
+  );
+  expect(
+    onHeadings.mock.lastCall?.[0].map(({ id }: { id: string }) => id)
+  ).toEqual(["optimization--x--y-", "optimization--x--y--1"]);
+});
+
+it("preserves currency next to inline math in the same paragraph", () => {
+  const price = "The price rises from $20 to $30.";
+  const { container } = renderMarkdown(
+    `${price} Use $E=mc^2$ or $$2+2$$. Then **$1.25** or $1,200. Use $x^2$.`
+  );
+
+  const paragraph = container.querySelector("p");
+  expect(paragraph).toHaveTextContent(price);
+  expect(paragraph?.querySelector("strong")).toHaveTextContent("$1.25");
+  expect(paragraph).toHaveTextContent("or $1,200.");
+  expect(
+    Array.from(
+      paragraph?.querySelectorAll(".katex math annotation") ?? [],
+      (formula) => formula.textContent
+    )
+  ).toEqual(["E=mc^2", "2+2", "x^2"]);
+});
+
 it("highlights syntax tokens in fenced code and leaves plain and inline code intact", () => {
   const { container } = renderMarkdown(
     [

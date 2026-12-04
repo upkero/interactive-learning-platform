@@ -38,14 +38,25 @@ const fixtures = {
     content: {
       schema_version: 1,
       title,
+      sections: [
+        {
+          anchor: "optimization--x--y-",
+          title: "Optimization",
+          page: 7,
+          topic_id: null,
+          source_span: null,
+        },
+      ],
       markdown: [
-        "## Worked example",
+        "## Optimization $ x + y $",
+        "The price rises from $20 to $30. Meanwhile, $x^2$ is a formula.",
         `$$\n${longFormula}\n$$`,
         '```js\n// example comment\nconst message = "example string";\nconst count = 42;\n```',
         "```c\nint main(void) { return 0; }\n```",
         "```cpp\nnamespace example { int value = 0; }\n```",
         "```cxx\nnamespace example { int value = 0; }\n```",
         "```cc\nnamespace example { int value = 0; }\n```",
+        "```diff\n-old\n+new\n```",
       ].join("\n\n"),
     },
   },
@@ -56,7 +67,7 @@ const fixtures = {
     status: "done",
     role: "shared",
     page_count: 1,
-    source_url: null,
+    source_url: "https://example.test/contents.pdf",
   },
 };
 
@@ -79,8 +90,31 @@ test(
         ? route.fulfill({ json: fixtures[path] })
         : route.fulfill({ status: 404 });
     });
-    const response = await page.goto(`${appOrigin}/en/parts/${partId}`);
+    const response = await page.goto(
+      `${appOrigin}/ru/parts/${partId}#optimization--x--y-`
+    );
     assert.equal(response.status(), 200);
+
+    const heading = page.locator("h2#optimization--x--y-");
+    await expect(heading.locator(".katex math")).toHaveCount(1);
+    await expect
+      .poll(() =>
+        heading.evaluate((node) => {
+          const { left, top, width, height } = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            left + width / 2,
+            top + height / 2
+          );
+          return window.scrollY > 0 && node.contains(hit);
+        })
+      )
+      .toBe(true);
+    await expect(
+      page.getByRole("link", { name: "Источник: стр. 7" })
+    ).toHaveAttribute("href", "https://example.test/contents.pdf#page=7");
+    const price = page.locator("p").filter({ hasText: "The price rises" });
+    await expect(price).toContainText("The price rises from $20 to $30.");
+    await expect(price.locator(".katex")).toHaveCount(1);
 
     const formula = page.locator(".katex-display");
     await expect(formula).toBeVisible();
@@ -126,6 +160,15 @@ test(
         JSON.stringify(label)
       );
     }
+
+    const unlabelled = page.locator("pre > code.hljs.language-diff");
+    await expect(unlabelled.locator(".hljs-addition")).toBeVisible();
+    assert.equal(
+      await unlabelled.evaluate(
+        (code) => getComputedStyle(code, "::before").content
+      ),
+      "none"
+    );
 
     const js = page.locator("pre > code.hljs.language-js");
     const themeColors = {};

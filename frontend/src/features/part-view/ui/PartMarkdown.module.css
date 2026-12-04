@@ -162,9 +162,7 @@
 }
 
 .markdownContainer pre > code:global(.hljs) {
-  position: relative;
   display: block;
-  padding-top: var(--g-space-5);
   color: var(--g-color-text);
   line-height: var(--g-leading-normal);
 }
@@ -205,12 +203,11 @@
 }
 
 .markdownContainer pre > code:global(.hljs)::before {
-  position: absolute;
-  top: 0;
-  right: 0;
+  display: block;
+  margin-bottom: var(--g-space-1);
   color: var(--g-color-text-muted);
   font-size: var(--g-text-xs);
-  content: "Code";
+  text-align: right;
   pointer-events: none;
 }
 

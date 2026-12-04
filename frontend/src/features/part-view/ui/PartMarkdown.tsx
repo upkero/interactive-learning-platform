@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkDirective from "remark-directive";
-import remarkMath from "remark-math";
 import rehypeSlug from "rehype-slug";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
@@ -13,6 +12,8 @@ import {
   remarkGraspDirectives,
   type DirectiveReferences,
 } from "../lib/remark-grasp-directives";
+import { remarkPartMath } from "../lib/remark-part-math";
+import { rehypePublishedHeadings } from "../lib/rehype-published-headings";
 import { WidgetBlock } from "@/entities/widget";
 import {
   PartImage,
@@ -163,11 +164,12 @@ export function PartMarkdown(props: PartMarkdownProps) {
           remarkPlugins={[
             remarkGfm,
             remarkDirective,
-            remarkMath,
+            remarkPartMath,
             [remarkGraspDirectives, references],
           ]}
           rehypePlugins={[
             rehypeSlug,
+            [rehypePublishedHeadings, references],
             [rehypeKatex, { trust: false }],
             [rehypeHighlight, { plainText: ["plaintext", "text", "txt"] }],
           ]}
