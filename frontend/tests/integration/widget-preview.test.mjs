@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, expect, firefox, webkit } from "@playwright/test";
 
-// Run against Next dev with NEXT_PUBLIC_ENABLE_WIDGET_PREVIEW=true and
-// the separate #35 host configured for the exact app origin.
+// Preview runs against Next dev. Production checks use the standalone build
+// and the loopback proxy with an exact-origin frame policy.
 const browserName = process.env.WIDGET_PREVIEW_BROWSER ?? "chromium";
 const browsers = { chromium, firefox, webkit };
 const browserType = browsers[browserName];
@@ -103,7 +103,6 @@ const fixtures = {
     period_start: "2026-01-01",
     period_end: "2026-02-01",
   },
-  [`/api/v1/parts/${partId}`]: part,
   [`/api/v1/documents/${documentId}`]: {
     id: documentId,
     title: "Preview document",
@@ -139,8 +138,9 @@ function collectDiagnostics(t, page) {
   page.on("console", (message) => {
     const location = message.location().url;
     if (message.type() === "error" || (location !== "" && hostRequest(location))) {
-      if (message.text().startsWith("widget.error")) {
-        void message.args()[1]?.jsonValue().then(
+      const detailHandle = message.args()[1];
+      if (message.text().startsWith("widget.error") && detailHandle) {
+        void detailHandle.jsonValue().then(
           (detail) => events.push(`widget.error ${JSON.stringify(detail)}`),
           () => events.push(message.text())
         );
@@ -306,3 +306,23 @@ for (const stage of ["init", "dispatch"]) {
     await expect(neighborButton).toBeEnabled();
   });
 }
+
+test("the built material page rejects a widget redirect to another origin", {
+  skip: !production || !appOrigin || !widgetOrigin,
+}, async (t) => {
+  const browser = await openBrowser(t);
+  const page = await browser.newPage({ ignoreHTTPSErrors: true });
+  const deniedDestination = "http://127.0.0.1:4176/en/login";
+  const responses = [];
+  page.on("response", (response) => {
+    if (response.url() === deniedDestination) responses.push(response.status());
+  });
+  await page.route(`${widgetOrigin}/host.html`, (route) =>
+    route.fulfill({ status: 302, headers: { location: deniedDestination } })
+  );
+  await openPart(page);
+  await expect(page.getByRole("note", { name: declarativeTitle }).getByText(unavailableText))
+    .toBeVisible({ timeout: 12_000 });
+  await expect(page.locator(declarativeSelector)).toHaveCount(0);
+  assert.deepEqual(responses, [], "the disallowed origin must not receive the frame navigation");
+});

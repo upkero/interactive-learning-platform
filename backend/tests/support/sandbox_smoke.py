@@ -17,11 +17,32 @@ WIDGET = "export default function Widget({params}) { return <div>{params.value ?
 QUEUED_WIDGET = "await new Promise(resolve => setTimeout(resolve, 300));\n" + WIDGET
 DEADLINE_SECONDS = 3
 
+JSON_WIDGET = {
+    "version": 2,
+    "frames": [
+        {
+            "nodes": [
+                {
+                    "kind": "heading",
+                    "text": {
+                        "key": "value",
+                        "fallback": "Value: {value}",
+                        "values": {"value": {"param": "value", "fallback": "ready"}},
+                    },
+                }
+            ],
+        }
+    ],
+}
+
 
 async def check_pngs(client: HttpSandboxClient, request: SandboxRunRequest, count: int) -> None:
     result = await client.run(request)
     assert result.ok, result.console_errors
     assert not result.console_errors
+    assert result.widget_program == request.widget_program
+    if request.widget_program is not None:
+        assert result.compiled_js is None
     assert len(result.images) == count
     for image in result.images:
         png = base64.b64decode(image.data_base64)
@@ -61,6 +82,20 @@ async def main() -> None:
             SandboxRunRequest(source_tsx=WIDGET, param_sets=({"value": "one"}, {"value": "two"}, {"value": "three"})),
             4,
         )
+        started = perf_counter()
+        await check_pngs(
+            client,
+            SandboxRunRequest(
+                widget_program=JSON_WIDGET,
+                param_sets=({"value": "one"}, {"value": "two"}, {"value": "three"}),
+                mode="steps",
+                locale="en",
+            ),
+            4,
+        )
+        elapsed = perf_counter() - started
+        assert elapsed < 10, elapsed
+        print(f"Worker sandbox smoke: JSON v2 round-trip, 4 PNGs in {elapsed:.3f}s")
         for width, height in ((1, 1), (1920, 1080)):
             await check_pngs(
                 client, SandboxRunRequest(source_tsx=WIDGET, viewport_width=width, viewport_height=height), 2
