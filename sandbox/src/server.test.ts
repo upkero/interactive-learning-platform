@@ -199,6 +199,7 @@ test('concurrent runs share the replacement browser while the old browser is clo
   const context = {
     route: async () => { throw contextProbe; },
     newPage: async () => { throw new Error('the context probe must stop before newPage'); },
+    newCDPSession: async () => { throw new Error('the context probe must stop before newCDPSession'); },
     close: async () => undefined,
   };
   const oldBrowser = {

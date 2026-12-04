@@ -11,7 +11,7 @@ declare global {
   }
 }
 
-type RunnerContext = Pick<BrowserContext, 'route' | 'newPage' | 'close'>;
+type RunnerContext = Pick<BrowserContext, 'route' | 'newPage' | 'newCDPSession' | 'close'>;
 type RunnerBrowser = Pick<Browser, 'isConnected' | 'close'> & {
   newContext(options: Parameters<Browser['newContext']>[0]): Promise<RunnerContext>;
   on(event: 'disconnected', listener: () => void): unknown;
@@ -57,6 +57,16 @@ export class WidgetRunner {
         return route.abort('blockedbyclient');
       });
       const page = await context.newPage();
+      // A CSP rejection can occur before Playwright sees a request to route.
+      const audit = await context.newCDPSession(page);
+      audit.on('Audits.issueAdded', ({ issue }) => {
+        const csp = issue.details.contentSecurityPolicyIssueDetails;
+        if (csp?.blockedURL && !csp.isReportOnly &&
+            csp.contentSecurityPolicyViolationType === 'kURLViolation') {
+          errors.push(`blocked request: ${csp.blockedURL}`);
+        }
+      });
+      await audit.send('Audits.enable');
       page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
       page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
       await page.goto(`${this.origin}/host/host.html`, { waitUntil: 'load', timeout: this.renderTimeoutMs });

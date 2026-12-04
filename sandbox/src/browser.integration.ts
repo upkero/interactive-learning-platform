@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { widgetHostCsp } from '@grasp/widget-host/csp';
 import { createServer } from './server.js';
 
 test('real Chromium: screenshots, runtime failures, denied network, and recovery after infinite loop',
@@ -16,7 +17,29 @@ test('real Chromium: screenshots, runtime failures, denied network, and recovery
         return response.json() as Promise<{ ok: boolean; console_errors: string[];
           screenshots: string[]; timings: { total_ms: number } }>;
       };
-      const valid = "export default function Widget({params}) { return <div>{params.value}</div>; }";
+      const hostUrl = 'http://127.0.0.1:3001/host/host.html';
+      const host = await fetch(hostUrl);
+      assert.equal(host.status, 200);
+      assert.equal(host.headers.get('content-security-policy'), widgetHostCsp(null));
+      const html = await host.text();
+      const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)]
+        .map((match) => new URL(match[1], hostUrl));
+      assert.ok(assets.some((asset) => asset.pathname.endsWith('.css')));
+      assert.ok(assets.some((asset) => asset.pathname.endsWith('/config.js')));
+      assert.ok(assets.some((asset) => asset.pathname.endsWith('.js') && !asset.pathname.endsWith('/config.js')));
+      for (const asset of assets) {
+        assert.match(asset.pathname, /^\/host\/assets\//);
+        assert.equal((await fetch(asset)).status, 200, asset.href);
+      }
+
+      const valid = `
+        import { useEffect } from 'react';
+        import { Button } from '@grasp/primitives/ui';
+        export default function Widget({ params, onEvent }) {
+          useEffect(() => { onEvent(params); }, [params, onEvent]);
+          return <Button>{params.value}</Button>;
+        }
+      `;
       const start = performance.now();
       const result = await send(valid, [{ value: 'one' }, { value: 'two' }, { value: 'three' }]);
       assert.equal(result.ok, true, JSON.stringify(result.console_errors));

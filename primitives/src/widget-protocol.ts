@@ -1,4 +1,4 @@
-import type { Labels } from "./core/labels";
+import type { Labels } from "./core/labels.js";
 
 export const ALLOWED_WIDGET_IMPORTS = [
   "react",
