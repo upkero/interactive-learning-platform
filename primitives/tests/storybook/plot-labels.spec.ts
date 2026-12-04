@@ -104,7 +104,7 @@ for (const width of [320, 800])
           });
           await page
             .getByRole("button", {
-              name: locale === "ru" ? "Назад" : "Previous",
+              name: locale === "ru" ? "Назад" : "Back",
               exact: true,
             })
             .click();
