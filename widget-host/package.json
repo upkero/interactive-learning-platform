@@ -1,13 +1,17 @@
 {
-  "name": "widget-host",
+  "name": "@grasp/widget-host",
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./csp": "./src/csp.ts"
+  },
   "scripts": {
-    "lint": "tsc --noEmit",
+    "lint": "node --experimental-strip-types scripts/check-nginx.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs",
-    "build": "vite build"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "build": "node --experimental-strip-types scripts/generate-nginx.mjs && vite build",
+    "test:e2e": "playwright test -c playwright.config.ts"
   },
   "dependencies": {
     "@grasp/primitives": "workspace:*",
@@ -17,10 +21,11 @@
   },
   "devDependencies": {
     "@types/d3": "^7.4.3",
-    "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "typescript": "^5.8.2",
-    "vite": "^6.2.2"
+    "vite": "^6.2.2",
+    "@playwright/test": "^1.51.1",
+    "@types/node": "^22.13.10"
   }
 }

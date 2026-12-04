@@ -1,5 +1,6 @@
 import Fastify, { type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
+import { basename } from 'node:path';
 import { compileWidget } from './compile.js';
 import { WidgetRunner } from './runner.js';
 import { runRequestSchema, type RunRequest, type RunResponse } from './schema.js';
@@ -28,7 +29,9 @@ export function createServer(
   });
   void app.register(fastifyStatic, {
     root: config.publicDir, prefix: '/host/',
-    setHeaders: (res) => { res.setHeader('Content-Security-Policy', HOST_CSP); },
+    setHeaders: (res, path) => {
+      if (basename(path) === 'host.html') res.setHeader('Content-Security-Policy', HOST_CSP);
+    },
   });
   app.get('/health', async () => ({ status: 'ok' }));
   app.post<{ Body: RunRequest }>('/run', {

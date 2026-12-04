@@ -66,6 +66,9 @@ class FakeSession:
     ) -> None:
         return None
 
+    async def connection(self, *, execution_options: dict[str, str]) -> None:
+        pass
+
     def begin(self) -> FakeTransaction:
         return FakeTransaction(self)
 

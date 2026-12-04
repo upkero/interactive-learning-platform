@@ -1,5 +1,6 @@
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { widgetHostCsp } from '@grasp/widget-host/csp';
 
 export const config = {
   port: 3001,
@@ -11,5 +12,5 @@ export const config = {
   totalTimeoutMs: 30_000,
 };
 
-// CSP shared with the production host (widget-host/nginx.conf).
-export const HOST_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
+// The harness runs as a top-level document and does not need frame ancestors.
+export const HOST_CSP = widgetHostCsp(null);

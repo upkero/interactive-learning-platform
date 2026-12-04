@@ -1,0 +1,106 @@
+"use client";
+
+import { useFormatter } from "next-intl";
+import { useTranslations } from "next-intl";
+import { useQuota } from "@/entities/user";
+import { useApiErrorMessage } from "@/shared/api";
+import styles from "./QuotaCard.module.css";
+
+export function QuotaCard() {
+  const t = useTranslations("materials");
+  const tCommon = useTranslations("common");
+  const format = useFormatter();
+  const quota = useQuota();
+  const message = useApiErrorMessage(quota.error);
+
+  if (quota.isPending) {
+    return (
+      <div className={styles.card} aria-busy="true">
+        <div className={styles.header}>
+          <span className={styles.title}>{t("quotaTitle")}</span>
+          <span className={styles.value} aria-hidden="true">
+            —
+          </span>
+        </div>
+        <div
+          className={styles.progressWrapper}
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={0}
+          aria-label={t("quotaProgressLabel", { used: 0, total: 0 })}
+        >
+          <div className={styles.progressBar} style={{ width: "0%" }} />
+        </div>
+        <p className={styles.period}>{tCommon("loading")}</p>
+      </div>
+    );
+  }
+
+  if (quota.isError) {
+    return (
+      <div className={styles.card} role="status">
+        <div className={styles.header}>
+          <span className={styles.title}>{t("quotaTitle")}</span>
+          <span className={styles.value} aria-hidden="true">
+            !
+          </span>
+        </div>
+        <p className={styles.errorMessage}>{message}</p>
+        <button
+          type="button"
+          className={styles.retry}
+          onClick={() => void quota.refetch()}
+        >
+          {tCommon("retry")}
+        </button>
+      </div>
+    );
+  }
+
+  const { available, monthly_limit: total, period_end } = quota.data;
+  const used = total - available;
+  const percent =
+    total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+  const exhausted = available <= 0;
+
+  const formattedPeriodEnd = format.dateTime(new Date(period_end), {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+  return (
+    <div className={styles.card} aria-live="polite">
+      <div className={styles.header}>
+        <span className={styles.title}>{t("quotaTitle")}</span>
+        <span
+          className={`${styles.value} ${exhausted ? styles.exhausted : ""}`}
+          aria-hidden="true"
+        >
+          {available}
+        </span>
+      </div>
+      <div
+        className={styles.progressWrapper}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={used}
+        aria-label={t("quotaProgressLabel", { used, total })}
+      >
+        <div
+          className={`${styles.progressBar} ${exhausted ? styles.exhausted : ""}`}
+          style={{ width: `${String(percent)}%` }}
+        />
+      </div>
+      <p className={styles.meta}>
+        <span>{t("quotaProgressLabel", { used, total })}</span>
+        <time dateTime={period_end}>
+          {t("quotaPeriodEnd", { date: formattedPeriodEnd })}
+        </time>
+      </p>
+    </div>
+  );
+}

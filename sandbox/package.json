@@ -6,13 +6,14 @@
   "scripts": {
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm --filter widget-host build && pnpm build && node --test dist/*.test.js",
+    "test": "pnpm --filter @grasp/widget-host build && pnpm build && node --test dist/*.test.js",
     "test:browser": "NODE_ENV=test node --test dist/*.integration.js",
     "build": "tsc"
   },
   "dependencies": {
     "@fastify/static": "^8.2.0",
     "@grasp/primitives": "workspace:*",
+    "@grasp/widget-host": "workspace:*",
     "d3": "^7.9.0",
     "esbuild": "^0.25.0",
     "fastify": "^5.4.0",
