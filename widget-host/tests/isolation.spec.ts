@@ -190,9 +190,9 @@ test("updates sent while the module imports reach the initial render", async ({ 
 
 test("declarative program renders and handles state through the iframe channel", async ({ page }) => {
   await openFrame(page);
-  await page.evaluate(() => {
-    const { port } = window as unknown as { port: MessagePort };
-    const program = {
+  const message = {
+    type: "grasp:init",
+    program: JSON.stringify({
       version: 2,
       variables: { count: 0 },
       frames: [{ nodes: [
@@ -202,15 +202,35 @@ test("declarative program renders and handles state through the iframe channel",
           { type: "emit", name: "count", value: { state: "count" } },
         ] },
       ] }],
-    };
-    port.postMessage({
-      type: "grasp:init", program: JSON.stringify(program), params: {}, mode: "steps",
-      labels: {}, theme: "light", locale: "en",
-    });
-  });
+    }),
+    params: {}, mode: "steps", labels: {}, theme: "light", locale: "en",
+  };
+  await page.evaluate((message) => {
+    (window as unknown as { port: MessagePort }).port.postMessage(message);
+  }, message);
   const frame = page.frameLocator("iframe");
   await expect(frame.getByRole("heading")).toHaveText("Count 0");
   await expect.poll(async () => (await messages(page)).some((message) => message.type === "grasp:ready")).toBe(true);
+  const describeView = (root: HTMLElement) => {
+    const origin = root.getBoundingClientRect();
+    return [...root.querySelectorAll("h2, button")].map((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const { color, font } = getComputedStyle(element);
+      return { x: x - origin.x, y: y - origin.y, width, height, color, font, text: element.textContent };
+    });
+  };
+  const frameView = await frame.locator("#root").evaluate(describeView);
+  const harnessPage = await page.context().newPage();
+  await harnessPage.setViewportSize({ width: 600, height: 500 });
+  await harnessPage.goto("/host/host.html");
+  await harnessPage.waitForFunction(() => "__graspHarness" in window);
+  await harnessPage.evaluate((message) => {
+    const { __graspHarness } = window as unknown as { __graspHarness: { init: (message: unknown) => void } };
+    void __graspHarness.init(message);
+  }, message);
+  await expect(harnessPage.getByRole("heading")).toHaveText("Count 0");
+  expect(await harnessPage.locator("#root").evaluate(describeView)).toEqual(frameView);
+  await harnessPage.close();
   await frame.getByRole("button", { name: "Increment" }).click();
   await expect(frame.getByRole("heading")).toHaveText("Count 1");
   await expect.poll(async () => (await messages(page)).find((message) => message.type === "grasp:state"))
