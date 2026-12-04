@@ -13,13 +13,17 @@ Fastify receives the request and covers the body, queue, compilation and render.
 Expiry returns HTTP 504 with `error: "timeout"` and removes any queued work.
 Active work is cancelled and holds its slot until cleanup finishes.
 
-The sandbox image serves the provisional `widget-host` build included in
-this branch. The page exposes `__graspHarness` for direct Playwright
-initialization and supports `grasp:init` from a parent iframe. A production parent **must** use an iframe sandbox with `allow-scripts`
-but **without** `allow-same-origin`. The host's CSP blocks external images and
-reports attempted requests to the runner; the browser context separately
-aborts requests that reach the network layer. Integration and render parity
-with the shared 3.5.3 host depend on PR #35.
+The sandbox image builds the shared `@grasp/widget-host` package from the
+same checkout and serves its `dist` directory under `/host/`. For a local
+run, set `SANDBOX_PUBLIC_DIR` to a built directory that contains
+`host.html` and `assets/`. The page exposes `__graspHarness` for Playwright;
+in an iframe, it receives `grasp:init` over a `MessageChannel` and uses
+`sandbox="allow-scripts"`.
+
+Fastify and the host's nginx use the shared CSP function. The top-level
+harness denies embedding, while the iframe host allows its configured
+application origin. Chromium reports CSP-blocked URLs to the runner, and
+context routing handles requests that reach the network layer.
 
 In Compose only the worker and sandbox join `sandbox_net` (`internal: true`).
 The sandbox has no published ports and uses the Playwright v1.65 seccomp

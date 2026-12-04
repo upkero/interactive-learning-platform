@@ -37,7 +37,7 @@ test('real Chromium: screenshots, runtime failures, denied network, and recovery
         import { Button } from '@grasp/primitives/ui';
         export default function Widget({ params, onEvent }) {
           useEffect(() => { onEvent(params); }, [params, onEvent]);
-          return <Button>{params.value}</Button>;
+          return <Button label={params.value} />;
         }
       `;
       const start = performance.now();

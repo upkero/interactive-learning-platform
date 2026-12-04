@@ -188,7 +188,9 @@ test('deadline during browser launch replies before launch ends and skips contex
   }
 });
 
-test('concurrent runs share the replacement browser while the old browser is closing', testOptions, async () => {
+test('the 200th run drains before concurrent callers share a replacement browser', testOptions, async () => {
+  const lastContextStarted = deferred<void>();
+  const finishLastContext = deferred<void>();
   const closeStarted = deferred<void>();
   const finishClose = deferred<void>();
   const contextProbe = new Error('test context reached');
@@ -208,6 +210,16 @@ test('concurrent runs share the replacement browser while the old browser is clo
     async newContext() {
       assert.equal(closing, false, 'must not open a context on the closing browser');
       oldContexts++;
+      if (oldContexts === 200) {
+        return {
+          ...context,
+          async route() {
+            lastContextStarted.resolve();
+            await within(finishLastContext.promise, 'finish last old context');
+            throw contextProbe;
+          },
+        };
+      }
       return context;
     },
     async close() {
@@ -226,19 +238,27 @@ test('concurrent runs share the replacement browser while the old browser is clo
   const run = () => runner.run({ ...payload, mode: 'watch', viewport: { w: 800, h: 500 } },
     'test', new AbortController().signal);
   try {
-    for (let index = 0; index < 200; index++) {
+    for (let index = 0; index < 199; index++) {
       await within(assert.rejects(run(), contextProbe), 'run before browser rotation');
     }
+    const last = assert.rejects(run(), contextProbe);
+    await within(lastContextStarted.promise, '200th context starts');
     const first = assert.rejects(run(), contextProbe);
     try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(oldContexts, 200);
+      assert.equal(closing, false, 'the active old context must finish before closing Chromium');
+      finishLastContext.resolve();
+      await within(last, 'last run on previous browser');
       await within(closeStarted.promise, 'browser rotation begins');
       const second = assert.rejects(run(), contextProbe);
       finishClose.resolve();
       await within(Promise.all([first, second]), 'both runs use the replacement browser');
       assert.deepEqual({ launches, oldContexts, newContexts }, { launches: 2, oldContexts: 200, newContexts: 2 });
     } finally {
+      finishLastContext.resolve();
       finishClose.resolve();
-      await within(Promise.allSettled([first]), 'first run settles');
+      await within(Promise.allSettled([first, last]), 'runs settle');
     }
   } finally {
     await within(runner.close(), 'runner close');

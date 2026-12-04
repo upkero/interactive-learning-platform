@@ -17,11 +17,14 @@ type RunnerBrowser = Pick<Browser, 'isConnected' | 'close'> & {
   on(event: 'disconnected', listener: () => void): unknown;
 };
 
+const RUNS_PER_BROWSER = 200;
+
 export class WidgetRunner {
   private browser: RunnerBrowser | null = null;
   private runs = 0;
   private active = 0;
-  private launching: Promise<RunnerBrowser> | null = null;
+  private launching: Promise<void> | null = null;
+  private onDrained: (() => void) | null = null;
 
   constructor(
     private readonly origin: string,
@@ -30,9 +33,7 @@ export class WidgetRunner {
   ) {}
 
   async run(req: RunRequest, compiledJs: string, signal: AbortSignal): Promise<RunResponse> {
-    signal.throwIfAborted();
-    const browserPending = this.ensureBrowser();
-    this.active += 1;
+    const browser = await this.acquireBrowser(signal);
     let context: RunnerContext | undefined;
     let closing: Promise<void> | undefined;
     const abort = () => {
@@ -42,7 +43,6 @@ export class WidgetRunner {
     const screenshots: string[] = [];
     const renderMs: number[] = [];
     try {
-      const browser = await browserPending;
       signal.throwIfAborted();
       context = await browser.newContext({
         viewport: { width: req.viewport.w, height: req.viewport.h }, serviceWorkers: 'block',
@@ -115,8 +115,8 @@ export class WidgetRunner {
       signal.removeEventListener('abort', abort);
       abort();
       await closing;
-      if (context) this.runs += 1;
       this.active -= 1;
+      if (this.active === 0) this.onDrained?.();
     }
   }
 
@@ -137,18 +137,37 @@ export class WidgetRunner {
     }
   }
 
-  private async ensureBrowser(): Promise<RunnerBrowser> {
-    if (this.launching) return this.launching;
-    if (this.browser?.isConnected() && (this.runs < 200 || this.active > 0)) return this.browser;
-    this.launching = (async () => {
-      await this.browser?.close().catch(() => undefined);
-      this.browser = await this.launchBrowser();
-      const launched = this.browser;
-      launched.on('disconnected', () => { if (this.browser === launched) this.browser = null; });
-      this.runs = 0;
-      return this.browser;
-    })();
-    try { return await this.launching; } finally { this.launching = null; }
+  private async acquireBrowser(signal: AbortSignal): Promise<RunnerBrowser> {
+    while (true) {
+      signal.throwIfAborted();
+      if (this.launching) {
+        await this.launching;
+        continue;
+      }
+      if (this.browser?.isConnected() && this.runs < RUNS_PER_BROWSER) {
+        this.runs += 1;
+        this.active += 1;
+        return this.browser;
+      }
+      this.launching = this.replaceBrowser();
+      try {
+        await this.launching;
+      } finally {
+        this.launching = null;
+      }
+    }
+  }
+
+  private async replaceBrowser(): Promise<void> {
+    if (this.active > 0) {
+      await new Promise<void>((resolve) => { this.onDrained = resolve; });
+      this.onDrained = null;
+    }
+    await this.browser?.close().catch(() => undefined);
+    const launched = await this.launchBrowser();
+    this.browser = launched;
+    launched.on('disconnected', () => { if (this.browser === launched) this.browser = null; });
+    this.runs = 0;
   }
 
   async close(): Promise<void> {
