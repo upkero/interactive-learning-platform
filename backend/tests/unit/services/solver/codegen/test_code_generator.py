@@ -18,6 +18,7 @@ from src.app.services.solver.codegen.code_generator import CodeGenerator
 from src.app.services.solver.codegen.schemas import (
     DesignCatalog,
     GeneratedWidget,
+    GeneratedWidgetProgram,
     JudgeIssue,
     JudgeVerdict,
 )
@@ -121,6 +122,38 @@ class TestCodeGeneratorBasic:
         assert result.compiled_js == "compiled js here"
         assert len(fake_llm.requests) == 1
         assert fake_sandbox.request_count == 1
+
+    @pytest.mark.asyncio
+    async def test_declarative_result_keeps_program_separate_from_compiled_js(
+        self,
+        generator: CodeGenerator,
+        settings: CodegenSettings,
+        fake_llm: FakeLLMClient,
+        fake_sandbox: FakeSandbox,
+        fake_judge: FakeJudge,
+        sample_request: CodegenRequest,
+    ) -> None:
+        settings.widget_format = "grasp-json"
+        program = {"version": 2, "frames": [{"nodes": [{"kind": "heading", "text": "Test"}]}]}
+        fields = create_valid_widget().model_dump(exclude={"source_tsx"})
+        fake_llm._structured = [GeneratedWidgetProgram(widget_program_json=json.dumps(program), **fields)]
+        fake_sandbox.queue_result(
+            SandboxRunResult(
+                ok=True,
+                compiled_js=None,
+                widget_program=program,
+                screenshots_png_base64=("light-1", "light-2", "dark-1"),
+            )
+        )
+        fake_judge.queue_verdict(JudgeVerdict(accept=True, issues=[]))
+
+        result = await generator.generate(sample_request)
+
+        assert result is not None
+        assert result.widget_program == program
+        assert result.compiled_js is None
+        assert fake_sandbox.requests[0].widget_program == program
+        assert fake_sandbox.requests[0].source_tsx is None
 
     @pytest.mark.asyncio
     async def test_console_error_first_then_accept_on_third(
