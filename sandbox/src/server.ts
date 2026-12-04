@@ -76,7 +76,10 @@ export function createServer(
     const execute = async () => {
       if (deadline.expired()) return;
       try {
-        const compiled = await compileWidget(request.body.source_tsx);
+        const { widget_program, source_tsx } = request.body;
+        const compiled = widget_program === undefined
+          ? await compileWidget(source_tsx)
+          : serializeProgram(widget_program);
         if (deadline.expired()) return;
         const result: RunResponse = compiled.ok
           ? await runner.run(request.body, compiled.code, signal)
@@ -108,4 +111,15 @@ export function createServer(
     return reply;
   });
   return app;
+}
+
+function serializeProgram(program: Record<string, unknown>):
+  { ok: true; code: string } | { ok: false; errors: string[] } {
+  try {
+    const json = JSON.stringify(program);
+    if (Buffer.byteLength(json) <= 32 * 1024) return { ok: true, code: json };
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return { ok: false, errors: ['widget program exceeds the 32 KiB limit'] };
 }

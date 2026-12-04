@@ -19,15 +19,14 @@ export function isConnectedMessage(value: unknown): value is ConnectedMessage {
   return record(value) && value.type === "grasp:connected";
 }
 
-export interface InitMessage {
+export type InitMessage = {
   type: "grasp:init";
-  code: string;
   params: unknown;
   mode: WidgetMode;
   labels: Labels;
   theme: WidgetTheme;
   locale: string;
-}
+} & ({ code: string; program?: never } | { program: string; code?: never });
 export interface UpdateMessage {
   type: "grasp:update";
   params: unknown;
@@ -59,7 +58,9 @@ export function isHostToWidget(value: unknown): value is HostToWidget {
     return false;
   return (
     (value.type === "grasp:update" ||
-      (typeof value.code === "string" && theme(value.theme))) &&
+      (theme(value.theme) &&
+        ((typeof value.code === "string" && !Object.hasOwn(value, "program")) ||
+          (typeof value.program === "string" && !Object.hasOwn(value, "code"))))) &&
     Object.hasOwn(value, "params") &&
     (value.mode === "watch" ||
       value.mode === "steps" ||

@@ -32,7 +32,7 @@ export class WidgetRunner {
     private readonly launchBrowser: () => Promise<RunnerBrowser> = () => chromium.launch({ chromiumSandbox: true }),
   ) {}
 
-  async run(req: RunRequest, compiledJs: string, signal: AbortSignal): Promise<RunResponse> {
+  async run(req: RunRequest, widgetSource: string, signal: AbortSignal): Promise<RunResponse> {
     const browser = await this.acquireBrowser(signal);
     let context: RunnerContext | undefined;
     let closing: Promise<void> | undefined;
@@ -78,7 +78,8 @@ export class WidgetRunner {
       for (const { params, theme } of renders) {
         const started = performance.now();
         const renderSignal = AbortSignal.any([signal, AbortSignal.timeout(this.renderTimeoutMs)]);
-        const init: InitMessage = { type: 'grasp:init', code: compiledJs, params, mode: req.mode,
+        const source = req.widget_program === undefined ? { code: widgetSource } : { program: widgetSource };
+        const init: InitMessage = { type: 'grasp:init', ...source, params, mode: req.mode,
           labels: req.labels, theme, locale: req.locale };
         try {
           const from = await this.withDeadline(page.evaluate((message) => {
@@ -109,8 +110,12 @@ export class WidgetRunner {
           renderMs.push(Math.round(performance.now() - started));
         }
       }
-      return { ok: ready && errors.length === 0, compiled_js: compiledJs,
-        console_errors: errors, screenshots, timings: { render_ms: renderMs } };
+      const ok = ready && errors.length === 0;
+      return {
+        ok, compiled_js: req.widget_program === undefined ? widgetSource : null,
+        ...(ok && req.widget_program !== undefined ? { widget_program: req.widget_program } : {}),
+        console_errors: errors, screenshots, timings: { render_ms: renderMs },
+      };
     } finally {
       signal.removeEventListener('abort', abort);
       abort();
