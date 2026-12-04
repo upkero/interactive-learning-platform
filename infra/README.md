@@ -92,3 +92,10 @@ For rollback after JSON widgets have been written, set the format to
 static material fallback while the viewer is disabled. A schema downgrade
 refuses to proceed while any JSON v2 artifact exists. Validate any full
 database restore against the pre-release backup in a separate environment.
+
+The `widget-isolation` CI job also runs the built material page through an
+Nginx simulation. It loads the production app and widget virtual servers
+with loopback upstreams, its own TLS certificate and the exact loopback
+widget origin in `frame-src`. The app and host headers, widget deadlines and
+redirects are checked on that simulation. Record the real DNS, TLS
+terminator and headers when a deployment becomes available.

@@ -126,6 +126,7 @@ async function openPart(page, material = part) {
     timeout: 60_000,
   });
   assert.equal(response.status(), 200);
+  if (production) assert.match(response.headers().server, /^nginx\b/);
   assert.equal(
     response.headers()["content-security-policy"],
     `frame-src ${widgetOrigin}`
@@ -312,7 +313,7 @@ test("the built material page rejects a widget redirect to another origin", {
 }, async (t) => {
   const browser = await openBrowser(t);
   const page = await browser.newPage({ ignoreHTTPSErrors: true });
-  const deniedDestination = "http://127.0.0.1:4176/en/login";
+  const deniedDestination = `${appOrigin}/en/login`;
   const responses = [];
   page.on("response", (response) => {
     if (response.url() === deniedDestination) responses.push(response.status());
