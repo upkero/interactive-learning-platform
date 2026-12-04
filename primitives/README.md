@@ -202,15 +202,21 @@ against viewport bounds. Files are grouped under
 report includes the same images as attachments. These are review artifacts,
 not approved visual baselines: inspect them for overlaps and legibility.
 Maximum-size array and graph scenarios traverse every frame, including the
-most populated states. The performance test records two separate metrics:
-React Profiler `actualDuration` for rendering and the native React Performance
-Tracks `Scheduler / Commit` interval for DOM mutations and layout effects.
-Both are checked against 16ms for every transition; each transition must have
-a recorded commit. The harness captures React DOM's explicit start/end times
-from `console.timeStamp`, forwarding the original call without modifying React.
-A separate regression inserts 24ms of layout work and verifies that the commit
-interval includes it. Mount measurements are exported separately from updates.
-See [React Performance Tracks](https://react.dev/reference/dev-tools/react-performance-tracks).
+most populated states. The performance test records rendering and commit
+separately. For every root commit, the interval from React Profiler `commitTime`
+to the real DevTools `onCommitFiberRoot` callback (before DevTools processes it)
+is a conservative upper bound: it includes DOM mutations, layout effects and
+some post-layout bookkeeping. Every transition must have a recorded root commit
+whose bound is below 16ms. Render `actualDuration` is checked separately.
+Native React Performance Tracks `Scheduler / Commit` endpoints are retained and
+also checked against 16ms. React omits native intervals whose endpoints round to
+the same clock tick, so their absence does not mean the root failed to commit;
+the root boundary measurement remains mandatory even for these tiny commits.
+The profiling document uses COOP/COEP and asserts cross-origin isolation for
+higher-resolution timestamps. A regression inserts 24ms of layout work and
+verifies that commit timing includes it. Mounts are exported separately.
+See [React Performance Tracks](https://react.dev/reference/dev-tools/react-performance-tracks)
+and [Chrome timer precision](https://developer.chrome.com/blog/cross-origin-isolated-hr-timers).
 A separate harness
 connects the real React DevTools 8 backend and store before mounting React DOM;
 tests attach an importable v5 DevTools profile and a per-transition metric log.
@@ -308,10 +314,11 @@ All-frame browser traversal covers locales/themes and widths 320/800. Ten
 critical PNG references cover graph directions/label separation and precise
 plot axes. Maximum-size scenarios also export real React DevTools profiles for
 every navigation transition and enforce 16ms separately on React render
-`actualDuration` and the native `Scheduler / Commit` interval.
+`actualDuration`, the conservative root commit bound and reported native
+`Scheduler / Commit` intervals.
 The profile and metric logs are attachments in the `storybook-test-report`
-artifact. The `*-react-commit-phase.json` attachment contains the native commit
-endpoints, React version, per-transition commits and separate mount measurements.
+artifact. The `*-react-commit-phase.json` attachment contains root commit boundaries, native intervals, React version,
+cross-origin isolation status, per-transition commits and separate mount measurements.
 
 The report records its measured SHA explicitly in
 [`acceptance-report.json`](acceptance-report.json). Authored live scenarios and

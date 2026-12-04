@@ -1,6 +1,15 @@
 import { test, expect } from "@playwright/test";
 interface Devtools {
-  commits(): { startTime: number; endTime: number; durationMs: number }[];
+  commits(): {
+    startTime: number;
+    endTime: number;
+    durationMs: number;
+    nativeIntervals: {
+      startTime: number;
+      endTime: number;
+      durationMs: number;
+    }[];
+  }[];
   resetCommits(): void;
   ready(): boolean;
   start(): void;
@@ -24,7 +33,7 @@ declare global {
   }
 }
 for (const id of ["array-ops", "graph-messages"])
-  test(`${id}: native React commit and render across every maximum-size transition`, async ({
+  test(`${id}: React commit upper bound, native intervals and render across every maximum-size transition`, async ({
     page,
   }) => {
     test.setTimeout(90000);
@@ -37,6 +46,7 @@ for (const id of ["array-ops", "graph-messages"])
       );
     });
     await page.goto(`/profile/profiling.html?primitive=${id}`);
+    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
     const app = page.frameLocator("iframe");
     await expect(app.getByRole("img")).toHaveCount(1);
     await expect
@@ -98,11 +108,18 @@ for (const id of ["array-ops", "graph-messages"])
     );
     expect(transitions).toHaveLength(frames.length - 1);
     expect(commitMeasurements.length).toBeGreaterThanOrEqual(frames.length - 1);
+    expect(
+      commitMeasurements.some((row) => row.nativeIntervals.length > 0)
+    ).toBe(true);
     for (const transition of transitions) {
       expect(transition.commits.length).toBeGreaterThan(0);
       for (const commit of transition.commits) {
-        expect(commit.endTime).toBeGreaterThan(commit.startTime);
+        expect(commit.endTime).toBeGreaterThanOrEqual(commit.startTime);
         expect(commit.durationMs).toBeLessThan(16);
+        for (const native of commit.nativeIntervals) {
+          expect(native.endTime).toBeGreaterThan(native.startTime);
+          expect(native.durationMs).toBeLessThan(16);
+        }
       }
     }
     expect(profile.version).toBe(5);
@@ -132,9 +149,12 @@ for (const id of ["array-ops", "graph-messages"])
     await test.info().attach(`${id}-react-commit-phase.json`, {
       body: JSON.stringify({
         metric:
-          "React Performance Tracks: Scheduler Commit (DOM mutations and layout effects), milliseconds",
+          "React commit upper bound: Profiler.commitTime to onCommitFiberRoot before DevTools processing, milliseconds",
         source:
-          "Unmodified React DOM profiling build console.timeStamp Commit endpoints",
+          "React commit start and root commit callback; includes DOM mutations, layout effects and post-layout bookkeeping. Native Performance Track intervals are retained separately; React omits zero-quantized intervals.",
+        crossOriginIsolated: await page.evaluate(
+          () => window.crossOriginIsolated
+        ),
         documentation:
           "https://react.dev/reference/dev-tools/react-performance-tracks",
         reactVersion: measurements[0].reactVersion,
@@ -150,7 +170,7 @@ for (const id of ["array-ops", "graph-messages"])
     });
   });
 
-test("native Commit timing includes layout work independently of render actualDuration", async ({
+test("React commit timing includes layout work independently of render actualDuration", async ({
   page,
 }) => {
   await page.goto(

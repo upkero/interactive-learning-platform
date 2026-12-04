@@ -14,7 +14,7 @@ const target = frame.contentWindow!;
 // layout work. Profiler.actualDuration and DevTools commitData.duration measure
 // render instead. Preserve the native call and capture its explicit endpoints.
 // https://react.dev/reference/dev-tools/react-performance-tracks#scheduler
-const commitMeasurements: {
+const nativeCommitIntervals: {
   startTime: number;
   endTime: number;
   durationMs: number;
@@ -31,7 +31,7 @@ frameConsole.timeStamp = (...args: unknown[]) => {
     typeof startTime === "number" &&
     typeof endTime === "number"
   ) {
-    commitMeasurements.push({
+    nativeCommitIntervals.push({
       startTime,
       endTime,
       durationMs: endTime - startTime,
@@ -68,11 +68,54 @@ const frontendBridge = createBridge(
 const store = createStore(frontendBridge);
 initializeFrontend(target, { bridge: frontendBridge, store });
 backend.activate(target, { bridge: backendBridge });
+type CommitBoundary = {
+  startTime: number;
+  endTime: number;
+  durationMs: number;
+  nativeIntervals: typeof nativeCommitIntervals;
+};
+const commitMeasurements: CommitBoundary[] = [];
+let pendingCommitTime: number | undefined;
+let nativeOffset = 0;
+window.addEventListener("grasp:react-render", (event) => {
+  // Profiler.commitTime is React's commit start timestamp, not render duration.
+  pendingCommitTime = (event as CustomEvent<{ commitTime: number }>).detail
+    .commitTime;
+});
+const hook = (
+  target as Window & {
+    __REACT_DEVTOOLS_GLOBAL_HOOK__: {
+      onCommitFiberRoot(...args: unknown[]): unknown;
+    };
+  }
+).__REACT_DEVTOOLS_GLOBAL_HOOK__;
+const originalCommit = hook.onCommitFiberRoot.bind(hook);
+hook.onCommitFiberRoot = (...args: unknown[]) => {
+  // React invokes this hook after DOM mutations and layout effects, before
+  // passive effects. Read the child realm's clock before DevTools processes
+  // the root. This is a conservative commit upper bound (it also includes a
+  // little post-layout bookkeeping). Record even zero-quantized commits:
+  // React's Performance Track omits intervals whose endpoints round equally.
+  if (pendingCommitTime !== undefined) {
+    const endTime = target.performance.now();
+    commitMeasurements.push({
+      startTime: pendingCommitTime,
+      endTime,
+      durationMs: endTime - pendingCommitTime,
+      nativeIntervals: nativeCommitIntervals.slice(nativeOffset),
+    });
+    pendingCommitTime = undefined;
+    nativeOffset = nativeCommitIntervals.length;
+  }
+  return originalCommit(...args);
+};
 Object.assign(window, {
   graspDevtools: {
     commits: () => commitMeasurements.slice(),
     resetCommits: () => {
       commitMeasurements.length = 0;
+      nativeCommitIntervals.length = 0;
+      nativeOffset = 0;
     },
     ready: () => store.roots.length > 0,
     start: () => store.profilerStore.startProfiling(),
