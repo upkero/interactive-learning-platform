@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import styles from "./StageLog.module.css";
 
 interface StageLogEntry {
@@ -11,30 +11,29 @@ interface StageLogEntry {
 
 export function StageLog({ entries }: { entries: StageLogEntry[] }) {
   const t = useTranslations("progress");
-
-  if (entries.length === 0) {
-    return (
-      <p className={styles.emptyStage} role="status">
-        {t("waitingForStages")}
-      </p>
-    );
-  }
+  const locale = useLocale();
 
   return (
-    <div
-      className={styles.stageLog}
-      role="log"
-      aria-live="polite"
-      aria-label={t("stageLogTitle")}
-    >
-      <ul className={styles.stageList} role="list">
+    <>
+      {entries.length === 0 && (
+        <p className={styles.emptyStage}>{t("waitingForStages")}</p>
+      )}
+      <div
+        className={styles.stageLog}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        aria-label={t("stageLogTitle")}
+        tabIndex={entries.length > 0 ? 0 : undefined}
+      >
+        <ul className={styles.stageList} role="list">
         {entries.map((entry) => (
           <li key={entry.eventId} className={styles.stageItem}>
             <time
               className={styles.stageTime}
               dateTime={new Date(entry.timestamp).toISOString()}
             >
-              {new Date(entry.timestamp).toLocaleTimeString(undefined, {
+              {new Date(entry.timestamp).toLocaleTimeString(locale, {
                 hour: "2-digit",
                 minute: "2-digit",
                 second: "2-digit",
@@ -43,7 +42,8 @@ export function StageLog({ entries }: { entries: StageLogEntry[] }) {
             <span className={styles.stageText}>{entry.text}</span>
           </li>
         ))}
-      </ul>
-    </div>
+        </ul>
+      </div>
+    </>
   );
 }

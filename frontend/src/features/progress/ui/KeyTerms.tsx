@@ -20,7 +20,7 @@ export function KeyTerms({ terms }: { terms: KeyTerm[] }) {
   }
 
   return (
-    <dl className={styles.keyTermsList} role="list">
+    <dl className={styles.keyTermsList}>
       {terms.map((kt) => (
         <div key={kt.term} className={styles.keyTermItem}>
           <dt className={styles.keyTermName}>{kt.term}</dt>

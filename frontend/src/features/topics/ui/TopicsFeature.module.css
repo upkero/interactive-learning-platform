@@ -1,3 +1,26 @@
+.selectionLayout,
+.skeleton {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--g-space-4);
+}
+
+@media (width >= 640px) {
+  .selectionLayout,
+  .skeleton {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+@media (width < 640px) {
+  .toolbarActions,
+  .toolbarButton,
+  .actions > * {
+    width: 100%;
+  }
+}
+
 .toolbar {
   display: flex;
   justify-content: flex-end;
@@ -8,6 +31,7 @@
 
 .toolbarActions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--g-space-2);
 }
 
@@ -126,12 +150,6 @@
   margin-bottom: var(--g-space-3);
 }
 
-.skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--g-space-4);
-}
-
 .skeletonToolbar {
   display: flex;
   justify-content: flex-end;
@@ -143,6 +161,7 @@
 
 .skeletonButton {
   width: 8rem;
+  min-width: 0;
   height: var(--g-control-min-height);
   border-radius: var(--g-radius-md);
   background: linear-gradient(

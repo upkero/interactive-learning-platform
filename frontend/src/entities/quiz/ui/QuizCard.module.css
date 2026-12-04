@@ -45,7 +45,7 @@
     transform var(--g-duration-fast) var(--g-easing);
 }
 
-.submitBtn:hover:not(:disabled) {
+.submitBtn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--g-color-accent-hover);
   transform: translateY(-1px);
 }
@@ -55,7 +55,8 @@
   outline-offset: 2px;
 }
 
-.submitBtn:disabled {
+.submitBtn:disabled,
+.submitBtn[aria-disabled="true"] {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;

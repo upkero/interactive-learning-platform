@@ -1,15 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
-import { ActionLink } from "@/shared/ui/action-link/ActionLink";
+import { ActionLink, Dialog, PageShell, Surface } from "@/shared/ui";
 import { isTerminalLoadError, usePart } from "@/entities/part";
 import { useDocument } from "@/entities/document";
 import { PartMarkdown, type MarkdownHeading } from "./PartMarkdown";
 import { useApiErrorMessage } from "@/shared/api";
-import { PageShell } from "@/shared/ui/page-shell/PageShell";
-import { Surface } from "@/shared/ui/surface/Surface";
 import type { Quiz } from "@/entities/part";
 import styles from "./PartView.module.css";
 
@@ -32,12 +30,26 @@ export function PartView({
   const tEmpty = useTranslations("empty");
 
   const [showTOC, setShowTOC] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setDrawerOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [drawerOpen]);
   const [headings, setHeadings] = useState<MarkdownHeading[]>([]);
   const partQuery = usePart(partId);
   const part = partQuery.data;
 
   const documentQuery = useDocument(part?.document_id ?? null);
-  const document = documentQuery.data;
+  const sourceDocument = documentQuery.data;
 
   const partContent = part?.content;
 
@@ -46,7 +58,7 @@ export function PartView({
   const sections = partContent?.sections ?? [];
   const keyTerms = partContent?.key_terms ?? [];
   const markdown = partContent?.markdown ?? "";
-  const documentParts = document?.parts ?? [];
+  const documentParts = sourceDocument?.parts ?? [];
 
   // Get error message for part query error at top level (hook rules)
   const partQueryErrorMessage = useApiErrorMessage(partQuery.error);
@@ -88,7 +100,7 @@ export function PartView({
   if (
     part?.document_id &&
     documentQuery.isError &&
-    (!document || isTerminalLoadError(documentQuery.error))
+    (!sourceDocument || isTerminalLoadError(documentQuery.error))
   ) {
     return (
       <PageShell title={t("materialTitle")}>
@@ -127,7 +139,7 @@ export function PartView({
     );
   }
 
-  const isOwner = document?.role === "owner";
+  const isOwner = sourceDocument?.role === "owner";
   const hasHeadings = Boolean(markdown) && headings.length > 0;
   const hasTOC = documentParts.length > 1 || hasHeadings;
   const refreshError = partQuery.isError
@@ -138,6 +150,79 @@ export function PartView({
   const retryRefresh = partQuery.isError
     ? partQuery.refetch
     : documentQuery.refetch;
+
+  const closeDrawerAtHeading = (
+    event: MouseEvent<HTMLAnchorElement>,
+    headingId: string
+  ) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    setDrawerOpen(false);
+    requestAnimationFrame(() => {
+      window.document.getElementById(headingId)?.focus();
+    });
+  };
+
+  const renderTOC = (inDrawer = false) => (
+    <nav className={styles.tocNav} aria-label={t("tocTitle")}>
+      {documentParts.length > 1 && (
+        <>
+          <h3 className={styles.tocSectionTitle}>{t("documentParts")}</h3>
+          <ul className={styles.tocList} role="list">
+            {documentParts.map((docPart) => {
+              const status = tProgress(
+                `partStatus.${docPart.status === "main_pass" ? "mainPass" : docPart.status}`
+              );
+              return (
+                <li key={docPart.id} className={styles.tocItem}>
+                  {docPart.status === "published" ? (
+                    <Link
+                      href={`/parts/${docPart.id}`}
+                      onNavigate={
+                        inDrawer ? () => setDrawerOpen(false) : undefined
+                      }
+                      className={`${styles.tocLink} ${docPart.id === partId ? styles.active : ""}`}
+                      aria-current={docPart.id === partId ? "page" : undefined}
+                    >
+                      {docPart.title}
+                    </Link>
+                  ) : (
+                    <span className={styles.tocLink}>
+                      <span className={styles.tocTitle}>{docPart.title}</span>
+                      <span className={styles.tocStatus}>{status}</span>
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      {hasHeadings && (
+        <>
+          <h3 className={styles.tocSectionTitle}>{t("currentPartSections")}</h3>
+          <ul className={styles.tocList} role="list">
+            {headings.map((heading) => (
+              <li key={heading.id} className={styles.tocItem}>
+                <a
+                  href={`#${encodeURIComponent(heading.id)}`}
+                  onClick={
+                    inDrawer
+                      ? (event) => closeDrawerAtHeading(event, heading.id)
+                      : undefined
+                  }
+                  className={styles.tocLink}
+                >
+                  {heading.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </nav>
+  );
 
   return (
     <PageShell
@@ -167,104 +252,67 @@ export function PartView({
           </button>
         </div>
       )}
-      <div className={styles.layout}>
+      {hasTOC && (
+        <Dialog
+          isOpen={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          title={t("tocTitle")}
+          triggerRef={drawerTriggerRef}
+          placement="end"
+        >
+          {renderTOC(true)}
+        </Dialog>
+      )}
+      <div
+        className={`${styles.layout} ${showTOC && hasTOC ? styles.layoutWithToc : ""}`}
+      >
         {showTOC && hasTOC && (
           <aside className={styles.toc} aria-label={t("tocTitle")}>
             <Surface title={t("tocTitle")}>
-              <nav className={styles.tocNav}>
-                {documentParts.length > 1 && (
-                  <>
-                    <h3 className={styles.tocSectionTitle}>
-                      {t("documentParts")}
-                    </h3>
-                    <ul className={styles.tocList} role="list">
-                      {documentParts.map((docPart) => {
-                        const status = tProgress(
-                          `partStatus.${docPart.status === "main_pass" ? "mainPass" : docPart.status}`
-                        );
-                        return (
-                          <li key={docPart.id} className={styles.tocItem}>
-                            {docPart.status === "published" ? (
-                              <Link
-                                href={`/parts/${docPart.id}`}
-                                className={`${styles.tocLink} ${docPart.id === partId ? styles.active : ""}`}
-                                aria-current={
-                                  docPart.id === partId ? "page" : undefined
-                                }
-                              >
-                                {docPart.title}
-                              </Link>
-                            ) : (
-                              <span className={styles.tocLink}>
-                                <span className={styles.tocTitle}>
-                                  {docPart.title}
-                                </span>
-                                <span className={styles.tocStatus}>
-                                  {status}
-                                </span>
-                              </span>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </>
-                )}
+              {renderTOC()}
 
-                {hasHeadings && (
-                  <>
-                    <h3 className={styles.tocSectionTitle}>
-                      {t("currentPartSections")}
-                    </h3>
-                    <ul className={styles.tocList} role="list">
-                      {headings.map((heading) => (
-                        <li key={heading.id} className={styles.tocItem}>
-                          <a
-                            href={`#${encodeURIComponent(heading.id)}`}
-                            className={styles.tocLink}
-                          >
-                            {heading.title}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </nav>
-
-              {(documentParts.length > 1 || sections.length > 0) && (
-                <button
-                  type="button"
-                  className={styles.tocToggle}
-                  onClick={() => {
-                    setShowTOC(false);
-                  }}
-                  aria-label={t("closeTOC")}
-                >
-                  {t("closeTOC")}
-                </button>
-              )}
+              <button
+                type="button"
+                className={styles.tocToggle}
+                onClick={() => {
+                  setShowTOC(false);
+                }}
+                aria-label={t("closeTOC")}
+              >
+                {t("closeTOC")}
+              </button>
             </Surface>
           </aside>
         )}
 
         <div className={styles.content}>
+          {hasTOC && (
+            <button
+              type="button"
+              ref={drawerTriggerRef}
+              className={`${styles.tocReopen} ${styles.drawerTrigger}`}
+              onClick={() => setDrawerOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={drawerOpen}
+            >
+              {t("openTOC")}
+            </button>
+          )}
           {!showTOC && hasTOC && (
             <button
               type="button"
-              className={styles.tocReopen}
+              className={`${styles.tocReopen} ${styles.desktopTrigger}`}
               onClick={() => {
                 setShowTOC(true);
               }}
-              aria-label={t("tocTitle")}
             >
-              {t("tocTitle")}
+              {t("openTOC")}
             </button>
           )}
 
           <Surface>
             {partContent?.title && (
-              <h1 className={styles.partTitle}>{partContent.title}</h1>
+              <h2 className={styles.partTitle}>{partContent.title}</h2>
             )}
 
             {markdown && (
@@ -277,7 +325,7 @@ export function PartView({
                 renderWidgetActions={renderWidgetActions}
                 partId={partId}
                 sections={sections}
-                sourceUrl={document?.source_url}
+                sourceUrl={sourceDocument?.source_url}
                 onHeadings={setHeadings}
               />
             )}
@@ -307,7 +355,7 @@ export function PartView({
                 )}
               </p>
             )}
-            {document?.status === "generating" && isOwner && (
+            {sourceDocument?.status === "generating" && isOwner && (
               <Link href={`/documents/${part.document_id}/progress`}>
                 {t("backToProgress")}
               </Link>
@@ -346,14 +394,14 @@ function PartViewSkeleton() {
           <div className={styles.skeletonTocItem} />
         </Surface>
       </aside>
-      <main className={styles.contentSkeleton}>
+      <div>
         <Surface>
           <div className={styles.skeletonPartHeader} />
           <div className={styles.skeletonContent} />
           <div className={styles.skeletonContent} />
           <div className={styles.skeletonContent} />
         </Surface>
-      </main>
+      </div>
     </div>
   );
 }

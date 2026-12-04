@@ -1,0 +1,249 @@
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const sourceFile = join(__dirname, "fixtures", "mathematics.md");
+const quizPrompt = "What is 2 × 5?";
+const wcagTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+
+async function checkMobileScreen(page: Page, screen: string) {
+  expect
+    .soft(
+      await page.evaluate(() => ({
+        viewport: window.innerWidth,
+        scrollWidth: Math.max(
+          document.documentElement.scrollWidth,
+          document.body.scrollWidth
+        ),
+      })),
+      `${screen} fits the 360px viewport`
+    )
+    .toEqual({ viewport: 360, scrollWidth: 360 });
+
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(wcagTags)
+    .analyze();
+  if (violations.length) {
+    await test.info().attach(`${screen}-axe`, {
+      body: JSON.stringify(violations, null, 2),
+      contentType: "application/json",
+    });
+  }
+  expect
+    .soft(
+      violations.map(({ id, nodes }) => ({
+        id,
+        targets: nodes.map(({ target }) => target),
+      })),
+      `${screen} satisfies axe WCAG 2.1 A/AA rules`
+    )
+    .toEqual([]);
+}
+
+test("register, publish a Markdown study guide, and answer its quiz", async ({
+  page,
+  context,
+  isMobile,
+  colorScheme,
+}) => {
+  const html = page.locator("html");
+  const scheme = colorScheme === "dark" ? "dark" : "light";
+  const audit = async (screen: string) => {
+    if (isMobile) await checkMobileScreen(page, screen);
+  };
+
+  await test.step("Register a new account", async () => {
+    await page.goto("/en/register");
+    await expect(html).toHaveAttribute("lang", "en");
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill(`e2e-${randomUUID()}@example.com`);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("Grasp-E2E-test-2026!");
+    await page.getByRole("button", { name: "Sign up", exact: true }).click();
+    await expect(page).toHaveURL(/\/en\/materials$/);
+  });
+
+  await test.step("E1 · My Materials", async () => {
+    await expect(
+      page.getByRole("heading", { name: "My Materials" })
+    ).toBeVisible();
+    await expect(
+      page.getByText("You don't have any materials yet.", { exact: false })
+    ).toBeVisible();
+    await expect(html).toHaveAttribute("data-theme", "system");
+    await expect(html).toHaveCSS("color-scheme", scheme);
+    await audit("E1-materials");
+  });
+
+  await test.step("Switch locales and verify the document language", async () => {
+    await page.getByRole("button", { name: "Switch language" }).click();
+    await expect(page).toHaveURL(/\/ru\/materials$/);
+    await expect(
+      page.getByRole("heading", { name: "Мои материалы" })
+    ).toBeVisible();
+    await expect(html).toHaveAttribute("lang", "ru");
+    await page.getByRole("button", { name: "Переключить язык" }).click();
+    await expect(page).toHaveURL(/\/en\/materials$/);
+    await expect(
+      page.getByRole("heading", { name: "My Materials" })
+    ).toBeVisible();
+    await expect(html).toHaveAttribute("lang", "en");
+  });
+
+  await test.step("E2 · Upload a Markdown document", async () => {
+    await page
+      .getByRole("tabpanel", { name: "All", exact: true })
+      .getByRole("link", { name: "Upload material", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Upload Material", exact: true })
+    ).toBeVisible();
+    await page
+      .getByLabel("Drag and drop a file here, or click to select")
+      .setInputFiles(sourceFile);
+    await expect(
+      page.getByText("mathematics.md", { exact: true })
+    ).toBeVisible();
+    await audit("E2-upload");
+    await page
+      .getByRole("button", { name: "Upload file", exact: true })
+      .click();
+  });
+
+  await test.step("E3 · Select one parsed subtopic", async () => {
+    await expect(page).toHaveURL(/\/en\/documents\/[^/]+\/topics$/, {
+      timeout: 60_000,
+    });
+    const tree = page.getByRole("tree");
+    await expect(tree.getByRole("checkbox")).toHaveCount(7);
+    const topic = tree.getByRole("checkbox", {
+      name: "Multiplication",
+      exact: true,
+    });
+    await topic.check();
+    await expect(topic).toBeChecked();
+    const next = page.getByRole("button", { name: "Next", exact: true });
+    await expect(next).toBeEnabled();
+    await audit("E3-topics");
+    await next.click();
+  });
+
+  await test.step("E4 · Answer the three generation questions and start", async () => {
+    await expect(
+      page.getByRole("heading", { name: "Generation Options" })
+    ).toBeVisible();
+    await page.getByRole("radio", { name: "Novice", exact: true }).check();
+    await page.getByRole("radio", { name: "Standard", exact: true }).check();
+    await page
+      .getByRole("radio", { name: "Understand the topic", exact: true })
+      .check();
+    await audit("E4-generation-options");
+    await page
+      .getByRole("button", { name: "Start generation", exact: true })
+      .click();
+  });
+
+  await test.step("E5 · Wait for publication and open the generated part", async () => {
+    await expect(page).toHaveURL(/\/en\/documents\/[^/]+\/progress(?:\?|$)/);
+    const open = page.getByRole("link", { name: "Open material", exact: true });
+    await expect(open).toBeVisible({ timeout: 90_000 });
+    await expect(
+      page.getByRole("heading", { name: "Generation complete" })
+    ).toBeVisible();
+    await audit("E5-progress");
+    await open.click();
+  });
+
+  await test.step("E6 · Render the Markdown directives and advance the config widget", async () => {
+    await expect(page).toHaveURL(/\/en\/parts\/[^/]+$/);
+    const widget = page.getByRole("figure", {
+      name: "Multiplication as addition",
+    });
+    await expect(
+      widget.getByText("Start with 5 counters.", { exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(quizPrompt, { exact: true })).toBeVisible();
+    await audit("E6-material");
+
+    const next = widget.getByRole("button", { name: "Next", exact: true });
+    await next.click();
+    await expect(
+      widget.getByText("Step 2 of 3", { exact: true })
+    ).toBeVisible();
+    await next.click();
+    await expect(
+      widget.getByText("Result: 5 + 5 = 10.", { exact: true })
+    ).toBeVisible();
+  });
+
+  if (isMobile) {
+    await test.step("E6 · Close the mobile table of contents with Escape", async () => {
+      const trigger = page.getByRole("button", {
+        name: "Open table of contents",
+      });
+      await trigger.press("Enter");
+      const drawer = page.getByRole("dialog", { name: "Table of contents" });
+      await expect(
+        drawer.getByRole("link", { name: /multiplication/i })
+      ).toBeVisible();
+      await audit("E6-mobile-table-of-contents");
+      await page.keyboard.press("Escape");
+      await expect(drawer).toBeHidden();
+      await expect(trigger).toBeFocused();
+    });
+  }
+
+  await test.step("E8 · Open the Share dialog and return focus with Escape", async () => {
+    const trigger = page.getByRole("button", { name: "Share", exact: true });
+    await trigger.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Share material" });
+    await expect(
+      dialog.getByRole("textbox", { name: "Recipient email" })
+    ).toBeFocused();
+    await audit("E8-share");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+
+  await test.step("E7 · Submit the correct answer to the part quiz", async () => {
+    await page
+      .getByRole("link", { name: "Take part quiz", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/en\/parts\/[^/]+\/quiz$/);
+    await expect(page.getByText(quizPrompt, { exact: true })).toBeVisible();
+    await audit("E7-quiz");
+    await page.getByRole("radio", { name: "10", exact: true }).check();
+    await page
+      .getByRole("button", { name: "Check answer", exact: true })
+      .click();
+    await expect(page.getByText("Correct!", { exact: true })).toBeVisible();
+  });
+
+  await test.step("Save a theme that overrides the system and survives a reload", async () => {
+    const theme = scheme === "dark" ? "light" : "dark";
+    await page.getByRole("button", { name: "Theme", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Theme" });
+    await expect(
+      dialog.getByRole("radio", { name: "System", exact: true })
+    ).toBeChecked();
+    await dialog.getByRole("radio", { name: theme, exact: false }).check();
+    await expect(html).toHaveAttribute("data-theme", theme);
+    await expect(html).toHaveCSS("color-scheme", theme);
+    expect(await context.cookies()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "grasp_theme", value: theme }),
+      ])
+    );
+    await page.keyboard.press("Escape");
+    const response = await page.reload();
+    expect(await response?.text()).toMatch(
+      new RegExp(`<html[^>]*data-theme="${theme}"`)
+    );
+    await expect(html).toHaveAttribute("data-theme", theme);
+    await expect(html).toHaveCSS("color-scheme", theme);
+  });
+});

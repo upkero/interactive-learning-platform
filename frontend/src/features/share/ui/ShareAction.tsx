@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ShareDialog } from "./ShareDialog";
 import styles from "./ShareDialog.module.css";
@@ -17,11 +17,14 @@ export function ShareAction({
   const t = useTranslations("common");
   const tShare = useTranslations("share");
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
+        aria-haspopup="dialog"
         aria-label={
           documentTitle
             ? tShare("forMaterial", { title: documentTitle })
@@ -38,6 +41,7 @@ export function ShareAction({
         <ShareDialog
           documentId={documentId}
           isOpen
+          triggerRef={triggerRef}
           onClose={() => {
             setOpen(false);
           }}

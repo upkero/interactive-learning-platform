@@ -1,0 +1,120 @@
+name: grasp-e2e
+
+x-backend: &backend
+  image: grasp-backend:e2e
+  build:
+    context: ..
+    dockerfile: infra/e2e/backend.Dockerfile
+  environment: &backend-environment
+    ENVIRONMENT: test
+    PUBLIC_APP_URL: http://localhost:${E2E_FRONTEND_PORT:-13000}
+    AUTH_JWT_SECRET: e2e-only-local-jwt-secret-for-grasp
+    DB_URL: postgresql+asyncpg://grasp:grasp-e2e@db:5432/grasp
+    CELERY_BROKER_URL: redis://redis:6379/0
+    REDIS_PROGRESS_URL: redis://redis:6379/1
+    RATE_LIMIT_STORAGE_URI: redis://redis:6379/2
+    EMBEDDINGS_CACHE_REDIS_URL: redis://redis:6379/3
+    S3_ENDPOINT_URL: http://storage:8333
+    S3_PUBLIC_ENDPOINT_URL: http://localhost:${E2E_STORAGE_PORT:-18333}
+    S3_ACCESS_KEY_ID: grasp-e2e
+    S3_SECRET_ACCESS_KEY: grasp-e2e
+    LLM_PROVIDER: openai_compatible
+    LLM_MODEL: e2e-fixture
+    LLM_API_KEY: e2e-only-local-model-key
+    LLM_BASE_URL: http://fake-llm:8080/v1
+    LLM_TIMEOUT_SECONDS: "15"
+    LLM_MAX_RETRIES: "0"
+    SOLVER_PIPELINE: real
+    SOLVER_SYNTH_ENABLED: "false"
+    SMTP_ENABLED: "false"
+
+x-app-deps: &app-deps
+  redis: { condition: service_healthy }
+  prepare: { condition: service_completed_successfully }
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: grasp
+      POSTGRES_USER: grasp
+      POSTGRES_PASSWORD: grasp-e2e
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "grasp", "-d", "grasp"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  storage:
+    image: chrislusf/seaweedfs:3.85
+    command: ["server", "-s3", "-ip=storage", "-ip.bind=0.0.0.0", "-dir=/data"]
+    ports: ["127.0.0.1:${E2E_STORAGE_PORT:-18333}:8333"]
+
+  fake-llm:
+    image: python:3.12-slim
+    command: ["python", "-u", "/e2e/fake_llm.py"]
+    volumes:
+      - ./e2e/fake_llm.py:/e2e/fake_llm.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/v1/models', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  prepare:
+    <<: *backend
+    command: ["sh", "-ec", "alembic upgrade head && python -m src.cli seed-primitives --catalog /app/catalog.json && python /e2e/prepare_storage.py"]
+    volumes:
+      - ./e2e/prepare_storage.py:/e2e/prepare_storage.py:ro
+    depends_on:
+      db: { condition: service_healthy }
+      storage: { condition: service_started }
+
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:${E2E_API_PORT:-18000}:8000"]
+    depends_on: *app-deps
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
+      interval: 3s
+      timeout: 6s
+      retries: 20
+
+  worker:
+    <<: *backend
+    command: ["python", "/app/worker.py", "worker", "-Q", "maintenance,parts.high,parts", "--concurrency=2", "--loglevel=INFO"]
+    environment:
+      <<: *backend-environment
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prom
+    tmpfs:
+      - /tmp/prom:uid=1001,gid=1001,mode=0700
+    depends_on:
+      <<: *app-deps
+      fake-llm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A src.worker inspect ping --destination celery@$$HOSTNAME"]
+      interval: 4s
+      timeout: 5s
+      retries: 15
+
+  frontend:
+    image: grasp-frontend:e2e
+    build:
+      context: ..
+      dockerfile: infra/e2e/frontend.Dockerfile
+    ports: ["127.0.0.1:${E2E_FRONTEND_PORT:-13000}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/en/login').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 20

@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
   DndContext,
   closestCenter,
@@ -34,7 +35,7 @@ interface SortableItemProps {
   index: number;
   disabled?: boolean;
   last: boolean;
-  move: (offset: number) => void;
+  move: (offset: number, control: HTMLButtonElement) => void;
 }
 
 function SortableItem({
@@ -45,6 +46,7 @@ function SortableItem({
   move,
 }: SortableItemProps) {
   const t = useTranslations("quiz");
+  const textId = useId();
   const {
     attributes,
     listeners,
@@ -81,31 +83,34 @@ function SortableItem({
         </button>
         <span
           className={`${styles.itemNumber} ${index < 9 ? styles.singleDigit : ""}`}
+          aria-hidden="true"
         >
           {index + 1}
         </span>
-        <span className={styles.itemText}>{item.text}</span>
+        <span id={textId} className={styles.itemText}>{item.text}</span>
       </div>
       <div className={styles.actions}>
         <button
           type="button"
           className={`${styles.moveBtn} ${styles.moveUp}`}
-          onClick={() => {
-            move(-1);
+          onClick={(event) => {
+            move(-1, event.currentTarget);
           }}
-          disabled={disabled || index === 0}
+          aria-disabled={index === 0}
           aria-label={t("moveUp")}
+          aria-describedby={textId}
         >
           ↑
         </button>
         <button
           type="button"
           className={`${styles.moveBtn} ${styles.moveDown}`}
-          onClick={() => {
-            move(1);
+          onClick={(event) => {
+            move(1, event.currentTarget);
           }}
-          disabled={disabled || last}
+          aria-disabled={last}
           aria-label={t("moveDown")}
+          aria-describedby={textId}
         >
           ↓
         </button>
@@ -122,6 +127,9 @@ export function OrderingInput({
   error,
 }: OrderingInputProps) {
   const t = useTranslations("quiz");
+  const errorId = useId();
+  const [announcement, setAnnouncement] = useState("");
+  const focusedControl = useRef<HTMLButtonElement>(null);
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
@@ -129,10 +137,17 @@ export function OrderingInput({
     })
   );
 
-  function moveItem(from: number, to: number) {
-    if (!disabled && from >= 0 && to >= 0 && to < value.length && from !== to) {
-      onChange(arrayMove(value, from, to));
+  useLayoutEffect(() => {
+    focusedControl.current?.focus();
+    focusedControl.current = null;
+  }, [value]);
+
+  function moveItem(from: number, to: number): boolean {
+    if (disabled || from < 0 || to < 0 || to >= value.length || from === to) {
+      return false;
     }
+    onChange(arrayMove(value, from, to));
+    return true;
   }
 
   function handleDragEnd({ active, over }: DragEndEvent) {
@@ -151,18 +166,38 @@ export function OrderingInput({
     <fieldset
       className={`${styles.fieldset} ${error ? styles.hasError : ""}`}
       disabled={disabled}
+      aria-describedby={error ? errorId : undefined}
     >
       <legend className={styles.legend}>{quiz.prompt}</legend>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}
+        accessibility={{
+          screenReaderInstructions: { draggable: t("dragInstructions") },
+          announcements: {
+            onDragStart: ({ active }) =>
+              t("dragStarted", {
+                item: quiz.items.find(({ id }) => id === active.id)?.text ?? "",
+              }),
+            onDragOver: ({ over }) =>
+              over ? t("dragPosition", { position: value.indexOf(String(over.id)) + 1 }) : undefined,
+            onDragEnd: ({ active, over }) =>
+              over
+                ? t("itemMoved", {
+                    item: quiz.items.find(({ id }) => id === active.id)?.text ?? "",
+                    position: value.indexOf(String(over.id)) + 1,
+                  })
+                : t("dragCancelled"),
+            onDragCancel: () => t("dragCancelled"),
+          },
+        }}
       >
         <SortableContext
           items={sortedItems.map((item) => item.id)}
           strategy={verticalListSortingStrategy}
         >
-          <ul
+          <ol
             className={styles.list}
             role="list"
             aria-label={t("optionsLabel")}
@@ -174,16 +209,25 @@ export function OrderingInput({
                 index={index}
                 disabled={disabled}
                 last={index === sortedItems.length - 1}
-                move={(offset) => {
-                  moveItem(index, index + offset);
+                move={(offset, control) => {
+                  const target = index + offset;
+                  if (moveItem(index, target)) {
+                    focusedControl.current =
+                      document.activeElement === control ? control : null;
+                    setAnnouncement(t("itemMoved", {
+                      item: item.text,
+                      position: target + 1,
+                    }));
+                  }
                 }}
               />
             ))}
-          </ul>
+          </ol>
         </SortableContext>
       </DndContext>
+      <div role="status" className="sr-only">{announcement}</div>
       {error && (
-        <p className={styles.error} role="alert">
+        <p id={errorId} className={styles.error} role="alert">
           {error}
         </p>
       )}

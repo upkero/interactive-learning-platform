@@ -25,6 +25,12 @@
     "mainNavigation": "Главная навигация",
     "mobileNavigation": "Мобильная навигация"
   },
+  "theme": {
+    "title": "Тема",
+    "system": "Системная",
+    "light": "Светлая",
+    "dark": "Тёмная"
+  },
   "auth": {
     "displayNameLabel": "Имя (необязательно)",
     "invalid_email": "Введите корректный email.",
@@ -190,6 +196,7 @@
     "backToProgress": "К прогрессу",
     "materialTitle": "Материал",
     "tocTitle": "Оглавление",
+    "openTOC": "Открыть оглавление",
     "sourceFile": "Исходный файл",
     "sourcePage": "Источник: стр. {page}",
     "widgetPending": "Интерактивный виджет формируется...",
@@ -219,6 +226,11 @@
   },
   "quiz": {
     "reorderItem": "Переместить {item}",
+    "dragInstructions": "Пробел выбирает элемент. Стрелки перемещают его. Пробел подтверждает перемещение, а Escape отменяет его.",
+    "dragStarted": "Выбран элемент «{item}».",
+    "dragPosition": "Позиция {position}.",
+    "dragCancelled": "Перемещение отменено.",
+    "itemMoved": "Элемент «{item}» перемещён на позицию {position}.",
     "title": "Проверка знаний",
     "questionProgress": "Вопрос {current} из {total}",
     "submitAnswer": "Проверить ответ",

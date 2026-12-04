@@ -385,3 +385,9 @@
     transition: none;
   }
 }
+
+@media (width < 640px) {
+  .pageActions > * {
+    width: 100%;
+  }
+}

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --reporter=verbose && node --test tests/*.test.mjs",
     "test:sse-proxy": "node --test tests/integration/sse-proxy.test.mjs",
+    "test:e2e": "playwright test",
     "api:gen": "openapi-typescript ../backend/openapi.json -o src/shared/api/schema.d.ts",
     "format:check": "prettier --check .",
     "test:wizard": "node tests/wizard-smoke.mjs"
@@ -35,6 +36,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
     "@next/eslint-plugin-next": "15.5.29",
     "@playwright/test": "^1.51.1",
     "@testing-library/dom": "^10.4.2",

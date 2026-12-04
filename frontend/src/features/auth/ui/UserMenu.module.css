@@ -1,8 +1,16 @@
 .menu {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 100%;
+}
+
+@media (max-width: 639px) {
+  .menu {
+    flex-direction: row;
+    width: auto;
+  }
 }
 
 .button {
@@ -10,10 +18,10 @@
   align-items: center;
   justify-content: center;
   gap: var(--g-space-2);
-  width: 100%;
-  max-width: 100%;
-  height: var(--g-control-min-height);
-  padding: 0 var(--g-space-3);
+  width: var(--g-touch-target-size);
+  height: var(--g-touch-target-size);
+  flex-shrink: 0;
+  padding: 0;
   border: none;
   border-radius: var(--g-radius-md);
   background: transparent;
@@ -29,7 +37,7 @@
 }
 
 .button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--g-color-bg-alt);
   color: var(--g-color-text-dark);
 }
 

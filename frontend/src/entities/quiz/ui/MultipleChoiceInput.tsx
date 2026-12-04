@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useId } from "react";
 import type { ChoiceQuiz } from "../model";
 import styles from "./MultipleChoiceInput.module.css";
 
@@ -19,7 +19,8 @@ export function MultipleChoiceInput({
   disabled,
   error,
 }: MultipleChoiceInputProps) {
-  const t = useTranslations("quiz");
+  const groupId = useId();
+  const errorId = `${groupId}-error`;
 
   const handleToggle = (optionId: string) => {
     if (disabled) return;
@@ -30,13 +31,12 @@ export function MultipleChoiceInput({
   };
 
   return (
-    <fieldset className={`${styles.fieldset} ${error ? styles.hasError : ""}`}>
+    <fieldset
+      className={`${styles.fieldset} ${error ? styles.hasError : ""}`}
+      aria-describedby={error ? errorId : undefined}
+    >
       <legend className={styles.legend}>{quiz.prompt}</legend>
-      <div
-        className={styles.options}
-        role="group"
-        aria-label={t("optionsLabel")}
-      >
+      <div className={styles.options}>
         {quiz.options.map((option) => (
           <label
             key={option.id}
@@ -44,7 +44,7 @@ export function MultipleChoiceInput({
           >
             <input
               type="checkbox"
-              name={`quiz-${quiz.key}`}
+              name={groupId}
               value={option.id}
               checked={value.includes(option.id)}
               onChange={() => {
@@ -58,7 +58,7 @@ export function MultipleChoiceInput({
         ))}
       </div>
       {error && (
-        <p className={styles.error} role="alert">
+        <p id={errorId} className={styles.error} role="alert">
           {error}
         </p>
       )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useId, useLayoutEffect, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
 import { isTerminalLoadError, usePart } from "@/entities/part";
@@ -25,6 +25,9 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   const tCommon = useTranslations("common");
   const partQuery = usePart(partId);
   const submitMutation = useSubmitQuizAttempt();
+  const progressId = useId();
+  const questionRef = useRef<HTMLElement>(null);
+  const focusQuestion = useRef(false);
   const part = partQuery.data;
   const quizzes = part?.content?.quizzes ?? [];
   const [selectedIndex, setSelectedIndex] = useState<number>();
@@ -44,6 +47,17 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   const inFlight = useRef(false);
   const partQueryErrorMessage = useApiErrorMessage(partQuery.error);
   const submitError = useApiErrorMessage(failedAttempt?.error);
+
+  useLayoutEffect(() => {
+    if (!focusQuestion.current) return;
+    focusQuestion.current = false;
+    questionRef.current?.focus();
+  }, [currentQuiz?.key]);
+
+  function navigateToQuestion(index: number) {
+    focusQuestion.current = true;
+    setSelectedIndex(index);
+  }
 
   async function handleSubmit(quizKey: string, answer: Answer) {
     if (inFlight.current || attempts[quizKey]) return;
@@ -117,8 +131,8 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
     <div className={styles.container}>
       <header className={styles.header}>
         <h1 className={styles.title}>{part.title}</h1>
-        <nav className={styles.progress} aria-label={t("navigationLabel")}>
-          <span className={styles.progressText}>
+        <div className={styles.progress}>
+          <span className={styles.progressText} id={progressId} role="status">
             {t("questionProgress", {
               current: currentIndex + 1,
               total: quizzes.length,
@@ -127,6 +141,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
           <div
             className={styles.progressBar}
             role="progressbar"
+            aria-labelledby={progressId}
             aria-valuenow={currentIndex + 1}
             aria-valuemin={1}
             aria-valuemax={quizzes.length}
@@ -136,10 +151,10 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
               style={{ width: `${String(progressPercent)}%` }}
             />
           </div>
-        </nav>
+        </div>
       </header>
 
-      <main className={styles.main}>
+      <div className={styles.main}>
         {partQuery.isError && (
           <div className={styles.refreshError} role="alert">
             <p>{partQueryErrorMessage}</p>
@@ -156,6 +171,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
         <QuizCard
           key={currentQuiz.key}
           quiz={currentQuiz}
+          focusRef={questionRef}
           result={attempt?.result}
           submittedAnswer={attempt?.answer}
           pending={submitMutation.isPending}
@@ -170,7 +186,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
             type="button"
             className={`${styles.navBtn} ${styles.prevBtn}`}
             onClick={() => {
-              setSelectedIndex(currentIndex - 1);
+              navigateToQuestion(currentIndex - 1);
             }}
             disabled={currentIndex === 0 || submitMutation.isPending}
           >
@@ -181,7 +197,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
               type="button"
               className={`${styles.navBtn} ${styles.nextBtn}`}
               onClick={() => {
-                setSelectedIndex(currentIndex + 1);
+                navigateToQuestion(currentIndex + 1);
               }}
               disabled={submitMutation.isPending}
             >
@@ -193,7 +209,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
         <Link href={`/parts/${partId}`} className={styles.backLink}>
           {t("backToMaterial")}
         </Link>
-      </main>
+      </div>
     </div>
   );
 }

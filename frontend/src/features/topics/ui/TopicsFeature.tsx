@@ -214,52 +214,54 @@ export function TopicsFeature({ documentId }: { documentId: string }) {
         </>
       }
     >
-      <Surface title={t("planPreviewTitle")}>
-        <div className={styles.toolbar}>
-          <div className={styles.toolbarActions}>
-            <button
-              type="button"
-              className={styles.toolbarButton}
-              onClick={() => {
-                updateSelection(leafIds);
-              }}
-              disabled={selectedIds.size === leafIds.size}
-            >
-              {t("selectAll")}
-            </button>
-            <button
-              type="button"
-              className={styles.toolbarButton}
-              onClick={() => {
-                updateSelection(new Set());
-              }}
-              disabled={!hasSelection}
-            >
-              {t("deselectAll")}
-            </button>
+      <div className={styles.selectionLayout}>
+        <Surface title={t("planPreviewTitle")}>
+          <div className={styles.toolbar}>
+            <div className={styles.toolbarActions}>
+              <button
+                type="button"
+                className={styles.toolbarButton}
+                onClick={() => {
+                  updateSelection(leafIds);
+                }}
+                disabled={selectedIds.size === leafIds.size}
+              >
+                {t("selectAll")}
+              </button>
+              <button
+                type="button"
+                className={styles.toolbarButton}
+                onClick={() => {
+                  updateSelection(new Set());
+                }}
+                disabled={!hasSelection}
+              >
+                {t("deselectAll")}
+              </button>
+            </div>
           </div>
-        </div>
 
-        <TopicTree
-          topics={topics}
-          selectedIds={selectedIds}
-          onToggle={handleTopicToggle}
+          <TopicTree
+            topics={topics}
+            selectedIds={selectedIds}
+            onToggle={handleTopicToggle}
+          />
+        </Surface>
+
+        <TopicSummary
+          plan={plan ?? null}
+          planLoading={planLoading}
+          planError={
+            hasSelection && isCurrentSelection && planQuery.isError
+              ? planError
+              : null
+          }
+          selectedCount={selectedIds.size}
+          onRetry={() => {
+            void planQuery.refetch();
+          }}
         />
-      </Surface>
-
-      <TopicSummary
-        plan={plan ?? null}
-        planLoading={planLoading}
-        planError={
-          hasSelection && isCurrentSelection && planQuery.isError
-            ? planError
-            : null
-        }
-        selectedCount={selectedIds.size}
-        onRetry={() => {
-          void planQuery.refetch();
-        }}
-      />
+      </div>
 
       {quotaExhausted && (
         <div className={styles.quotaErrorBanner} role="status">

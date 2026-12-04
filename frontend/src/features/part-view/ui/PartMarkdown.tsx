@@ -67,7 +67,9 @@ function sourceHeading(Heading: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
 
     return (
       <>
-        <Heading id={id}>{children}</Heading>
+        <Heading id={id} tabIndex={-1}>
+          {children}
+        </Heading>
         {section && href && (
           <a
             className={styles.sourceLink}
@@ -86,12 +88,19 @@ function sourceHeading(Heading: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
 }
 
 const components = {
-  h1: sourceHeading("h1"),
+  h1: sourceHeading("h2"),
   h2: sourceHeading("h2"),
   h3: sourceHeading("h3"),
   h4: sourceHeading("h4"),
   h5: sourceHeading("h5"),
   h6: sourceHeading("h6"),
+  table: function MarkdownTable({ children }) {
+    return (
+      <div className={styles.tableScroll}>
+        <table>{children}</table>
+      </div>
+    );
+  },
   "grasp-widget": function MarkdownWidget({ "data-key": key }: DirectiveProps) {
     const { widgets, images, renderWidgetActions, partId } = usePartMarkdown();
     const widget = Object.hasOwn(widgets, key) ? widgets[key] : undefined;

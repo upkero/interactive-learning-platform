@@ -10,6 +10,7 @@
 .navLink {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--g-space-3);
   padding: var(--g-space-2) var(--g-space-3);
   color: var(--g-color-text-dark-secondary);
@@ -51,11 +52,12 @@
 }
 
 .navLabel {
-  font-size: var(--g-text-sm);
-  font-weight: var(--g-font-weight-medium);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   white-space: nowrap;
-  overflow: visible;
-  text-overflow: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {

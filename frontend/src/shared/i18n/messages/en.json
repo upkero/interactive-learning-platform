@@ -25,6 +25,12 @@
     "mainNavigation": "Main navigation",
     "mobileNavigation": "Mobile navigation"
   },
+  "theme": {
+    "title": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
   "auth": {
     "displayNameLabel": "Name (optional)",
     "invalid_email": "Enter a valid email address.",
@@ -190,6 +196,7 @@
     "backToProgress": "Back to progress",
     "materialTitle": "Material",
     "tocTitle": "Table of contents",
+    "openTOC": "Open table of contents",
     "sourceFile": "Source file",
     "sourcePage": "Source: p. {page}",
     "widgetPending": "Interactive widget is being generated...",
@@ -219,6 +226,11 @@
   },
   "quiz": {
     "reorderItem": "Reorder {item}",
+    "dragInstructions": "Press Space to pick up an item. Use the arrow keys to move it. Press Space to drop it or Escape to cancel.",
+    "dragStarted": "Picked up {item}.",
+    "dragPosition": "Position {position}.",
+    "dragCancelled": "Move cancelled.",
+    "itemMoved": "{item} moved to position {position}.",
     "title": "Knowledge Check",
     "questionProgress": "Question {current} of {total}",
     "submitAnswer": "Check answer",
