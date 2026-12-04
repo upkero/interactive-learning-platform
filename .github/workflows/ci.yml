@@ -447,10 +447,21 @@ jobs:
           node frontend/tests/integration/widget-production-proxy.mjs "$fixture" /fixture
           docker run -d --name grasp-widget-proxy-test --network host \
             -v "$fixture:/fixture" --entrypoint nginx nginx:1.27-alpine -c /fixture/nginx.conf
+          ready=0
           for i in $(seq 1 60); do
-            if curl -kfsS https://127.0.0.1:4174/en/login > /dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:4177/health/live > /dev/null 2>&1 &&
+               curl -kfsS https://127.0.0.1:4174/en/login > /dev/null 2>&1 &&
+               curl -kfsS https://127.0.0.2:4175/host.html > /dev/null 2>&1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
+          if [ "$ready" != 1 ]; then
+            cat "$RUNNER_TEMP/widget-production.log" "$RUNNER_TEMP/widget-api.log"
+            docker logs grasp-widget-proxy-test
+            exit 1
+          fi
           failed=0
           for browser in chromium firefox webkit; do
             echo "Testing production material page in $browser"
