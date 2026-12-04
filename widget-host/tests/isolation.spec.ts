@@ -63,7 +63,7 @@ test("host serves CSP and assets with CORS", async ({ request }) => {
   expect(csp).toContain("frame-ancestors http://127.0.0.1:4174");
   expect(csp).toContain("form-action 'none'");
   const html = await response.text();
-  const asset = html.match(/(?:src|href)="(\/assets\/[^\"]+)"/);
+  const asset = html.match(/(?:src|href)="(\.\/assets\/[^\"]+)"/);
   expect(asset).not.toBeNull();
   const assetResponse = await request.get(new URL(asset![1], host).href);
   expect(assetResponse.headers()["access-control-allow-origin"]).toBe("*");
@@ -142,6 +142,25 @@ test("top-level harness renders the same widget and reports ready", async ({ pag
   const harnessScreenshot = await page.locator("#widget").screenshot({ animations: "disabled" });
   expect(harnessScreenshot.equals(iframeScreenshot)).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __graspHarness: { outbox: Array<{ type: string }> } }).__graspHarness.outbox.some((message) => message.type === "grasp:ready"))).toBe(true);
+});
+
+test("the standalone harness loads the host artifact under the sandbox prefix", async ({ page }) => {
+  const assets = new Set<string>();
+  page.on("response", (response) => {
+    const path = new URL(response.url()).pathname;
+    if (response.ok() && path.startsWith("/host/assets/")) assets.add(path);
+  });
+  const response = await page.goto("/host/host.html");
+  expect(response?.ok()).toBe(true);
+  await page.waitForFunction(() => "__graspHarness" in window);
+  await page.evaluate((code) => {
+    const harness = (window as unknown as { __graspHarness: { init: (message: unknown) => void } }).__graspHarness;
+    harness.init({ type: "grasp:init", code, params: {}, mode: "watch", labels: {}, theme: "light", locale: "en" });
+  }, good);
+  await expect(page.locator("#widget")).toHaveText("Hello widget");
+  expect([...assets]).toContain("/host/assets/config.js");
+  expect([...assets].some((path) => path.endsWith(".css"))).toBe(true);
+  expect([...assets].some((path) => path.endsWith(".js") && path !== "/host/assets/config.js")).toBe(true);
 });
 
 test("empty content reports its initial height after a delayed connection", async ({ page }) => {
