@@ -49,7 +49,7 @@ const fixtures = {
       ],
       markdown: [
         "## Optimization $ x + y $",
-        "The price rises from $20 to $30. Meanwhile, $x^2$ is a formula.",
+        "The price rises from $20 to $30. It costs US$ 20 or US$ 30. Solve $2x+1=5$.",
         `$$\n${longFormula}\n$$`,
         '```js\n// example comment\nconst message = "example string";\nconst count = 42;\n```',
         "```c\nint main(void) { return 0; }\n```",
@@ -114,7 +114,8 @@ test(
     ).toHaveAttribute("href", "https://example.test/contents.pdf#page=7");
     const price = page.locator("p").filter({ hasText: "The price rises" });
     await expect(price).toContainText("The price rises from $20 to $30.");
-    await expect(price.locator(".katex")).toHaveCount(1);
+    await expect(price).toContainText("It costs US$ 20 or US$ 30.");
+    await expect(price.locator(".katex math annotation")).toHaveText("2x+1=5");
 
     const formula = page.locator(".katex-display");
     await expect(formula).toBeVisible();

@@ -175,12 +175,16 @@ it("keeps published IDs and PDF citations for spaced formulas and duplicate head
 
 it("preserves currency next to inline math in the same paragraph", () => {
   const price = "The price rises from $20 to $30.";
+  const prefixedPrice = "It costs US$ 20 or US$ 30.";
+  const mixedPrice = "Compare $20 or US$ 30.";
   const { container } = renderMarkdown(
-    `${price} Use $E=mc^2$ or $$2+2$$. Then **$1.25** or $1,200. Use $x^2$.`
+    `${price} ${prefixedPrice} Solve $2x+1=5$. ${mixedPrice} Use $E=mc^2$ or $$2+2$$. Then **$1.25** or $1,200. Use $2 x + 1 $, $ 2 + 2 $, or $20$.`
   );
 
   const paragraph = container.querySelector("p");
   expect(paragraph).toHaveTextContent(price);
+  expect(paragraph).toHaveTextContent(prefixedPrice);
+  expect(paragraph).toHaveTextContent(mixedPrice);
   expect(paragraph?.querySelector("strong")).toHaveTextContent("$1.25");
   expect(paragraph).toHaveTextContent("or $1,200.");
   expect(
@@ -188,7 +192,7 @@ it("preserves currency next to inline math in the same paragraph", () => {
       paragraph?.querySelectorAll(".katex math annotation") ?? [],
       (formula) => formula.textContent
     )
-  ).toEqual(["E=mc^2", "2+2", "x^2"]);
+  ).toEqual(["2x+1=5", "E=mc^2", "2+2", "2 x + 1 ", "2 + 2", "20"]);
 });
 
 it("highlights syntax tokens in fenced code and leaves plain and inline code intact", () => {
