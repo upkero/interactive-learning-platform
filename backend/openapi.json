@@ -143,6 +143,32 @@
             ],
             "title": "Compiled Js"
           },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "react-esm",
+                  "grasp-json"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "format_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Version"
+          },
           "kind": {
             "const": "code",
             "title": "Kind",
@@ -185,6 +211,20 @@
             "format": "uuid",
             "title": "Widget Id",
             "type": "string"
+          },
+          "widget_program": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widget Program"
           }
         },
         "required": [

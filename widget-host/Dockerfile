@@ -9,6 +9,7 @@ COPY widget-host/package.json widget-host/package.json
 RUN pnpm install --frozen-lockfile
 COPY primitives primitives
 COPY widget-host widget-host
+ARG VITE_LEGACY_WIDGET_PREVIEW=false
 RUN pnpm --filter @grasp/widget-host build
 
 FROM nginx:1.27-alpine

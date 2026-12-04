@@ -75,6 +75,9 @@ class CodeWidget(PublicModel):
     params: dict[str, JsonValue] = Field(default_factory=dict)
     labels: dict[str, str] = Field(default_factory=dict)
     compiled_js: str | None = None
+    format: Literal["react-esm", "grasp-json"] | None = None
+    format_version: int | None = None
+    widget_program: dict[str, JsonValue] | None = None
 
 
 class PendingWidget(PublicModel):

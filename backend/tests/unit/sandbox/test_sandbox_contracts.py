@@ -30,7 +30,7 @@ class TestSandboxRunRequest:
         """Minimal request requires only source_tsx."""
         request = SandboxRunRequest(source_tsx="const x = 1;")
         assert request.source_tsx == "const x = 1;"
-        assert request.param_sets == ()
+        assert request.param_sets == ({},)
         assert request.mode == "predict"
         assert request.labels == {}
         assert request.locale == "en"
@@ -87,12 +87,18 @@ class TestSandboxRunRequest:
                 param_sets=({"a": 1}, {"b": 2}, {"c": 3}, {"d": 4}),
             )
 
-    def test_rejects_non_positive_viewport(self) -> None:
-        """Viewport dimensions must be positive."""
-        with pytest.raises(ValueError, match="positive"):
-            SandboxRunRequest(source_tsx="code", viewport_width=0)
-        with pytest.raises(ValueError, match="positive"):
-            SandboxRunRequest(source_tsx="code", viewport_height=-1)
+    def test_empty_param_sets_use_one_empty_set(self) -> None:
+        assert SandboxRunRequest(source_tsx="code", param_sets=()).param_sets == ({},)
+
+    @pytest.mark.parametrize(("width", "height"), [(1, 1), (1920, 1080)])
+    def test_accepts_viewport_boundaries(self, width: int, height: int) -> None:
+        request = SandboxRunRequest(source_tsx="code", viewport_width=width, viewport_height=height)
+        assert (request.viewport_width, request.viewport_height) == (width, height)
+
+    @pytest.mark.parametrize(("width", "height"), [(0, 1), (1, 0), (1921, 1080), (1920, 1081), (True, 1)])
+    def test_rejects_invalid_viewport(self, width: int, height: int) -> None:
+        with pytest.raises(ValueError, match="viewport_"):
+            SandboxRunRequest(source_tsx="code", viewport_width=width, viewport_height=height)
 
 
 class TestSandboxRunResult:

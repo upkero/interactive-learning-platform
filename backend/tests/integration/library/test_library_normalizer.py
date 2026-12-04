@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.contracts.widgets import WidgetKind, WidgetStatus
@@ -571,9 +572,14 @@ async def test_second_merge_flattens_canonical_links_and_downgrade_restores_sear
     try:
         await asyncio.to_thread(command.downgrade, config, "0006_widget_labels")
         async with session_factory() as session:
-            widgets_after = await WidgetRepository(session).get_many([first.id, second.id, third.id])
+            # Query only columns in the historical schema at this revision.
+            widgets_after = (
+                await session.execute(
+                    select(Widget.status, Widget.canonical_id).where(Widget.id.in_([first.id, second.id, third.id]))
+                )
+            ).all()
             assert len(widgets_after) == 3
-            assert all(widget.status is WidgetStatus.ACTIVE and widget.canonical_id is None for widget in widgets_after)
+            assert all(widget.status == WidgetStatus.ACTIVE and widget.canonical_id is None for widget in widgets_after)
             candidate_descriptions = {
                 candidate.id: candidate.description
                 for candidate in await WidgetLibraryRepository(session).list_active_with_main_embedding()

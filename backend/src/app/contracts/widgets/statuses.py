@@ -8,6 +8,11 @@ class WidgetKind(StrEnum):
     CODE = "code"
 
 
+class WidgetFormat(StrEnum):
+    REACT_ESM = "react-esm"
+    GRASP_JSON = "grasp-json"
+
+
 class WidgetStatus(StrEnum):
     ACTIVE = "active"
     EXCLUDED = "excluded"

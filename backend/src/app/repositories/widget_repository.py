@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.contracts.solver.widget_candidate import WidgetWithDescription
-from src.app.contracts.widgets import WidgetKind, WidgetRecord, WidgetStatus
+from src.app.contracts.widgets import WidgetFormat, WidgetKind, WidgetRecord, WidgetStatus
 from src.app.exceptions.widgets import WidgetConstraintError, WidgetsIntegrityError
 from src.app.interfaces.repositories.widgets import WidgetRepositoryProtocol
 from src.app.models.widget import Widget
@@ -36,6 +36,9 @@ class WidgetRepository(WidgetRepositoryProtocol):
             params=dict(row.params) if row.params is not None else None,
             source_tsx=row.source_tsx,
             compiled_js=row.compiled_js,
+            format=WidgetFormat(row.format) if row.format is not None else None,
+            format_version=row.format_version,
+            widget_program=dict(row.widget_program) if row.widget_program is not None else None,
             labels=dict(row.labels) if row.labels is not None else None,
             status=WidgetStatus(row.status),
             canonical_id=row.canonical_id,
@@ -123,6 +126,9 @@ class WidgetRepository(WidgetRepositoryProtocol):
         source_tsx: str | None = None,
         compiled_js: str | None = None,
         labels: dict[str, str] | None = None,
+        format: WidgetFormat | None = None,
+        format_version: int | None = None,
+        widget_program: dict[str, Any] | None = None,
         version: int = 1,
         created_from_part_id: UUID | None = None,
     ) -> WidgetRecord:
@@ -134,6 +140,9 @@ class WidgetRepository(WidgetRepositoryProtocol):
             source_tsx=source_tsx,
             compiled_js=compiled_js,
             labels=labels,
+            format=format.value if format is not None else None,
+            format_version=format_version,
+            widget_program=widget_program,
             version=version,
             created_from_part_id=created_from_part_id,
         )
