@@ -1,15 +1,15 @@
 export type RunRequest = {
-  source_tsx: string;
   param_sets: Record<string, unknown>[];
   mode: 'watch' | 'steps' | 'predict';
   labels: Record<string, string>;
   locale: string;
   viewport: { w: number; h: number };
-};
+} & ({ source_tsx: string; widget_program?: never } | { widget_program: Record<string, unknown>; source_tsx?: never });
 
 export type RunResponse = {
   ok: boolean;
   compiled_js: string | null;
+  widget_program?: Record<string, unknown>;
   console_errors: string[];
   screenshots: string[];
   timings: { render_ms?: number[]; total_ms?: number };
@@ -17,10 +17,12 @@ export type RunResponse = {
 
 export const runRequestSchema = {
   type: 'object',
-  required: ['source_tsx', 'param_sets', 'mode', 'labels', 'locale'],
+  required: ['param_sets', 'mode', 'labels', 'locale'],
+  oneOf: [{ required: ['source_tsx'] }, { required: ['widget_program'] }],
   additionalProperties: false,
   properties: {
     source_tsx: { type: 'string', minLength: 1, maxLength: 500_000 },
+    widget_program: { type: 'object', additionalProperties: true },
     param_sets: {
       type: 'array', minItems: 1, maxItems: 3,
       items: { type: 'object', additionalProperties: true },

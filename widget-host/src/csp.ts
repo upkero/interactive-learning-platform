@@ -5,7 +5,7 @@ export function widgetHostCsp(appOrigin: string | null): string {
   if (appOrigin !== null && appOrigin !== "${APP_ORIGIN}" && !isCanonicalHttpOrigin(appOrigin)) {
     throw new Error("APP_ORIGIN must be a canonical HTTP(S) origin");
   }
-  return `default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src data: blob:; connect-src 'none'; frame-ancestors ${appOrigin ?? "'none'"}; base-uri 'none'; form-action 'none'`;
+  return `default-src 'none'; script-src 'self' blob:; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src data: blob:; connect-src 'none'; frame-ancestors ${appOrigin ?? "'none'"}; base-uri 'none'; form-action 'none'`;
 }
 
 export function nginxConfig(): string {
