@@ -38,7 +38,22 @@ const fixtures = {
     content: {
       schema_version: 1,
       title,
+      quizzes: [
+        {
+          type: "numeric",
+          prompt: "Quiz after the unclosed formula?",
+          ref: "check",
+          key: "q-1",
+        },
+      ],
       sections: [
+        {
+          anchor: "next-section",
+          title: "Next section",
+          page: 8,
+          topic_id: null,
+          source_span: null,
+        },
         {
           anchor: "optimization--x--y-",
           title: "Optimization",
@@ -50,6 +65,8 @@ const fixtures = {
       markdown: [
         "## Optimization $ x + y $",
         "The price rises from $20 to $30. It costs US$ 20 or US$ 30. Стоит $ 20 или $ 30. It costs $20 or A$ 30. Solve $2x+1=5$.",
+        "Prices: $20, $ 30. Prices are $\u202f20 or $\u202f30. At $ 20, use $x^2$.",
+        `A long inline formula $\\frac{${longFormula}}{2}$ remains in the paragraph.`,
         `$$\n${longFormula}\n$$`,
         '```js\n// example comment\nconst message = "example string";\nconst count = 42;\n```',
         "```c\nint main(void) { return 0; }\n```",
@@ -57,6 +74,9 @@ const fixtures = {
         "```cxx\nnamespace example { int value = 0; }\n```",
         "```cc\nnamespace example { int value = 0; }\n```",
         "```diff\n-old\n+new\n```",
+        "$$\n\\frac{",
+        "## Next section",
+        '::quiz{ref="check"}',
       ].join("\n\n"),
     },
   },
@@ -118,6 +138,38 @@ test(
     await expect(price).toContainText("Стоит $ 20 или $ 30.");
     await expect(price).toContainText("It costs $20 or A$ 30.");
     await expect(price.locator(".katex math annotation")).toHaveText("2x+1=5");
+
+    const ranges = page.locator("p").filter({ hasText: "Prices: " });
+    await expect(ranges).toContainText("Prices: $20, $ 30.");
+    await expect(ranges).toContainText("Prices are $\u202f20 or $\u202f30.");
+    await expect(ranges).toContainText("At $ 20, use");
+    await expect(ranges.locator(".katex math annotation")).toHaveText("x^2");
+    await expect(page.locator("h2#next-section")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Источник: стр. 8" })
+    ).toHaveAttribute("href", "https://example.test/contents.pdf#page=8");
+    await expect(
+      page.getByText("Quiz after the unclosed formula?", { exact: true })
+    ).toBeVisible();
+
+    const inline = page
+      .locator("p")
+      .filter({ hasText: "A long inline formula" })
+      .locator(".katex");
+    await expect(inline).toHaveCSS("overflow-x", "auto");
+    await page.evaluate(() => document.fonts.ready);
+    const inlineSizes = await inline.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+      return {
+        width: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+        scrollLeft: element.scrollLeft,
+        pageWidth: document.documentElement.scrollWidth,
+      };
+    });
+    assert.ok(inlineSizes.scrollWidth > inlineSizes.width);
+    assert.ok(inlineSizes.scrollLeft > 0);
+    assert.equal(inlineSizes.pageWidth, viewport.width);
 
     const formula = page.locator(".katex-display");
     await expect(formula).toBeVisible();

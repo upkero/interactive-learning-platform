@@ -101,6 +101,56 @@ it("shows invalid LaTeX in context and renders the next expression", () => {
   expect(container.querySelector(".katex math msup")?.textContent).toBe("x2");
 });
 
+it("keeps Markdown after an unclosed display fence, including its citation and quiz", () => {
+  const { container } = renderMarkdown(
+    [
+      "$$",
+      String.raw`\frac{`,
+      "",
+      "## Next section",
+      "",
+      "> Quoted material",
+      "",
+      '::quiz{ref="check"}',
+    ].join("\n"),
+    {
+      sections: [
+        {
+          title: "Next section",
+          anchor: "next-section",
+          page: 4,
+          topic_id: null,
+          source_span: null,
+        },
+      ],
+      sourceUrl: "https://files.example/report.pdf",
+      quizzes: [
+        {
+          type: "numeric",
+          prompt: "Quiz after the formula?",
+          ref: "check",
+          key: "q-1",
+        },
+      ],
+      renderQuiz: (quiz) => <p>{quiz.prompt}</p>,
+    }
+  );
+
+  expect(container.querySelector(".katex-error")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Next section" })).toHaveAttribute(
+    "id",
+    "next-section"
+  );
+  expect(screen.getByRole("link", { name: "Source: p. 4" })).toHaveAttribute(
+    "href",
+    "https://files.example/report.pdf#page=4"
+  );
+  expect(container.querySelector("blockquote")).toHaveTextContent(
+    "Quoted material"
+  );
+  expect(screen.getByText("Quiz after the formula?")).toBeInTheDocument();
+});
+
 it("keeps TeX source in the contents label and matches the heading's source anchor", () => {
   const onHeadings = vi.fn();
   renderMarkdown("## Energy $E = mc^2$", {
@@ -209,6 +259,43 @@ it.each([
       (node) => node.textContent
     )
   ).toEqual(["x^2", "2x+1=5", "2 sin x"]);
+});
+
+it.each([
+  ["an em-dash range", "Цены от $ 20 — $ 30."],
+  ["an en-dash range", "Price range: $20–$ 30."],
+  ["a comma-separated list", "Prices: $20, $ 30."],
+  ["a slash-separated list", "Prices: $ 20 / $ 30."],
+  ["a non-breaking space", "Prices are $\u00a020 or $\u00a030."],
+  ["a narrow non-breaking space", "Prices are $\u202f20 or $\u202f30."],
+  ["a thin space", "Prices are $\u200920 or $\u200930."],
+  ["Arabic-Indic digits", "السعر $٢٠ أو $٣٠."],
+])("preserves currency in %s", (_, source) => {
+  const { container } = renderMarkdown(source);
+  expect(container.querySelector("p")?.textContent).toBe(source);
+  expect(container.querySelector(".katex")).toBeNull();
+});
+
+it("preserves Markdown emphasis between prices", () => {
+  const { container } = renderMarkdown("The price went from $ 20 **to** $ 30.");
+  expect(container.querySelector("p")).toHaveTextContent(
+    "The price went from $ 20 to $ 30."
+  );
+  expect(container.querySelector("strong")).toHaveTextContent("to");
+  expect(container.querySelector(".katex")).toBeNull();
+});
+
+it("keeps a price before a formula and renders padded and adjacent formulas", () => {
+  const { container } = renderMarkdown(
+    String.raw`At $ 20, use $x^2$. Evaluate $2 sin x $ and $2 kg $. The result is $x^2$1. The map is $2\to 3$.`
+  );
+  expect(container.querySelector("p")).toHaveTextContent("At $ 20, use");
+  expect(
+    Array.from(
+      container.querySelectorAll(".katex math annotation"),
+      (node) => node.textContent
+    )
+  ).toEqual(["x^2", "2 sin x ", "2 kg ", "x^2", String.raw`2\to 3`]);
 });
 
 it("highlights syntax tokens in fenced code and leaves plain and inline code intact", () => {

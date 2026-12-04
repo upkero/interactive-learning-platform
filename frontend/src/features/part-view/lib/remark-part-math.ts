@@ -3,24 +3,43 @@ import { math } from "micromark-extension-math";
 import type { Processor } from "unified";
 
 function isDigit(code: number | null) {
-  return code !== null && code >= 48 && code <= 57;
+  return (
+    code !== null && code >= 0 && /\p{Nd}/u.test(String.fromCodePoint(code))
+  );
 }
 
 function isHorizontalSpace(code: number | null) {
   // Micromark represents tabs and their virtual spaces as -2 and -1.
-  return code === 32 || code === -2 || code === -1;
+  return (
+    code === -2 ||
+    code === -1 ||
+    (code !== null && code >= 0 && /\p{Zs}/u.test(String.fromCodePoint(code)))
+  );
 }
+
+// A bare amount followed by these prose connectors can precede another
+// price or an actual inline formula. Algebra and TeX commands stay eligible.
+const amountConnectors =
+  /^(?:and|or|to|through|then|use|see|и|или|либо|до|затем|далее|см|أو)(?![\p{L}\p{N}])/iu;
 
 export function remarkPartMath(this: Processor) {
   const syntax = math();
   const dollar = 36;
   const inline = syntax.text?.[dollar];
-  if (!inline || Array.isArray(inline)) return;
+  const display = syntax.flow?.[dollar];
+  const parse = this.parser;
+  if (
+    !inline ||
+    Array.isArray(inline) ||
+    !display ||
+    Array.isArray(display) ||
+    !parse
+  )
+    return;
 
-  const tokenize = inline.tokenize;
+  const tokenizeInline = inline.tokenize;
   inline.tokenize = function (effects, ok, nok) {
     const start = this.now();
-    const previous = this.previous;
     const checkForAmount = effects.check(
       {
         partial: true,
@@ -43,45 +62,92 @@ export function remarkPartMath(this: Processor) {
       ok
     );
 
-    return tokenize.call(
+    return tokenizeInline.call(
       this,
       effects,
       (next) => {
         const source = this.sliceSerialize({ start, end: this.now() });
         if (source.startsWith("$$")) return ok(next);
-        if (isDigit(next)) return nok(next);
 
-        const amount = /^\$\s*\d+(?:[.,]\d+)*(?=[\s.,;:!?])/u.exec(source);
+        const body = source.slice(1, -1);
+        const amount = /^\s*\p{Nd}+(?:[.,]\p{Nd}+)*(?=$|[\s\p{P}\p{S}])/u.exec(
+          body
+        );
         if (!amount) return ok(next);
-        const continuation = source.slice(amount[0].length);
-        if (!/^[\s.,;:!?]*\p{L}{2}/u.test(continuation)) return ok(next);
 
-        const paddedStart = /^\$\s/u.test(source);
-        const paddedEnd = /\s\$$/u.test(source);
-        const prefixedStart =
-          paddedStart &&
-          previous !== null &&
-          /[A-Za-z]/.test(String.fromCharCode(previous));
-        if (
-          paddedStart !== paddedEnd ||
-          prefixedStart ||
-          (paddedEnd && /^[.!?]\s/u.test(continuation))
-        ) {
+        const tail = body.slice(amount[0].length);
+        const words = tail.replace(/^[\s*_,.;:!?/–—−-]+/u, "");
+        if (amountConnectors.test(words) || /^[.!?]\s+\p{L}/u.test(tail)) {
           return nok(next);
         }
 
-        // The second dollar can introduce a spaced amount, even after a
-        // currency prefix such as A or US. Probe without consuming it.
-        if (
-          !isHorizontalSpace(next) ||
-          (!paddedEnd && !/\b[A-Z]{1,3}\$$/u.test(source))
-        ) {
-          return ok(next);
+        // The next delimiter starts another price when it follows a range or
+        // list separator, or follows prose with the shape of a currency marker.
+        const separator = /^[\s,.;:/\-–—−]*$/u.test(tail);
+        const prose = /^\p{L}{2}/u.test(words);
+        const currencyPrefix = /\b[A-Z]{1,3}$/u.test(body);
+        if (isDigit(next) && (separator || (prose && currencyPrefix))) {
+          return nok(next);
         }
-        return checkForAmount(next);
+        if (
+          isHorizontalSpace(next) &&
+          (separator || (prose && currencyPrefix))
+        ) {
+          return checkForAmount(next);
+        }
+        return ok(next);
       },
       nok
     );
+  };
+
+  const skippedFences = new Set<number>();
+  const unclosedFences = new Set<number>();
+  const tokenizeDisplay = display.tokenize;
+  display.tokenize = function (effects, ok, nok) {
+    const offset = this.now().offset;
+    if (skippedFences.has(offset)) return nok;
+    const start = this.events.length;
+    return tokenizeDisplay.call(
+      this,
+      effects,
+      (next) => {
+        // Interrupt probes see only the opening fence.
+        if (this.interrupt) return ok(next);
+        let fences = 0;
+        for (let index = start; index < this.events.length; index++) {
+          const [event, token] = this.events[index];
+          if (
+            event === "exit" &&
+            token.type === "mathFlowFence" &&
+            ++fences === 2
+          ) {
+            return ok(next);
+          }
+        }
+        unclosedFences.add(offset);
+        return ok(next);
+      },
+      nok
+    );
+  };
+
+  this.parser = (document, file) => {
+    try {
+      let tree = parse(document, file);
+      // Fences affect block boundaries before their closing line is known.
+      // Reparse malformed input with those openers disabled so the normal
+      // Markdown parser can recover lists, quotes, and directives as well.
+      while (unclosedFences.size > 0) {
+        for (const offset of unclosedFences) skippedFences.add(offset);
+        unclosedFences.clear();
+        tree = parse(document, file);
+      }
+      return tree;
+    } finally {
+      skippedFences.clear();
+      unclosedFences.clear();
+    }
   };
 
   const data = this.data();

@@ -140,6 +140,11 @@
 }
 
 .markdownContainer :global(.katex) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
   font-size: 1em;
 }
 
@@ -153,8 +158,11 @@
 
 /* Center short formulas without clipping the start of a long one. */
 .markdownContainer :global(.katex-display) > :global(.katex) {
+  display: block;
   width: max-content;
   min-width: 100%;
+  max-width: none;
+  overflow: visible;
 }
 
 .markdownContainer pre:has(> :global(.hljs)) {
