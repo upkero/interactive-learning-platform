@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 interface Devtools {
+  commits(): { startTime: number; endTime: number; durationMs: number }[];
+  resetCommits(): void;
   ready(): boolean;
   start(): void;
   stop(): void;
@@ -14,11 +16,15 @@ interface Devtools {
 declare global {
   interface Window {
     graspDevtools: Devtools;
-    renderMeasurements: { phase: string; actualDurationMs: number }[];
+    renderMeasurements: {
+      phase: string;
+      actualDurationMs: number;
+      reactVersion: string;
+    }[];
   }
 }
 for (const id of ["array-ops", "graph-messages"])
-  test(`${id}: React render actualDuration across every maximum-size transition with DevTools export`, async ({
+  test(`${id}: native React commit and render across every maximum-size transition`, async ({
     page,
   }) => {
     test.setTimeout(90000);
@@ -40,19 +46,43 @@ for (const id of ["array-ops", "graph-messages"])
       window.renderMeasurements.filter((row) => row.phase === "mount")
     );
     expect(mountMeasurements.length).toBeGreaterThan(0);
+    await expect
+      .poll(() => page.evaluate(() => window.graspDevtools.commits().length))
+      .toBeGreaterThan(0);
+    const mountCommitMeasurements = await page.evaluate(() =>
+      window.graspDevtools.commits()
+    );
     await page.evaluate(() => {
       window.renderMeasurements = [];
+      window.graspDevtools.resetCommits();
       window.graspDevtools.start();
     });
     const next = app.getByRole("button", { name: "Next", exact: true });
     const frames: { step: string; svgElements: number }[] = [];
+    const transitions: {
+      from: string;
+      commits: ReturnType<Devtools["commits"]>;
+    }[] = [];
     for (let i = 0; i < 200; i++) {
       frames.push({
         step: await app.getByText(/^Step \d+ of \d+$/).innerText(),
         svgElements: await app.locator("svg *").count(),
       });
       if (await next.isDisabled()) break;
+      const before = await page.evaluate(
+        () => window.graspDevtools.commits().length
+      );
       await next.click();
+      await expect
+        .poll(() => page.evaluate(() => window.graspDevtools.commits().length))
+        .toBeGreaterThan(before);
+      transitions.push({
+        from: frames[frames.length - 1].step,
+        commits: await page.evaluate(
+          (offset) => window.graspDevtools.commits().slice(offset),
+          before
+        ),
+      });
     }
     await expect(app.getByText(/^Step (\d+) of \1$/)).toBeVisible();
     await page.evaluate(() => window.graspDevtools.stop());
@@ -63,6 +93,18 @@ for (const id of ["array-ops", "graph-messages"])
     const measurements = await page.evaluate(() =>
       window.renderMeasurements.filter((row) => row.phase !== "mount")
     );
+    const commitMeasurements = await page.evaluate(() =>
+      window.graspDevtools.commits()
+    );
+    expect(transitions).toHaveLength(frames.length - 1);
+    expect(commitMeasurements.length).toBeGreaterThanOrEqual(frames.length - 1);
+    for (const transition of transitions) {
+      expect(transition.commits.length).toBeGreaterThan(0);
+      for (const commit of transition.commits) {
+        expect(commit.endTime).toBeGreaterThan(commit.startTime);
+        expect(commit.durationMs).toBeLessThan(16);
+      }
+    }
     expect(profile.version).toBe(5);
     expect(
       profile.dataForRoots.flatMap((root) => root.commitData).length
@@ -78,7 +120,7 @@ for (const id of ["array-ops", "graph-messages"])
     await test.info().attach(`${id}-react-render-actualDuration.json`, {
       body: JSON.stringify({
         metric: "React Profiler actualDuration (render subtree), milliseconds",
-        commitPhaseDurationMeasured: false,
+        commitPhaseDurationMeasured: true,
         id,
         viewport: 800,
         frames,
@@ -87,4 +129,37 @@ for (const id of ["array-ops", "graph-messages"])
       }),
       contentType: "application/json",
     });
+    await test.info().attach(`${id}-react-commit-phase.json`, {
+      body: JSON.stringify({
+        metric:
+          "React Performance Tracks: Scheduler Commit (DOM mutations and layout effects), milliseconds",
+        source:
+          "Unmodified React DOM profiling build console.timeStamp Commit endpoints",
+        documentation:
+          "https://react.dev/reference/dev-tools/react-performance-tracks",
+        reactVersion: measurements[0].reactVersion,
+        commitPhaseDurationMeasured: true,
+        thresholdMs: 16,
+        id,
+        frames,
+        transitions,
+        mountCommitMeasurements,
+        commitMeasurements,
+      }),
+      contentType: "application/json",
+    });
   });
+
+test("native Commit timing includes layout work independently of render actualDuration", async ({
+  page,
+}) => {
+  await page.goto(
+    "/profile/profiling.html?primitive=graph-messages&commitProbe=1"
+  );
+  await expect(page.frameLocator("iframe").getByRole("img")).toHaveCount(1);
+  await expect
+    .poll(() => page.evaluate(() => window.graspDevtools.commits().length))
+    .toBeGreaterThan(0);
+  const commits = await page.evaluate(() => window.graspDevtools.commits());
+  expect(commits.some((row) => row.durationMs >= 24)).toBe(true);
+});

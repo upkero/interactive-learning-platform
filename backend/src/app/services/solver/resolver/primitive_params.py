@@ -16,6 +16,19 @@ _SPEC_SCHEMA = json.loads(
 )
 
 
+def _scalar_key(value: Any) -> tuple[str, Any]:
+    """JSON numbers compare numerically, independently of JSON booleans."""
+    if value is None:
+        return ("null", None)
+    if isinstance(value, bool):
+        return ("boolean", value)
+    if isinstance(value, (int, float)):
+        return ("number", value)
+    if isinstance(value, str):
+        return ("string", value)
+    raise TypeError("unique requires JSON scalars or scalar key fields")
+
+
 def constraint_spec_issues(spec: Any) -> list[str]:
     """Validate the published v1 rule grammar before evaluating any rules."""
     return [
@@ -70,9 +83,10 @@ def validate_primitive_params(schema: dict[str, Any], params: dict[str, Any]) ->
             at = rule.get("array", "params")
             kind = rule["kind"]
             if kind == "unique":
-                # JSON 1 and 1.0 become the same JS number. Native numeric equality
-                # keeps the Python uniqueness check consistent with the client.
-                keys = [tuple(field(item, key) for key in fields) if fields else item for item in items]
+                keys = [
+                    tuple(_scalar_key(field(item, key)) for key in fields) if fields else _scalar_key(item)
+                    for item in items
+                ]
                 if len(set(keys)) != len(keys):
                     issues.append(f"{at}: values must be unique")
             elif kind == "references":

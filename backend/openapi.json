@@ -321,6 +321,16 @@
             "title": "Id",
             "type": "string"
           },
+          "latest_generation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestGenerationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "page_count": {
             "anyOf": [
               {
@@ -612,6 +622,18 @@
             "const": "image",
             "title": "Type",
             "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presigned image URL, resolved when the part is read.",
+            "title": "Url"
           }
         },
         "required": [
@@ -695,6 +717,35 @@
           "depth"
         ],
         "title": "LastAnswersOut",
+        "type": "object"
+      },
+      "LatestGenerationOut": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "generating",
+              "succeeded",
+              "partial",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "refunded_credits": {
+            "title": "Refunded Credits",
+            "type": "integer"
+          },
+          "start_index": {
+            "title": "Start Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_index",
+          "outcome",
+          "refunded_credits"
+        ],
+        "title": "LatestGenerationOut",
         "type": "object"
       },
       "LoginRequest": {
@@ -1134,6 +1185,18 @@
           "index": {
             "title": "Index",
             "type": "integer"
+          },
+          "stage_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Changed At"
           },
           "status": {
             "enum": [

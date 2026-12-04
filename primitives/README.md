@@ -202,9 +202,16 @@ against viewport bounds. Files are grouped under
 report includes the same images as attachments. These are review artifacts,
 not approved visual baselines: inspect them for overlaps and legibility.
 Maximum-size array and graph scenarios traverse every frame, including the
-most populated states. The performance test names the actual metric:
-React Profiler `actualDuration` measures subtree rendering, not the whole commit
-phase. The 16ms threshold applies to this render metric. A separate harness
+most populated states. The performance test records two separate metrics:
+React Profiler `actualDuration` for rendering and the native React Performance
+Tracks `Scheduler / Commit` interval for DOM mutations and layout effects.
+Both are checked against 16ms for every transition; each transition must have
+a recorded commit. The harness captures React DOM's explicit start/end times
+from `console.timeStamp`, forwarding the original call without modifying React.
+A separate regression inserts 24ms of layout work and verifies that the commit
+interval includes it. Mount measurements are exported separately from updates.
+See [React Performance Tracks](https://react.dev/reference/dev-tools/react-performance-tracks).
+A separate harness
 connects the real React DevTools 8 backend and store before mounting React DOM;
 tests attach an importable v5 DevTools profile and a per-transition metric log.
 Mounting and update phases remain distinct. Run `pnpm build-profile` after
@@ -300,9 +307,11 @@ the backend CI unit selection includes the grammar and corpus modules.
 All-frame browser traversal covers locales/themes and widths 320/800. Ten
 critical PNG references cover graph directions/label separation and precise
 plot axes. Maximum-size scenarios also export real React DevTools profiles for
-every navigation transition and enforce 16ms on React render `actualDuration`.
+every navigation transition and enforce 16ms separately on React render
+`actualDuration` and the native `Scheduler / Commit` interval.
 The profile and metric logs are attachments in the `storybook-test-report`
-artifact. This threshold does not measure the whole commit phase.
+artifact. The `*-react-commit-phase.json` attachment contains the native commit
+endpoints, React version, per-transition commits and separate mount measurements.
 
 The report records its measured SHA explicitly in
 [`acceptance-report.json`](acceptance-report.json). Authored live scenarios and

@@ -11,7 +11,7 @@ stored by the parser (story 1.9): ``level`` and ``tokens`` are copied
 from ``TopicNode.level``/``total_tokens`` and never recalculated here.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -25,7 +25,10 @@ from src.app.contracts.documents import (
     SourceType,
     TopicNode,
 )
+from src.app.contracts.documents.document_details import LatestGeneration
+from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.readable_document import RunOutcome
+from src.app.contracts.documents.statuses import PartStatus
 from src.app.exceptions.documents import DocumentNotFoundError, DocumentNotReadyError
 from src.app.interfaces.repositories.documents import (
     DocumentPartRepositoryProtocol,
@@ -84,6 +87,8 @@ class DocumentQueryService:
 
     async def get_document(self, *, user_id: UUID, document_id: UUID) -> DocumentDetails:
         async with self._session_factory() as session:
+            # A concurrent launch must not mix its parts with the previous run's boundary.
+            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
             materials = self._materials(session)
             role = await materials.get_role(user_id, document_id)
             if role is None:
@@ -91,7 +96,9 @@ class DocumentQueryService:
             document = await self._documents(session).get(document_id)
             if document is None:  # a dangling material row must not crash the read
                 raise DocumentNotFoundError()
-            parts = await self._parts(session).list_by_document(document_id)
+            part_repository = self._parts(session)
+            parts = await part_repository.list_by_document(document_id)
+            latest_generation = await _latest_generation(document, parts, part_repository)
             shared_with = tuple(await materials.list_shared_with(document_id)) if role is MaterialRole.OWNER else ()
         return DocumentDetails(
             document=document,
@@ -99,6 +106,7 @@ class DocumentQueryService:
             source_url=self._source_url(document),
             parts=tuple(parts),
             shared_with=shared_with,
+            latest_generation=latest_generation,
         )
 
     def _source_url(self, document: DocumentRecord) -> str | None:
@@ -135,6 +143,31 @@ class DocumentQueryService:
             )
         if document.status not in READABLE_STATUSES:
             raise DocumentNotReadyError(extra={"status": document.status.value})
+
+
+async def _latest_generation(
+    document: DocumentRecord,
+    parts: Sequence[PartRecord],
+    repository: DocumentPartRepositoryProtocol,
+) -> LatestGeneration | None:
+    start = document.generation_start_index
+    # Current launches record an explicit boundary, including the first at index zero.
+    # Older rows with only the default zero may contain parts from several launches.
+    if document.progress_generation_index is None and start == 0:
+        return None
+
+    current = [part for part in parts if part.index >= start]
+    if not current:
+        return None
+
+    failed = [part.id for part in current if part.status is PartStatus.FAILED]
+    published = sum(part.status is PartStatus.PUBLISHED for part in current)
+    refunded = await repository.count_refunded(failed) if failed else 0
+    if published + len(failed) < len(current):
+        return LatestGeneration(start, "generating", refunded)
+    if not published:
+        return LatestGeneration(start, "failed", refunded)
+    return LatestGeneration(start, "partial" if failed else "succeeded", refunded)
 
 
 __all__ = ["READABLE_STATUSES", "DocumentQueryService"]

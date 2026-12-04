@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { PrimitiveStory } from "../../../.storybook/PrimitiveStory";
 import { paramPlot } from "./index";
+import { boundaryLabels } from "./label-fixtures";
 const meta = {
   title: "Primitives/param-plot",
   component: PrimitiveStory,
@@ -20,6 +21,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Complexity: Story = { args: { example: "complexity" } };
 export const CacheHitRate: Story = { args: { example: "cache-hit-rate" } };
+export const LongLabels: Story = {
+  args: { mode: "watch", params: boundaryLabels() },
+};
+export const LongUnicodeLabels: Story = {
+  args: { mode: "watch", params: boundaryLabels(true) },
+};
 export const CrossoverPrecision: Story = {
   args: {
     mode: "predict",

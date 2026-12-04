@@ -193,7 +193,7 @@ jobs:
           cache: pnpm
 
       - name: Install JS dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Lint and test packages
         run: pnpm -r lint && pnpm -r typecheck && pnpm -r test
@@ -206,6 +206,18 @@ jobs:
           name: primitive-algorithm-coverage
           path: primitives/coverage
           if-no-files-found: error
+      - name: Select Chromium for SSE reconnection tests
+        timeout-minutes: 3
+        run: |
+          if browser_path="$(command -v google-chrome || command -v chromium)"; then
+            "$browser_path" --version
+            echo "CHROMIUM_EXECUTABLE_PATH=$browser_path" >> "$GITHUB_ENV"
+          else
+            pnpm --dir frontend exec playwright install --with-deps chromium
+          fi
+
+      - name: Test SSE through the Next dev proxy in Chromium
+        run: pnpm --dir frontend test:sse-proxy
 
       - name: Check design token contrast
         run: pnpm --filter @grasp/primitives check:contrast
@@ -215,6 +227,11 @@ jobs:
           pnpm --filter @grasp/primitives catalog
           cp primitives/dist/catalog.json backend/resources/catalog.json
           git diff --exit-code -- primitives/dist/catalog.json backend/resources/catalog.json
+
+      - name: Check API types freshness
+        run: |
+          pnpm --dir frontend api:gen
+          git diff --exit-code -- backend/openapi.json frontend/src/shared/api/schema.d.ts
 
       - name: Build packages
         run: pnpm -r build
@@ -237,7 +254,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Install Chromium
         run: pnpm --filter @grasp/primitives exec playwright install --with-deps chromium

@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "pnpm": {
+    "overrides": {
+      "next>postcss": "8.5.34"
+    }
+  }
+}

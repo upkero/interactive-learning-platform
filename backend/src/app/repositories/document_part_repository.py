@@ -14,11 +14,13 @@ from src.app.contracts.documents.part_owner import PartOwner
 from src.app.contracts.documents.part_plan import PartSourceRange
 from src.app.contracts.documents.part_record import PartRecord
 from src.app.contracts.documents.statuses import PartStatus
+from src.app.contracts.quota.ledger_entry import LedgerOp
 from src.app.contracts.widgets import UsageStatus
 from src.app.exceptions.documents import DocumentPartDuplicateError, DocumentsIntegrityError
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol
 from src.app.models.document import Document
 from src.app.models.document_part import DocumentPart
+from src.app.models.generation_ledger import GenerationLedger
 from src.app.models.widget_usage import WidgetUsage
 from src.app.repositories._errors import constraint_name
 
@@ -132,6 +134,17 @@ class DocumentPartRepository(DocumentPartRepositoryProtocol):
             select(DocumentPart).where(DocumentPart.document_id == document_id).order_by(DocumentPart.index)
         )
         return [self._to_record(row) for row in rows.all()]
+
+    async def count_refunded(self, part_ids: Sequence[UUID]) -> int:
+        return int(
+            await self._session.scalar(
+                select(func.coalesce(func.sum(GenerationLedger.delta), 0)).where(
+                    GenerationLedger.part_id.in_(part_ids),
+                    GenerationLedger.op == LedgerOp.REFUND.value,
+                )
+            )
+            or 0
+        )
 
     async def has_published_since(self, document_id: UUID, start_index: int) -> bool:
         """``SELECT EXISTS`` without loading the heavy part columns."""

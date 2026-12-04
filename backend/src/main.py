@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from src.app.api.v1.exception_handlers import register_exception_handlers
 from src.app.api.v1.middleware.metrics import register_metrics
@@ -70,6 +71,13 @@ def create_app() -> FastAPI:
     register_metrics(app)
     register_rate_limit(app)
     register_exception_handlers(app)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[get_app_settings().public_app_url.rstrip("/")],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH"],
+        allow_headers=["Content-Type", "Accept-Language"],
+    )
 
     app.include_router(health_router)
     app.include_router(api_router)

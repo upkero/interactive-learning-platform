@@ -4,6 +4,7 @@ import type { SceneProps } from "../../core/types";
 import type { Params } from "./schema";
 import { evaluate, type PlotFrame } from "./frames";
 import styles from "../shared/Scene.module.css";
+import labelStyles from "./Labels.module.css";
 export function Scene({
   frame,
   params: p,
@@ -51,62 +52,116 @@ export function Scene({
   const max = Math.max(...p.curves.map((c) => evaluate(c, p.xMax)));
   const y = scaleLinear().domain([0, max]).nice().range([240, 30]);
   const colors = [styles.curve0, styles.curve1, styles.curve2, styles.curve3];
+  // One em per code point is a conservative bound for supported fonts.
+  // Keep the compact SVG layout for normal labels; full boundary strings wrap
+  // in HTML, where clipping is not hidden by SVG's scrollWidth behavior.
+  const width = (label: string) => Array.from(label).length * 15;
+  const useLabelKey =
+    p.curves.some((c) => width(`${c.id}: ${c.label}`) > 410) ||
+    p.points.some(
+      (v) =>
+        x(v.x) - width(v.label) / 2 < 10 || x(v.x) + width(v.label) / 2 > 490
+    );
   return (
-    <svg
-      viewBox="0 0 500 360"
-      className={styles.scene}
-      role="img"
-      data-x={frame.x}
-      aria-label={t(labels, frame.captionKey, frame.captionVars)}
-    >
-      <path d="M60 30V240H470" className={styles.edge} />
-      {ticks.map(({ value, label, anchor }) => (
-        <text
-          data-axis="x"
-          data-value={value}
-          key={value}
-          x={x(value)}
-          y={260}
-          className={styles.label}
-          style={{ textAnchor: anchor }}
-        >
-          {label}
-        </text>
-      ))}
-      {y.ticks(3).map((v) => (
-        <text key={v} x={27} y={y(v)} className={styles.label}>
-          {y.tickFormat(3)(v)}
-        </text>
-      ))}
-      {p.curves.map((c, i) => {
-        const points = Array.from({ length: 101 }, (_, j) => {
-          const n = p.xMin + ((frame.x - p.xMin) * j) / 100;
-          return `${j ? "L" : "M"}${x(n)},${y(evaluate(c, n))}`;
-        }).join(" ");
-        return (
-          <g key={c.id}>
-            <path d={points} className={`${styles.edge} ${colors[i]}`} />
-            <text x={60} y={285 + i * 20} className={styles.legend}>
-              {c.id}: {c.label}
-            </text>
-            <circle
-              data-curve-id={c.id}
-              cx={x(frame.x)}
-              cy={y(evaluate(c, frame.x))}
-              r={4 + i}
-              className={`${styles.node} ${colors[i]}`}
-            />
-          </g>
-        );
-      })}
-      {p.points.map((v, i) => (
-        <g key={i}>
-          <path d={`M${x(v.x)} 30V240`} className={styles.edge} />
-          <text x={x(v.x)} y={15} className={styles.label}>
-            {v.label}
+    <>
+      <svg
+        viewBox="0 0 500 360"
+        className={styles.scene}
+        role="img"
+        data-x={frame.x}
+        aria-label={t(labels, frame.captionKey, frame.captionVars)}
+      >
+        <path d="M60 30V240H470" className={styles.edge} />
+        {ticks.map(({ value, label, anchor }) => (
+          <text
+            data-axis="x"
+            data-value={value}
+            key={value}
+            x={x(value)}
+            y={260}
+            className={styles.label}
+            style={{ textAnchor: anchor }}
+          >
+            {label}
           </text>
-        </g>
-      ))}
-    </svg>
+        ))}
+        {y.ticks(3).map((v) => (
+          <text key={v} x={27} y={y(v)} className={styles.label}>
+            {y.tickFormat(3)(v)}
+          </text>
+        ))}
+        {p.curves.map((c, i) => {
+          const points = Array.from({ length: 101 }, (_, j) => {
+            const n = p.xMin + ((frame.x - p.xMin) * j) / 100;
+            return `${j ? "L" : "M"}${x(n)},${y(evaluate(c, n))}`;
+          }).join(" ");
+          return (
+            <g key={c.id}>
+              <path d={points} className={`${styles.edge} ${colors[i]}`} />
+              {!useLabelKey && (
+                <text x={60} y={285 + i * 20} className={styles.legend}>
+                  {c.id}: {c.label}
+                </text>
+              )}
+              <circle
+                data-curve-id={c.id}
+                cx={x(frame.x)}
+                cy={y(evaluate(c, frame.x))}
+                r={4 + i}
+                className={`${styles.node} ${colors[i]}`}
+              />
+            </g>
+          );
+        })}
+        {p.points.map((v, i) => (
+          <g key={i}>
+            <path d={`M${x(v.x)} 30V240`} className={styles.edge} />
+            <text x={x(v.x)} y={15} className={styles.label}>
+              {useLabelKey ? i + 1 : v.label}
+            </text>
+          </g>
+        ))}
+      </svg>
+      {useLabelKey && (
+        <>
+          <dl
+            className={labelStyles.key}
+            aria-label={t(labels, "param-plot.legend")}
+          >
+            {p.curves.map((c, i) => (
+              <div key={c.id} data-curve-details className={labelStyles.entry}>
+                <dt className={labelStyles.identifier}>
+                  <svg width="32" height="16" aria-hidden="true">
+                    <path
+                      d="M0 8H28"
+                      className={`${styles.edge} ${colors[i]}`}
+                    />
+                  </svg>
+                  <span data-full-curve-id>{c.id}</span>
+                </dt>
+                <dd data-full-curve-label className={labelStyles.name}>
+                  {c.label}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {p.points.length > 0 && (
+            <ol
+              className={labelStyles.points}
+              aria-label={t(labels, "param-plot.points")}
+            >
+              {p.points.map((v, i) => (
+                <li key={i} className={labelStyles.entry}>
+                  <span data-full-point-label>{v.label}</span>
+                  {" (x = "}
+                  {v.x}
+                  {")"}
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
+      )}
+    </>
   );
 }

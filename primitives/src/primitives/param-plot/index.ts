@@ -16,6 +16,8 @@ export const paramPlot = definePrimitive({
     "param-plot.caption",
     "param-plot.question",
     "param-plot.tie",
+    "param-plot.legend",
+    "param-plot.points",
     "primitive.option",
     "primitive.explanation",
   ],

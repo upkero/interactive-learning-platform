@@ -23,6 +23,16 @@ pytestmark = pytest.mark.unit
 BACKEND = Path(__file__).resolve().parents[5]
 CATALOG = {row["id"]: row for row in json.loads((BACKEND / "resources/catalog.json").read_text())["primitives"]}
 CASES = json.loads((BACKEND / "tests/support/fixtures/primitives/semantic_cases.json").read_text())["cases"]
+UNIQUE_CASES = json.loads((BACKEND / "tests/support/fixtures/primitives/unique_cases.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", UNIQUE_CASES, ids=lambda row: row["id"])
+@pytest.mark.parametrize("fields", [None, ["id"], ["id", "group"]])
+def test_shared_json_scalar_uniqueness(case: dict[str, Any], fields: list[str] | None) -> None:
+    xs = [{"id": value, "group": "same"} for value in case["values"]] if fields else case["values"]
+    rule = {"kind": "unique", "array": "xs", **({"fields": fields} if fields else {})}
+    schema = {"x-grasp-constraints": {"version": 1, "rules": [rule]}}
+    assert (not validate_primitive_params(schema, {"xs": xs})) == case["valid"]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[row["id"] for row in CASES])

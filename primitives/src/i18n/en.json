@@ -41,6 +41,8 @@
   "param-plot.caption": "Compare the curves at x = {x}.",
   "param-plot.question": "Which curve has the greatest value at x = {x}?",
   "param-plot.tie": "Equal maximum",
+  "param-plot.legend": "Curves",
+  "param-plot.points": "Marked points",
   "tree-ops.initial": "Initial {kind} structure.",
   "tree-ops.compare": "Compare keys in the highlighted nodes.",
   "tree-ops.insert": "Add key {key}.",

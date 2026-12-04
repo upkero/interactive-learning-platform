@@ -1,0 +1,14 @@
+{
+  "cases": [
+    { "id": "boolean-is-not-number", "values": [true, 1], "valid": true },
+    { "id": "integer-and-float-are-one-number", "values": [1, 1.0], "valid": false },
+    { "id": "boolean-integer-float", "values": [true, 1, 1.0], "valid": false },
+    { "id": "false-is-not-zero", "values": [false, 0], "valid": true },
+    { "id": "signed-zero-is-one-number", "values": [0, -0.0], "valid": false },
+    { "id": "null-is-not-string", "values": [null, "null"], "valid": true },
+    { "id": "number-is-not-string", "values": [1, "1"], "valid": true },
+    { "id": "repeated-boolean", "values": [true, true], "valid": false },
+    { "id": "repeated-null", "values": [null, null], "valid": false },
+    { "id": "mixed-scalars", "values": [true, false, 1, 0, "1", "0", null], "valid": true }
+  ]
+}

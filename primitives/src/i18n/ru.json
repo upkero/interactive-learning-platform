@@ -41,6 +41,8 @@
   "param-plot.caption": "Сравниваем кривые при x = {x}.",
   "param-plot.question": "У какой кривой наибольшее значение при x = {x}?",
   "param-plot.tie": "Одинаковый максимум",
+  "param-plot.legend": "Кривые",
+  "param-plot.points": "Отмеченные точки",
   "tree-ops.initial": "Исходная структура: {kind}.",
   "tree-ops.compare": "Сравниваем ключи в выделенных узлах.",
   "tree-ops.insert": "Добавление ключа {key}.",

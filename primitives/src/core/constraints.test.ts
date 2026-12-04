@@ -99,3 +99,25 @@ it("reports a path instead of throwing on rules referencing an incompatible payl
   );
   expect(issues.length).toBeGreaterThan(0);
 });
+
+const uniqueCases = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../backend/tests/support/fixtures/primitives/unique_cases.json",
+      import.meta.url
+    ),
+    "utf8"
+  )
+).cases as { id: string; values: unknown[]; valid: boolean }[];
+for (const row of uniqueCases)
+  for (const fields of [undefined, ["id"], ["id", "group"]])
+    it(`shared JSON uniqueness: ${row.id} / ${fields?.join() ?? "scalar"}`, () => {
+      const xs = fields
+        ? row.values.map((id) => ({ id, group: "same" }))
+        : row.values;
+      const issues = constraintIssues(
+        { xs },
+        { version: 1, rules: [{ kind: "unique", array: "xs", fields }] }
+      );
+      expect(issues.length === 0).toBe(row.valid);
+    });
