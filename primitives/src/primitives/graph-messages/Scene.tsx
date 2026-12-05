@@ -4,7 +4,7 @@ import type { SceneProps } from "../../core/types";
 import type { Params } from "./schema";
 import type { GraphFrame } from "./frames";
 import styles from "../shared/Scene.module.css";
-import labelStyles from "./Labels.module.css";
+import labelStyles from "../shared/LabelKey.module.css";
 import { needsLabelKey } from "./label-layout";
 export function Scene({
   frame,

@@ -121,3 +121,24 @@ for (const row of uniqueCases)
       );
       expect(issues.length === 0).toBe(row.valid);
     });
+
+const comparisonCases = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../backend/tests/support/fixtures/primitives/comparison_cases.json",
+      import.meta.url
+    ),
+    "utf8"
+  )
+).cases as {
+  id: string;
+  params: unknown;
+  rule: Constraints["rules"][number];
+  issues: string[];
+}[];
+for (const row of comparisonCases)
+  it(`shared JSON comparison: ${row.id}`, () => {
+    expect(
+      constraintIssues(row.params, { version: 1, rules: [row.rule] })
+    ).toEqual(row.issues);
+  });

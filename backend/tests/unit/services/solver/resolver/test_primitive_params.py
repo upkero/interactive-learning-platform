@@ -97,3 +97,14 @@ async def test_catalog_load_rejects_malformed_rule_with_location(tmp_path: Path,
     )
     with pytest.raises(ValueError, match=r"primitives\.0\.paramsSchema.*x-grasp-constraints"):
         await load_catalog(path)
+
+
+COMPARISON_CASES = json.loads((BACKEND / "tests/support/fixtures/primitives/comparison_cases.json").read_text())[
+    "cases"
+]
+
+
+@pytest.mark.parametrize("case", COMPARISON_CASES, ids=lambda row: row["id"])
+def test_shared_json_comparison(case: dict[str, Any]) -> None:
+    schema = {"type": "object", "x-grasp-constraints": {"version": 1, "rules": [case["rule"]]}}
+    assert validate_primitive_params(schema, case["params"]) == case["issues"]

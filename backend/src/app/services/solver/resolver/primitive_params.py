@@ -16,17 +16,28 @@ _SPEC_SCHEMA = json.loads(
 )
 
 
+def _number(value: Any) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _scalar_key(value: Any) -> tuple[str, Any]:
     """JSON numbers compare numerically, independently of JSON booleans."""
     if value is None:
         return ("null", None)
     if isinstance(value, bool):
         return ("boolean", value)
-    if isinstance(value, (int, float)):
-        return ("number", value)
+    number = _number(value)
+    if number is not None:
+        return ("number", number)
     if isinstance(value, str):
         return ("string", value)
-    raise TypeError("unique requires JSON scalars or scalar key fields")
+    raise TypeError("constraint field must be a JSON scalar")
 
 
 def constraint_spec_issues(spec: Any) -> list[str]:
@@ -64,14 +75,19 @@ def validate_primitive_params(schema: dict[str, Any], params: dict[str, Any]) ->
         return malformed
     data = {**spec.get("defaults", {}), **params}
 
+    missing = object()
+
     def rows(path: str | None) -> list[Any]:
-        return data.get(path, []) if path else [data]
+        items = data.get(path, []) if path else [data]
+        if not isinstance(items, list):
+            raise TypeError("constraint rows must be an array")
+        return items
 
     def field(row: Any, key: str | None) -> Any:
-        return row.get(key) if key else row
+        return row.get(key, missing) if key else row
 
     def pair(item: Any, fields: list[str]) -> tuple[Any, ...]:
-        return tuple(sorted(field(item, key) for key in fields))
+        return tuple(sorted(_scalar_key(field(item, key)) for key in fields))
 
     for rule_index, rule in enumerate(spec["rules"]):
         when = rule.get("when")
@@ -90,14 +106,14 @@ def validate_primitive_params(schema: dict[str, Any], params: dict[str, Any]) ->
                 if len(set(keys)) != len(keys):
                     issues.append(f"{at}: values must be unique")
             elif kind == "references":
-                targets = {field(item, rule.get("targetKey")) for item in rows(rule["target"])}
+                targets = {_scalar_key(field(item, rule.get("targetKey"))) for item in rows(rule["target"])}
                 for i, item in enumerate(items):
                     for key in fields:
-                        if field(item, key) not in targets:
+                        if _scalar_key(field(item, key)) not in targets:
                             issues.append(f"{at}.{i}.{key}: unknown reference")
             elif kind == "distinct":
                 for i, item in enumerate(items):
-                    if field(item, fields[0]) == field(item, fields[1]):
+                    if _scalar_key(field(item, fields[0])) == _scalar_key(field(item, fields[1])):
                         issues.append(f"{at}.{i}: endpoints must differ")
             elif kind == "linked":
                 links = {pair(item, fields) for item in rows(rule["target"])}
@@ -106,11 +122,16 @@ def validate_primitive_params(schema: dict[str, Any], params: dict[str, Any]) ->
                         issues.append(f"{at}.{i}: message needs a link")
             elif kind == "less":
                 for i, item in enumerate(items):
-                    if not field(item, rule["lower"]) < field(item, rule["upper"]):
+                    lower = _number(field(item, rule["lower"]))
+                    upper = _number(field(item, rule["upper"]))
+                    if not (lower is not None and upper is not None and lower < upper):
                         issues.append(f"{at}.{i}: {rule['lower']} must be less than {rule['upper']}")
             elif kind == "range":
                 for i, item in enumerate(items):
-                    if not data[rule["lower"]] <= field(item, fields[0]) <= data[rule["upper"]]:
+                    lower = _number(data.get(rule["lower"]))
+                    upper = _number(data.get(rule["upper"]))
+                    value = _number(field(item, fields[0]))
+                    if not (value is not None and lower is not None and upper is not None and lower <= value <= upper):
                         issues.append(f"{at}.{i}: point is outside the domain")
             elif kind == "forbidden":
                 for i, item in enumerate(items):
@@ -120,7 +141,9 @@ def validate_primitive_params(schema: dict[str, Any], params: dict[str, Any]) ->
                 for i, item in enumerate(items):
                     condition = field(item, fields[0])
                     actual = field(item, fields[1])
-                    if condition is not None and (False if actual is None else actual) != (condition in rule["values"]):
+                    if actual is missing or actual is None:
+                        actual = False
+                    if condition is not missing and actual is not (condition in rule["values"]):
                         issues.append(f"{at}.{i}: outcome contradicts the stated condition")
             else:
                 issues.append(f"{at}: unsupported constraint")

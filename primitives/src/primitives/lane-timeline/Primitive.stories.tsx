@@ -22,3 +22,15 @@ export const Fcfs: Story = { args: { example: "fcfs" } };
 export const Sjf: Story = { args: { example: "sjf" } };
 export const RoundRobin: Story = { args: { example: "round-robin" } };
 export const Transactions: Story = { args: { example: "transactions" } };
+
+const longLane = "W".repeat(32);
+export const LongLabels: Story = {
+  args: {
+    mode: "steps",
+    params: {
+      variant: "explicit",
+      lanes: [longLane, "Second lane"],
+      intervals: [{ lane: longLane, start: 0, end: 4, kind: "run" }],
+    },
+  },
+};

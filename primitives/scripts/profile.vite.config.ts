@@ -5,7 +5,7 @@ export default defineConfig({
   root,
   base: "./",
   resolve: { alias: { "react-dom/client": "react-dom/profiling" } },
-  define: { "process.env.NODE_ENV": JSON.stringify("development") },
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
   build: {
     outDir: "storybook-static/profile",
     emptyOutDir: true,

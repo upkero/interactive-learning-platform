@@ -80,6 +80,7 @@ export function createStepPrimitive<Params, F extends Frame>(config: {
           <config.Scene
             frame={frame}
             index={index}
+            mode={mode}
             labels={sceneLabels}
             params={result.params!}
           />

@@ -32,3 +32,14 @@ export const Maximum: Story = {
     },
   },
 };
+
+export const MaximumBinarySearch: Story = {
+  args: {
+    mode: "steps",
+    params: {
+      operation: "binary-search",
+      values: Array.from({ length: 16 }, (_, i) => 16 - i),
+      target: 17,
+    },
+  },
+};

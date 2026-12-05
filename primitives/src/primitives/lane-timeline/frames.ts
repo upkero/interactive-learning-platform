@@ -98,9 +98,15 @@ export function buildValidatedFrames(p: Params): TimelineFrame[] {
       captionVars: { time },
       ...(next && lanes.length > 1
         ? {
-            question: ask(`time-${i}`, "lane-timeline.question", lanes, next, {
-              time: nextTime,
-            }),
+            question: ask(
+              `time-${i}`,
+              p.variant === "schedule"
+                ? "lane-timeline.question"
+                : "lane-timeline.readQuestion",
+              lanes,
+              next,
+              { time: nextTime }
+            ),
           }
         : {}),
     };

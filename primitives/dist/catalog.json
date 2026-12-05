@@ -769,6 +769,11 @@
         "lane-timeline.lock",
         "lane-timeline.caption",
         "lane-timeline.question",
+        "lane-timeline.readQuestion",
+        "lane-timeline.policy.fcfs",
+        "lane-timeline.policy.sjf",
+        "lane-timeline.policy.rr",
+        "lane-timeline.processInput",
         "primitive.option",
         "primitive.explanation"
       ],
@@ -1364,6 +1369,9 @@
         "state-machine.transition",
         "state-machine.error",
         "state-machine.question",
+        "state-machine.states",
+        "state-machine.events",
+        "state-machine.route",
         "primitive.option",
         "primitive.explanation"
       ],

@@ -31,10 +31,12 @@ export const Maximum: Story = {
         id: String(i),
         label: `Router ${i}`,
       })),
-      edges: Array.from({ length: 7 }, (_, i) => ({
-        from: String(i),
-        to: String(i + 1),
-      })),
+      edges: Array.from({ length: 8 }, (_, from) =>
+        Array.from({ length: 7 - from }, (_, offset) => ({
+          from: String(from),
+          to: String(from + offset + 1),
+        }))
+      ).flat(),
       messages: Array.from({ length: 20 }, (_, i) => ({
         from: String(i % 7),
         to: String((i % 7) + 1),

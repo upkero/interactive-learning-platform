@@ -105,6 +105,7 @@ pnpm --filter @grasp/primitives test:coverage
 pnpm --filter @grasp/primitives lint
 pnpm --filter @grasp/primitives check:contrast
 pnpm --filter @grasp/primitives build-storybook
+pnpm --filter @grasp/primitives build-profile
 pnpm --filter @grasp/primitives exec playwright install chromium
 pnpm --filter @grasp/primitives test-storybook
 ```
@@ -113,6 +114,13 @@ The browser suite serves the static artifact on 127.0.0.1:6007, tests all demo
 examples across three modes, two locales and two themes, and checks invalid
 parameters and existing UI stories. CI uploads `design-system-storybook`; extract
 and serve it over HTTP (opening index.html via file:// is not supported).
+
+The `profiling.spec.ts` suite walks every transition in the 12-element bubble
+sort, 16-element binary search and dense graph with 8 nodes, 28 links and 20
+messages. Each scenario runs three times with the React production profiling
+build. The Playwright HTML report includes the DevTools exports and commit
+measurements with browser, runner and step numbers. CI uploads the report as
+`storybook-test-report`, including when the 16 ms threshold fails.
 
 ## Production primitives
 
@@ -147,7 +155,10 @@ the next frame. An arbitrary `lost` flag without a public condition is not a
 prediction question. Sender/retry guesses are not generated from hidden future
 messages. Without a visible condition the schedule plays without questions.
 Timeline intervals use solid/diagonal/cross-hatched fills, distinct borders and
-a translated run/wait/lock legend, including while they are active.
+a translated run/wait/lock legend, including while they are active. In Predict,
+computed schedules show the policy and process inputs up front, and reveal
+each dispatch when the learner advances to its frame. Explicit intervals
+present a reading question with the full timeline visible.
 
 Scheduling uses input order to break equal priorities. Arrivals at the end of
 a Round Robin slice join the queue before the current process is requeued.
@@ -286,6 +297,7 @@ pnpm --filter @grasp/primitives lint
 pnpm --filter @grasp/primitives check:contrast
 pnpm --filter @grasp/primitives test:coverage
 pnpm --filter @grasp/primitives build-storybook
+pnpm --filter @grasp/primitives build-profile
 pnpm --filter @grasp/primitives exec playwright install chromium
 pnpm --filter @grasp/primitives test-storybook
 pnpm --filter @grasp/primitives exec playwright show-report

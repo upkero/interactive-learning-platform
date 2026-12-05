@@ -80,10 +80,35 @@ export function constraintSpecIssues(spec: unknown): string[] {
       );
 }
 type Row = Record<string, unknown>;
-const rows = (data: Row, path?: string): unknown[] =>
-  path ? ((data[path] as unknown[] | undefined) ?? []) : [data];
-const field = (row: unknown, key?: string): unknown =>
-  key ? (row as Row)[key] : row;
+function field(row: unknown, key?: string): unknown {
+  if (!key) return row;
+  if (typeof row !== "object" || row === null || Array.isArray(row))
+    throw new TypeError("constraint row must be an object");
+  return Object.hasOwn(row, key) ? (row as Row)[key] : undefined;
+}
+
+function rows(data: Row, path?: string): unknown[] {
+  if (!path) return [data];
+  const items = field(data, path);
+  if (items === undefined) return [];
+  if (!Array.isArray(items))
+    throw new TypeError("constraint rows must be an array");
+  return items;
+}
+
+const isNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+const scalarKey = (value: unknown): string => {
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "string" ||
+    isNumber(value)
+  )
+    return JSON.stringify(value);
+  throw new TypeError("constraint field must be a JSON scalar");
+};
 
 export function constraintIssues(input: unknown, spec: Constraints): string[] {
   const malformed = constraintSpecIssues(spec);
@@ -91,36 +116,44 @@ export function constraintIssues(input: unknown, spec: Constraints): string[] {
   const data = { ...spec.defaults, ...(input as Row) };
   const issues: string[] = [];
   for (const [ruleIndex, rule] of spec.rules.entries()) {
-    if (rule.when && data[rule.when.field] !== rule.when.equals) continue;
+    if (rule.when && field(data, rule.when.field) !== rule.when.equals)
+      continue;
     try {
       const items = rows(data, rule.array);
       const fields = "fields" in rule ? (rule.fields ?? []) : [];
       const at = rule.array ?? "params";
       if (rule.kind === "unique") {
         const keys = items.map((item) =>
-          JSON.stringify(
-            fields.length ? fields.map((key) => field(item, key)) : item
-          )
+          fields.length
+            ? JSON.stringify(fields.map((key) => scalarKey(field(item, key))))
+            : scalarKey(item)
         );
         if (new Set(keys).size !== keys.length)
           issues.push(`${at}: values must be unique`);
       } else if (rule.kind === "references") {
         const targets = new Set(
-          rows(data, rule.target).map((item) => field(item, rule.targetKey))
+          rows(data, rule.target).map((item) =>
+            scalarKey(field(item, rule.targetKey))
+          )
         );
         items.forEach((item, i) => {
           for (const key of fields)
-            if (!targets.has(field(item, key)))
+            if (!targets.has(scalarKey(field(item, key))))
               issues.push(`${at}.${i}.${key}: unknown reference`);
         });
       } else if (rule.kind === "distinct") {
         items.forEach((item, i) => {
-          if (field(item, fields[0]) === field(item, fields[1]))
+          if (
+            scalarKey(field(item, fields[0])) ===
+            scalarKey(field(item, fields[1]))
+          )
             issues.push(`${at}.${i}: endpoints must differ`);
         });
       } else if (rule.kind === "linked") {
         const pair = (item: unknown) =>
-          JSON.stringify(fields.map((key) => field(item, key)).sort());
+          JSON.stringify(
+            fields.map((key) => scalarKey(field(item, key))).sort()
+          );
         const links = new Set(rows(data, rule.target).map(pair));
         items.forEach((item, i) => {
           if (!links.has(pair(item)))
@@ -128,25 +161,24 @@ export function constraintIssues(input: unknown, spec: Constraints): string[] {
         });
       } else if (rule.kind === "less") {
         items.forEach((item, i) => {
-          if (
-            !(
-              (field(item, rule.lower) as number) <
-              (field(item, rule.upper) as number)
-            )
-          )
+          const lower = field(item, rule.lower);
+          const upper = field(item, rule.upper);
+          if (!(isNumber(lower) && isNumber(upper) && lower < upper))
             issues.push(
               `${at}.${i}: ${rule.lower} must be less than ${rule.upper}`
             );
         });
       } else if (rule.kind === "range") {
         items.forEach((item, i) => {
-          const value = field(item, fields[0]) as number;
+          const value = field(item, fields[0]);
+          const lower = field(data, rule.lower);
+          const upper = field(data, rule.upper);
           if (
-            typeof value !== "number" ||
-            typeof data[rule.lower] !== "number" ||
-            typeof data[rule.upper] !== "number" ||
-            value < (data[rule.lower] as number) ||
-            value > (data[rule.upper] as number)
+            !isNumber(value) ||
+            !isNumber(lower) ||
+            !isNumber(upper) ||
+            value < lower ||
+            value > upper
           )
             issues.push(`${at}.${i}: point is outside the domain`);
         });

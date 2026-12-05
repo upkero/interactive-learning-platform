@@ -128,8 +128,9 @@ test("active automaton edges remain unfilled curves", async ({ page }) => {
     "/iframe.html?id=primitives-state-machine--process-states&viewMode=story&args=mode:steps"
   );
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByRole("img").locator("path").first()).toHaveCSS(
-    "fill",
-    "none"
-  );
+  await expect(
+    page
+      .getByRole("img")
+      .locator('[data-state-edge][data-from="ready"][data-to="running"]')
+  ).toHaveCSS("fill", "none");
 });

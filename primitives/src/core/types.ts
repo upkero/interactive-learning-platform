@@ -45,6 +45,7 @@ export interface Frame {
 export interface SceneProps<Params, F extends Frame> {
   frame: F;
   index: number;
+  mode?: Mode;
   params: Params;
   labels: Labels;
 }
