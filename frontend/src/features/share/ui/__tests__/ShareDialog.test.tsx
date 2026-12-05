@@ -523,7 +523,9 @@ describe("ShareDialog", () => {
 
       await waitFor(() => {
         expect(emailInput).toHaveAttribute("aria-invalid", "true");
-        expect(emailInput).toHaveAttribute("aria-describedby", "email-error");
+        expect(emailInput).toHaveAccessibleDescription(
+          "No user found with the specified email address."
+        );
       });
     });
 

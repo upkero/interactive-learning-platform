@@ -17,11 +17,14 @@ css.walkRules((rule) => {
   for (const theme of ["light", "dark"] as const) {
     if (
       !selectors.includes(`[data-theme="${theme}"]`) &&
-      !(theme === "light" && selectors.includes(":root"))
+      !selectors.includes(":root")
     )
       continue;
     rule.walkDecls(/^--g-/, (decl) => {
-      themes[theme][decl.prop] = decl.value.trim();
+      const value = decl.value.trim();
+      const palette =
+        /^light-dark\(\s*(#[\da-f]{6})\s*,\s*(#[\da-f]{6})\s*\)$/i.exec(value);
+      themes[theme][decl.prop] = palette?.[theme === "light" ? 1 : 2] ?? value;
     });
   }
 });
@@ -52,6 +55,7 @@ const pairs: [string, string, number][] = [
   ["--g-color-border", "--g-color-bg", 3],
   ["--g-color-border", "--g-color-surface", 3],
   ["--g-color-success", "--g-color-bg", 4.5],
+  ["--g-color-success", "--g-color-success-surface", 4.5],
   ["--g-color-danger", "--g-color-bg", 4.5],
   ...Array.from({ length: 6 }, (_, index): [string, string, number] => [
     `--g-viz-${index + 1}`,

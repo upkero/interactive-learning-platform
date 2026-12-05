@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useDocument } from "@/entities/document";
 import { useShareMaterial, type SharedWithOut } from "../api";
@@ -12,9 +12,15 @@ interface ShareDialogProps {
   documentId: string;
   isOpen: boolean;
   onClose: () => void;
+  triggerRef?: React.RefObject<HTMLElement | null>;
 }
 
-export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
+export function ShareDialog({
+  documentId,
+  isOpen,
+  onClose,
+  triggerRef,
+}: ShareDialogProps) {
   const t = useTranslations("share");
   const tCommon = useTranslations("common");
 
@@ -27,6 +33,10 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
   const [submitError, setSubmitError] = useState<unknown>(null);
   const mutationError = useApiErrorMessage(submitError);
   const inFlight = useRef(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const emailId = useId();
+  const errorId = `${emailId}-error`;
+  const sharedHeadingId = useId();
 
   const document = documentQuery.data;
   const isOwner = document?.role === "owner";
@@ -49,6 +59,7 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
       const recipient = email.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
         setEmailError(t("invalidEmail"));
+        emailRef.current?.focus();
         return;
       }
 
@@ -66,35 +77,22 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
   );
 
   if (!isOpen || document?.role === "shared") return null;
-  if (!document) {
-    return (
-      <Dialog isOpen onClose={handleClose} title={t("title")}>
-        {documentQuery.isError ? (
-          <div role="alert">
-            <p>{documentError}</p>
-            <button type="button" onClick={() => void documentQuery.refetch()}>
-              {tCommon("retry")}
-            </button>
-          </div>
-        ) : (
-          <p role="status">{tCommon("loading")}</p>
-        )}
-      </Dialog>
-    );
-  }
   const inputError = emailError ?? (submitError ? mutationError : null);
 
-  // At this point, document is guaranteed to be non-null and isOwner is true
-  const docTitle = document.title;
-  const docPartsCount = document.parts.length;
-
   return (
-    <Dialog isOpen={isOpen} onClose={handleClose} title={t("title")} size="md">
+    <Dialog
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={t("title")}
+      triggerRef={triggerRef}
+      initialFocusRef={emailRef}
+    >
+      {document ? (
       <div className={styles.container}>
         <div className={styles.documentInfo}>
-          <h3 className={styles.documentTitle}>{docTitle}</h3>
+          <h3 className={styles.documentTitle}>{document.title}</h3>
           <p className={styles.partsCount}>
-            {t("partsCount", { count: docPartsCount })}
+            {t("partsCount", { count: document.parts.length })}
           </p>
         </div>
 
@@ -110,12 +108,13 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
           className={styles.form}
         >
           <div className={styles.inputGroup}>
-            <label htmlFor="share-email" className={styles.label}>
+            <label htmlFor={emailId} className={styles.label}>
               {t("emailLabel")}
             </label>
             <input
               type="email"
-              id="share-email"
+              id={emailId}
+              ref={emailRef}
               className={`${styles.emailInput} ${inputError ? styles.error : ""}`}
               placeholder={t("emailPlaceholder")}
               value={email}
@@ -125,12 +124,11 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
                 setSubmitError(null);
               }}
               disabled={shareMutation.isPending}
-              aria-describedby={inputError ? "email-error" : undefined}
+              aria-describedby={inputError ? errorId : undefined}
               aria-invalid={!!inputError}
-              autoFocus
             />
             {inputError && (
-              <p id="email-error" className={styles.inputError} role="alert">
+              <p id={errorId} className={styles.inputError} role="alert">
                 {inputError}
               </p>
             )}
@@ -146,9 +144,9 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
 
         <section
           className={styles.sharedSection}
-          aria-labelledby="shared-with-heading"
+          aria-labelledby={sharedHeadingId}
         >
-          <h3 id="shared-with-heading" className={styles.sectionTitle}>
+          <h3 id={sharedHeadingId} className={styles.sectionTitle}>
             {t("sharedWithTitle")}
           </h3>
           {sharedUsers.length > 0 ? (
@@ -158,6 +156,7 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
                   <div className={styles.sharedUserInfo}>
                     <span className={styles.sharedUserAvatar}>
                       <svg
+                        aria-hidden="true"
                         width="20"
                         height="20"
                         viewBox="0 0 24 24"
@@ -186,6 +185,16 @@ export function ShareDialog({ documentId, isOpen, onClose }: ShareDialogProps) {
           )}
         </section>
       </div>
+      ) : documentQuery.isError ? (
+        <div>
+          <p role="alert">{documentError}</p>
+          <button type="button" onClick={() => void documentQuery.refetch()}>
+            {tCommon("retry")}
+          </button>
+        </div>
+      ) : (
+        <p role="status">{tCommon("loading")}</p>
+      )}
     </Dialog>
   );
 }

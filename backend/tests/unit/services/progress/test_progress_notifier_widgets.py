@@ -29,19 +29,17 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w1",
             title="TCP Handshake",
             status="ready",
         )
 
         assert len(base.events) == 1
-        event_type, stage, message, key_terms = base.events[0]
+        event_type, stage, message_key, key_terms = base.events[0]
         assert event_type == ProgressEventType.STAGE
         assert stage == "resolving"
-        assert "TCP Handshake" in message
-        assert "is ready" in message
+        assert message_key == "widget_ready"
+        assert base.message_params == [{"widget_title": "TCP Handshake"}]
         assert key_terms is None
 
     @pytest.mark.asyncio
@@ -55,8 +53,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w2",
             title="Connection State",
             status="fallback",
@@ -67,29 +63,6 @@ class TestWidgetReady:
         assert event_type == ProgressEventType.ERROR
         assert stage == "failed"
         assert key_terms is None
-
-    @pytest.mark.asyncio
-    async def test_widget_ready_russian_message(self) -> None:
-        base = RecordingPipelineNotifier()
-        notifier = PipelineProgressNotifier(base, throttle_seconds=0.1)
-
-        doc_id = uuid4()
-        part_id = uuid4()
-
-        await notifier.widget_ready(
-            document_id=doc_id,
-            part_id=part_id,
-            locale="ru",
-            part_name="1",
-            widget_ref="w1",
-            title="TCP Handshake",
-            status="ready",
-        )
-
-        assert len(base.events) == 1
-        _, _, message, _ = base.events[0]
-        assert "TCP Handshake" in message
-        assert "готов" in message
 
     @pytest.mark.asyncio
     async def test_widget_ready_throttles_within_period(self) -> None:
@@ -104,8 +77,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w1",
             title="Widget 1",
             status="ready",
@@ -115,8 +86,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w1",
             title="Widget 1",
             status="ready",
@@ -126,8 +95,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w2",
             title="Widget 2",
             status="ready",
@@ -147,8 +114,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w1",
             title="Widget 1",
             status="ready",
@@ -161,8 +126,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w2",
             title="Widget 2",
             status="ready",
@@ -182,8 +145,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id_1,
-            locale="en",
-            part_name="1",
             widget_ref="w1",
             title="Widget Part 1",
             status="ready",
@@ -192,8 +153,6 @@ class TestWidgetReady:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id_2,
-            locale="en",
-            part_name="2",
             widget_ref="w1",
             title="Widget Part 2",
             status="ready",

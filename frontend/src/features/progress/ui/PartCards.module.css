@@ -26,6 +26,7 @@
 
 .partHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--g-space-3);
@@ -67,7 +68,7 @@
 
 .statusPublished {
   background: var(--g-color-success-bg);
-  color: var(--g-color-success-text);
+  color: var(--g-color-text);
   border-color: var(--g-color-success-border);
 }
 

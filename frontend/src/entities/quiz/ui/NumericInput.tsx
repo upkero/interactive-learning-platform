@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState, useCallback } from "react";
+import { useId, useState, useCallback } from "react";
 import type { NumericQuiz } from "../model";
 import styles from "./NumericInput.module.css";
 
@@ -21,6 +21,8 @@ export function NumericInput({
   error,
 }: NumericInputProps) {
   const t = useTranslations("quiz");
+  const promptId = useId();
+  const errorId = `${promptId}-error`;
   const [inputValue, setInputValue] = useState(
     value === null ? "" : String(value).replace(".", ",")
   );
@@ -49,7 +51,7 @@ export function NumericInput({
 
   return (
     <fieldset className={`${styles.fieldset} ${error ? styles.hasError : ""}`}>
-      <legend className={styles.legend}>
+      <legend className={styles.legend} id={promptId}>
         {quiz.prompt}
         {quiz.unit && <span className={styles.unit}>{quiz.unit}</span>}
       </legend>
@@ -62,11 +64,12 @@ export function NumericInput({
         onBlur={handleBlur}
         disabled={disabled}
         placeholder={t("numericPlaceholder")}
-        aria-describedby={error ? "numeric-error" : undefined}
+        aria-labelledby={promptId}
+        aria-describedby={error ? errorId : undefined}
         aria-invalid={!!error}
       />
       {error && (
-        <p id="numeric-error" className={styles.error} role="alert">
+        <p id={errorId} className={styles.error} role="alert">
           {error}
         </p>
       )}

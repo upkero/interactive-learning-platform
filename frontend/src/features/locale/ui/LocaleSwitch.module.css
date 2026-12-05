@@ -50,13 +50,6 @@
   margin-left: var(--g-space-1);
 }
 
-/* Show hint on wider screens */
-@media (min-width: 1024px) {
-  .hint {
-    display: inline;
-  }
-}
-
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .button {

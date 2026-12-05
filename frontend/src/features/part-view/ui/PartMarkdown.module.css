@@ -1,5 +1,6 @@
 .markdownContainer {
   line-height: var(--g-line-height-relaxed);
+  overflow-wrap: anywhere;
 }
 
 .markdownContainer h1,
@@ -13,6 +14,7 @@
   font-weight: var(--g-font-weight-semibold);
   line-height: var(--g-line-height-tight);
   color: var(--g-color-on-surface);
+  scroll-margin-block-start: calc(var(--g-header-height) + var(--g-space-8));
 }
 
 .markdownContainer h1 {
@@ -96,10 +98,14 @@
   border-top: 1px solid var(--g-color-outline-variant);
 }
 
+.tableScroll {
+  margin: var(--g-space-4) 0;
+  overflow-x: auto;
+}
+
 .markdownContainer table {
   width: 100%;
   border-collapse: collapse;
-  margin: var(--g-space-4) 0;
 }
 
 .markdownContainer th,

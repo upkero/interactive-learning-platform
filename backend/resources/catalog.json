@@ -60,6 +60,7 @@
       "--g-color-border",
       "--g-color-danger",
       "--g-color-success",
+      "--g-color-success-surface",
       "--g-color-surface",
       "--g-color-text",
       "--g-color-text-muted",

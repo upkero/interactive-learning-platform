@@ -12,7 +12,7 @@
     "confirm": "Подтвердить",
     "share": "Поделиться",
     "logout": "Выйти",
-    "switchLocale": "Переключить язык",
+    "switchLocale": "{locale} · Переключить язык",
     "notFound": "Страница не найдена",
     "notFoundDescription": "Запрашиваемая страница не существует или была перемещена.",
     "goToMaterials": "Перейти к материалам",
@@ -24,6 +24,12 @@
     "navigation": "Навигация",
     "mainNavigation": "Главная навигация",
     "mobileNavigation": "Мобильная навигация"
+  },
+  "theme": {
+    "title": "Тема",
+    "system": "Системная",
+    "light": "Светлая",
+    "dark": "Тёмная"
   },
   "auth": {
     "displayNameLabel": "Имя (необязательно)",
@@ -82,6 +88,7 @@
   },
   "upload": {
     "title": "Загрузка материала",
+    "fileTab": "Из файла",
     "dropzoneTitle": "Перетащите файл сюда или нажмите для выбора",
     "dropzoneHint": "Поддерживаются форматы PDF, DOCX, MD до 50 МБ",
     "urlLabel": "Или вставьте ссылку на Google Docs",
@@ -190,6 +197,7 @@
     "backToProgress": "К прогрессу",
     "materialTitle": "Материал",
     "tocTitle": "Оглавление",
+    "openTOC": "Открыть оглавление",
     "sourceFile": "Исходный файл",
     "sourcePage": "Источник: стр. {page}",
     "widgetPending": "Интерактивный виджет формируется...",
@@ -219,6 +227,11 @@
   },
   "quiz": {
     "reorderItem": "Переместить {item}",
+    "dragInstructions": "Пробел выбирает элемент. Стрелки перемещают его. Пробел подтверждает перемещение, а Escape отменяет его.",
+    "dragStarted": "Выбран элемент «{item}».",
+    "dragPosition": "Позиция {position}.",
+    "dragCancelled": "Перемещение отменено.",
+    "itemMoved": "Элемент «{item}» перемещён на позицию {position}.",
     "title": "Проверка знаний",
     "questionProgress": "Вопрос {current} из {total}",
     "submitAnswer": "Проверить ответ",

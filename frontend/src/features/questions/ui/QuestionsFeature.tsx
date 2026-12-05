@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { useTranslations } from "next-intl";
@@ -129,6 +129,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   };
 
   const [submitError, setSubmitError] = useState<unknown>(null);
+  const notifyErrorId = useId();
   const inFlightRef = useRef(false);
   const plan = planQuery.data;
   const isOverQuota = !!plan && plan.cost > plan.available;
@@ -140,9 +141,8 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
     planQuery.fetchStatus === "idle" &&
     !isOverQuota;
   const planError = useApiErrorMessage(planQuery.error);
-  const submitErrorMessage = useApiErrorMessage(
-    submitError ?? updatePreferencesMutation.error
-  );
+  const submitErrorMessage = useApiErrorMessage(submitError);
+  const notifyError = useApiErrorMessage(updatePreferencesMutation.error);
   const preferenceError = useApiErrorMessage(meQuery.error);
 
   const handleChange = <K extends keyof FormData>(
@@ -282,6 +282,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
       <Surface title={t("levelLabel")}>
         <RadioGroup
           name="level"
+          label={t("levelLabel")}
           required
           options={LEVELS}
           value={formData.level}
@@ -295,6 +296,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
       <Surface title={t("depthLabel")}>
         <RadioGroup
           name="depth"
+          label={t("depthLabel")}
           options={DEPTHS}
           value={formData.depth}
           onChange={(v) => {
@@ -307,6 +309,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
       <Surface title={t("goalLabel")}>
         <RadioGroup
           name="goal"
+          label={t("goalLabel")}
           options={GOALS}
           value={formData.goal}
           onChange={(v) => {
@@ -326,16 +329,27 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
                 : meQuery.data?.notify_email) ?? false
             }
             onChange={(e) => {
+              if (updatePreferencesMutation.isPending) return;
               setSubmitError(null);
               updatePreferencesMutation.mutate({
                 notify_email: e.target.checked,
               });
             }}
-            disabled={isSubmitting || updatePreferencesMutation.isPending}
+            disabled={isSubmitting}
+            aria-disabled={updatePreferencesMutation.isPending || undefined}
+            aria-invalid={updatePreferencesMutation.isError}
+            aria-describedby={
+              updatePreferencesMutation.isError ? notifyErrorId : undefined
+            }
             className={styles.checkbox}
           />
           <span className={styles.checkboxText}>{t("notifyEmailLabel")}</span>
         </label>
+        {updatePreferencesMutation.isError && (
+          <p id={notifyErrorId} className={styles.submitError} role="alert">
+            {notifyError}
+          </p>
+        )}
       </Surface>
 
       {/* Plan summary from server */}
@@ -388,7 +402,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         </div>
       )}
 
-      {(submitError !== null || updatePreferencesMutation.isError) && (
+      {submitError !== null && (
         <div className={styles.errorSurface} role="alert">
           <Surface>
             <p className={styles.submitError}>{submitErrorMessage}</p>
@@ -422,6 +436,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
 
 interface RadioGroupProps<T extends string> {
   name: string;
+  label: string;
   options: { value: T; labelKey: string }[];
   value: T | null;
   onChange: (value: T) => void;
@@ -431,6 +446,7 @@ interface RadioGroupProps<T extends string> {
 
 function RadioGroup<T extends string>({
   name,
+  label,
   options,
   value,
   onChange,
@@ -441,6 +457,7 @@ function RadioGroup<T extends string>({
 
   return (
     <fieldset className={styles.radioGroup} disabled={disabled}>
+      <legend className="sr-only">{label}</legend>
       {options.map((option) => (
         <label key={option.value} className={styles.radioLabel}>
           <input

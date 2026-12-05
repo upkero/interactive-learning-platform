@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ActionLink } from "@/shared/ui";
 import { useUploadDocument, useImportGdocs } from "@/features/upload/api";
@@ -10,6 +10,7 @@ import styles from "./UploadDropzone.module.css";
 
 const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".md"];
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+const UPLOAD_MODES = ["file", "url"] as const;
 const GOOGLE_DOCS_URL_PATTERN =
   /^https:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/(?!e\/)[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[^?\s]*)?(?:\?[^\s]*)?$/;
 
@@ -48,8 +49,13 @@ export function UploadDropzone() {
   const tCommon = useTranslations("common");
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const urlErrorId = useId();
-  const urlInputRef = useRef<HTMLInputElement>(null);
+  const chooseFileRef = useRef<HTMLButtonElement>(null);
+  const removeFileRef = useRef<HTMLButtonElement>(null);
+  const restoreFileFocus = useRef(false);
+  const id = useId();
+  const urlErrorId = `${id}-url-error`;
+  const fileErrorId = `${id}-file-error`;
+  const fileHintId = `${id}-file-hint`;
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [googleDocUrl, setGoogleDocUrl] = useState("");
@@ -65,6 +71,13 @@ export function UploadDropzone() {
     },
   });
   const importGdocsMutation = useImportGdocs();
+
+  useLayoutEffect(() => {
+    if (!restoreFileFocus.current) return;
+    restoreFileFocus.current = false;
+    const control = selectedFile ? removeFileRef.current : chooseFileRef.current;
+    control?.focus();
+  }, [selectedFile, fileError]);
 
   const handleFileSelect = useCallback(
     (file: File | null) => {
@@ -99,10 +112,11 @@ export function UploadDropzone() {
     (e: React.DragEvent) => {
       e.preventDefault();
       e.currentTarget.classList.remove(styles.dragOver);
+      if (isSubmitting) return;
       const file = e.dataTransfer.files[0];
       handleFileSelect(file);
     },
-    [handleFileSelect]
+    [handleFileSelect, isSubmitting]
   );
 
   const handleUrlChange = useCallback(
@@ -114,12 +128,18 @@ export function UploadDropzone() {
   );
 
   const handleFileInputClick = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
+    if (!isSubmitting) fileInputRef.current?.click();
+  }, [isSubmitting]);
 
   const handleFileInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      handleFileSelect(e.target.files?.[0] || null);
+      const file = e.target.files?.[0];
+      if (!file) return;
+      restoreFileFocus.current =
+        document.activeElement === chooseFileRef.current;
+      handleFileSelect(file);
+      // Selecting the same file again must still dispatch a change.
+      e.target.value = "";
     },
     [handleFileSelect]
   );
@@ -194,33 +214,53 @@ export function UploadDropzone() {
     tErrors,
   ]);
 
+  const fileDescription = [
+    !selectedFile && fileHintId,
+    fileError && fileErrorId,
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
+
   return (
     <div className={styles.container}>
       <div className={styles.tabs} role="tablist" aria-label={t("title")}>
-        <button
-          role="tab"
-          aria-selected={activeTab === "file"}
-          className={`${styles.tab} ${activeTab === "file" ? styles.active : ""}`}
-          onClick={() => {
-            setActiveTab("file");
-          }}
-        >
-          {t("dropzoneTitle")}
-        </button>
-        <button
-          role="tab"
-          aria-selected={activeTab === "url"}
-          className={`${styles.tab} ${activeTab === "url" ? styles.active : ""}`}
-          onClick={() => {
-            setActiveTab("url");
-          }}
-        >
-          {t("urlLabel")}
-        </button>
+        {UPLOAD_MODES.map((tab) => (
+          <button
+            type="button"
+            key={tab}
+            id={`${id}-${tab}-tab`}
+            role="tab"
+            aria-selected={activeTab === tab}
+            aria-controls={`${id}-${tab}-panel`}
+            tabIndex={activeTab === tab ? 0 : -1}
+            className={`${styles.tab} ${activeTab === tab ? styles.active : ""}`}
+            onClick={() => {
+              setActiveTab(tab);
+            }}
+            onKeyDown={(event) => {
+              const { key } = event;
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+              event.preventDefault();
+              const nextTab =
+                key === "Home" || (key !== "End" && tab === "url")
+                  ? "file"
+                  : "url";
+              setActiveTab(nextTab);
+              document.getElementById(`${id}-${nextTab}-tab`)?.focus();
+            }}
+          >
+            {t(tab === "file" ? "fileTab" : "urlLabel")}
+          </button>
+        ))}
       </div>
 
-      {activeTab === "file" && (
-        <div className={styles.fileTab}>
+      <div
+        id={`${id}-file-panel`}
+        role="tabpanel"
+        aria-labelledby={`${id}-file-tab`}
+        hidden={activeTab !== "file"}
+      >
+        {activeTab === "file" && <div className={styles.fileTab}>
           <div
             data-testid="dropzone-area"
             className={`${styles.dropzone} ${selectedFile ? styles.hasFile : ""} ${isSubmitting ? styles.submitting : ""}`}
@@ -234,9 +274,15 @@ export function UploadDropzone() {
               type="file"
               accept=".pdf,.docx,.md"
               onChange={handleFileInputChange}
+              onClick={(event) => {
+                event.stopPropagation();
+              }}
               disabled={isSubmitting}
               className={styles.fileInput}
               aria-label={t("dropzoneTitle")}
+              aria-invalid={Boolean(fileError)}
+              aria-describedby={fileDescription}
+              tabIndex={-1}
             />
             {selectedFile ? (
               <div className={styles.fileInfo}>
@@ -245,14 +291,17 @@ export function UploadDropzone() {
                   {formatFileSize(selectedFile.size)}
                 </span>
                 <button
+                  ref={removeFileRef}
                   type="button"
                   className={styles.removeFile}
                   onClick={(e) => {
                     e.stopPropagation();
+                    restoreFileFocus.current = true;
                     handleFileSelect(null);
                   }}
                   disabled={isSubmitting}
                   aria-label={t("replaceFileButton")}
+                  aria-describedby={fileDescription}
                 >
                   ×
                 </button>
@@ -260,6 +309,7 @@ export function UploadDropzone() {
             ) : (
               <>
                 <button
+                  ref={chooseFileRef}
                   type="button"
                   className={styles.dropzoneText}
                   onClick={(event) => {
@@ -267,10 +317,11 @@ export function UploadDropzone() {
                     handleFileInputClick();
                   }}
                   disabled={isSubmitting}
+                  aria-describedby={fileDescription}
                 >
                   {t("chooseFile")}
                 </button>
-                <p className={styles.dropzoneHint}>{t("dropzoneHint")}</p>
+                <p id={fileHintId} className={styles.dropzoneHint}>{t("dropzoneHint")}</p>
               </>
             )}
           </div>
@@ -293,18 +344,22 @@ export function UploadDropzone() {
             </div>
           )}
           {fileError && (
-            <p className={styles.error} role="alert">
+            <p id={fileErrorId} className={styles.error} role="alert">
               {fileError}
             </p>
           )}
-        </div>
-      )}
+        </div>}
+      </div>
 
-      {activeTab === "url" && (
-        <div className={styles.urlTab}>
+      <div
+        id={`${id}-url-panel`}
+        role="tabpanel"
+        aria-labelledby={`${id}-url-tab`}
+        hidden={activeTab !== "url"}
+      >
+        {activeTab === "url" && <div className={styles.urlTab}>
           <div className={styles.urlInputWrapper}>
             <input
-              ref={urlInputRef}
               type="url"
               value={googleDocUrl}
               onChange={handleUrlChange}
@@ -321,8 +376,8 @@ export function UploadDropzone() {
               {urlError}
             </p>
           )}
-        </div>
-      )}
+        </div>}
+      </div>
 
       <div className={styles.actions}>
         <ActionLink

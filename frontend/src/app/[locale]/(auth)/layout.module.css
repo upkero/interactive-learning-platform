@@ -1,6 +1,6 @@
 .page {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   min-height: 100vh;
   background: var(--g-color-bg-dark);
   color: var(--g-color-text-dark);
@@ -152,9 +152,9 @@
 }
 
 /* Mobile - Single column */
-@media (max-width: 767px) {
+@media (width < 640px) {
   .page {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
   }
 
@@ -188,7 +188,7 @@
 }
 
 /* Tablet */
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (640px <= width < 1024px) {
   .leftContent {
     max-width: 360px;
     padding: var(--g-space-6) var(--g-space-5);

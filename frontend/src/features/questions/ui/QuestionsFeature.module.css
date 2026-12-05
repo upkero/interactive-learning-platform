@@ -74,6 +74,11 @@
 
 .checkbox:disabled {
   opacity: 0.5;
+}
+
+.checkbox:disabled,
+.checkbox[aria-disabled="true"],
+.checkboxLabel:has(input[aria-disabled="true"]) {
   cursor: not-allowed;
 }
 
@@ -383,5 +388,11 @@
   .retryButton,
   .startButton {
     transition: none;
+  }
+}
+
+@media (width < 640px) {
+  .pageActions > * {
+    width: 100%;
   }
 }

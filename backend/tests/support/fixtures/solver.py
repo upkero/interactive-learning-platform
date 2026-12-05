@@ -92,7 +92,6 @@ async def build_recovery(status: PartStatus, attempts: int) -> RecoveryFixture:
         ledger=quota,
         dispatcher=dispatcher,
         notifier=notifier,
-        users=lambda _: users,
         notifications=FakeDocumentNotifications(),
         outbox=lambda _: outbox,
     )

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useReportWidget, type WidgetReportReason } from "../api";
 import { Dialog } from "@/shared/ui";
@@ -13,6 +13,7 @@ interface ReportDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
+  triggerRef?: React.RefObject<HTMLElement | null>;
 }
 
 const REASON_OPTIONS: { value: WidgetReportReason; labelKey: string }[] = [
@@ -28,6 +29,7 @@ export function ReportDialog({
   isOpen,
   onClose,
   onSuccess,
+  triggerRef,
 }: ReportDialogProps) {
   const t = useTranslations("report");
   const tCommon = useTranslations("common");
@@ -36,6 +38,8 @@ export function ReportDialog({
   const [reason, setReason] = useState<WidgetReportReason>("broken");
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const commentId = useId();
+  const reasonName = useId();
 
   const reportMutation = useReportWidget();
 
@@ -97,7 +101,7 @@ export function ReportDialog({
   if (!isOpen) return null;
 
   return (
-    <Dialog isOpen={isOpen} onClose={handleClose} title={t("title")} size="md">
+    <Dialog isOpen={isOpen} onClose={handleClose} title={t("title")} triggerRef={triggerRef}>
       <form
         onSubmit={(e) => {
           void handleSubmit(e);
@@ -105,19 +109,15 @@ export function ReportDialog({
         className={styles.form}
       >
         <fieldset className={styles.reasonFieldset}>
-          <legend id="report-reason-label" className={styles.legend}>
+          <legend className={styles.legend}>
             {t("reasonLabel")}
           </legend>
-          <div
-            className={styles.radioGroup}
-            role="radiogroup"
-            aria-labelledby="report-reason-label"
-          >
+          <div className={styles.radioGroup}>
             {REASON_OPTIONS.map((option) => (
               <label key={option.value} className={styles.radioLabel}>
                 <input
                   type="radio"
-                  name="reason"
+                  name={reasonName}
                   value={option.value}
                   checked={reason === option.value}
                   onChange={() => {
@@ -132,11 +132,11 @@ export function ReportDialog({
         </fieldset>
 
         <div className={styles.commentGroup}>
-          <label htmlFor="report-comment" className={styles.label}>
+          <label htmlFor={commentId} className={styles.label}>
             {t("commentLabel")}
           </label>
           <textarea
-            id="report-comment"
+            id={commentId}
             className={styles.commentInput}
             value={comment}
             onChange={(e) => {

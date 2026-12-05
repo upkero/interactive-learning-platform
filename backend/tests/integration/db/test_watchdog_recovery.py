@@ -17,7 +17,6 @@ from src.app.models.generation_ledger import GenerationLedger
 from src.app.repositories.document_part_repository import DocumentPartRepository
 from src.app.repositories.document_repository import DocumentRepository
 from src.app.repositories.generation_progress_repository import GenerationProgressRepository
-from src.app.repositories.user_repository import UserRepository
 from src.app.services.quota.period import current_period
 from src.app.services.solver.pipeline.part_recovery import PartRecovery
 from src.app.services.solver.pipeline.stub_pipeline import StubPipeline
@@ -70,7 +69,6 @@ async def test_concurrent_watchdog_ticks_refund_only_once(
         ledger=container.quota_ledger,
         dispatcher=dispatcher,
         notifier=notifier,
-        users=UserRepository,
         notifications=container.notification_service,
     )
     watchdog = Watchdog(
@@ -120,7 +118,6 @@ async def test_stub_pipeline_publishes_and_charges_once(
         documents=DocumentRepository,
         ledger=container.quota_ledger,
         notifier=notifier,
-        users=UserRepository,
         notifications=container.notification_service,
         metrics=metrics,
         delay=0,
@@ -177,7 +174,6 @@ async def test_poison_part_does_not_block_other_parts(
         ledger=container.quota_ledger,
         dispatcher=dispatcher,
         notifier=FakeProgressNotifier(),
-        users=UserRepository,
         notifications=container.notification_service,
     )
     watchdog = Watchdog(
@@ -215,7 +211,6 @@ async def test_lost_queue_threshold_and_failed_document(
         ledger=container.quota_ledger,
         dispatcher=dispatcher,
         notifier=notifier,
-        users=UserRepository,
         notifications=container.notification_service,
     )
     watchdog = Watchdog(
@@ -304,7 +299,6 @@ async def test_stale_parsing_fails_only_after_lease_is_released(
         ledger=container.quota_ledger,
         dispatcher=FakeTaskDispatcher(),
         notifier=notifier,
-        users=UserRepository,
         notifications=container.notification_service,
     )
     watchdog = Watchdog(

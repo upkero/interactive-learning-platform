@@ -569,7 +569,8 @@ async def test_error_code_in_real_redis_stream_matches_database(
     assert saved is not None and saved.error_code is not None
     payload = json.loads(entries[-1][1][b"data"])
     assert payload["type"] == "error" and payload["error_code"] == saved.error_code.value
-    assert "internal diagnostics" not in payload["message"]
+    assert payload["message_key"] == "parsing_failed"
+    assert "internal diagnostics" not in json.dumps(payload)
 
 
 @pytest.mark.integration

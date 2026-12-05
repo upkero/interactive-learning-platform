@@ -326,6 +326,18 @@
   text-align: right;
 }
 
+@media (width < 640px) {
+  .tab {
+    min-width: 0;
+    flex: 1;
+    padding-inline: var(--g-space-2);
+  }
+
+  .actions {
+    flex-direction: column;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tab,
   .dropzone,

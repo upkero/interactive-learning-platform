@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import AsyncIterator
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
@@ -43,9 +43,10 @@ async def document_events(
     reader: ProgressReaderDep,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
     last_event_id_query: Annotated[str | None, Query(alias="last_event_id")] = None,
+    locale: Annotated[Literal["ru", "en"] | None, Query()] = None,
 ) -> EventSourceResponse:
     readable = await documents.get_readable(user_id=user.id, document_id=document_id)
-    document, locale = readable.document, readable.owner_locale
+    document = readable.document
     generation_index = document.progress_generation_index
     cursor = (
         _redis_cursor(last_event_id, generation_index) or _redis_cursor(last_event_id_query, generation_index) or "0-0"
@@ -56,7 +57,7 @@ async def document_events(
             document_id,
             cursor,
             finished_status=document.status,
-            locale=locale,
+            locale=locale or readable.owner_locale,
             run_outcome=readable.run_outcome,
             generation_start_index=document.generation_start_index,
             generation_index=generation_index,

@@ -26,10 +26,12 @@ from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import DocumentStatus, MaterialRole, PartStatus, SourceType
 from src.app.contracts.progress import ProgressEvent, ProgressEventType
+from src.app.contracts.progress.event import ProgressPayload
 from src.app.contracts.progress.stream import stream_key
 from src.app.core.settings.app import get_app_settings
 from src.app.core.settings.progress import ProgressSettings, get_progress_settings
 from src.app.core.settings.smtp import SMTPSettings, get_smtp_settings
+from src.app.models.generation_progress import GenerationProgressEntry
 from src.app.models.user import User
 from src.app.observability.notification_claims import RedisNotificationClaims
 from src.app.observability.progress_notifier import RedisProgressNotifier
@@ -40,11 +42,13 @@ from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.services.notifications.email_sender import EmailSender
 from src.app.services.notifications.notification_service import NotificationService
+from src.app.services.progress.generation_progress import GenerationProgressRelay
 from src.app.services.progress.progress_reader import ProgressReader
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.storage.object_keys import parsed_markdown_key
 from src.app.tasks.parts import process_part
 from src.main import create_app
+from tests.support.fakes.notifications.service import FakeDocumentNotifications
 from tests.support.fakes.services.task_dispatcher import FakeTaskDispatcher
 from tests.support.fakes.storage.object_storage_client import FakeObjectStorageClient
 from tests.support.fixtures.documents import topic_node
@@ -126,7 +130,13 @@ async def test_real_redis_stream_maxlen_ttl_and_failure_warning(
     notifier = RedisProgressNotifier(progress_redis, ProgressSettings(stream_maxlen=10))
     try:
         for index in range(240):
-            await notifier.emit(document_id, ProgressEventType.PART_STATUS, stage="queued", message=f"queued {index}")
+            await notifier.emit(
+                document_id,
+                ProgressEventType.PART_STATUS,
+                stage="queued",
+                message_key="queued",
+                message_params={"part": index},
+            )
         assert 0 < await progress_redis.xlen(stream_key(document_id)) <= 110
         assert 0 < await progress_redis.ttl(stream_key(document_id)) <= 86400
         row = (await progress_redis.xrange(stream_key(document_id)))[0]
@@ -138,7 +148,7 @@ async def test_real_redis_stream_maxlen_ttl_and_failure_warning(
     try:
         assert (
             await RedisProgressNotifier(broken, ProgressSettings()).emit(
-                document_id, ProgressEventType.ERROR, message="error"
+                document_id, ProgressEventType.ERROR, message_key="error"
             )
             is None
         )
@@ -165,6 +175,57 @@ async def test_durable_progress_event_is_appended_once(progress_redis: Redis) ->
         assert await progress_redis.ttl(f"{key}:event:{event_id}") > 0
     finally:
         await progress_redis.delete(key, f"{key}:event:{event_id}")
+
+
+async def test_relay_delivers_legacy_outbox_before_localized_completion(
+    session_factory: async_sessionmaker[AsyncSession], progress_redis: Redis
+) -> None:
+    document_id, _ = await _document(session_factory)
+    legacy_id, completion_id = uuid4(), uuid4()
+    legacy_payload: ProgressPayload = {
+        "type": "part_ready",
+        "stage": "published",
+        "message": "Часть 1 готова",
+        "ts": "2026-11-28T10:00:00+00:00",
+    }
+    completion = ProgressEvent(document_id, ProgressEventType.DOCUMENT_DONE, message_key="document_done")
+    async with session_factory() as session, session.begin():
+        session.add(
+            GenerationProgressEntry(
+                document_id=document_id, generation_start_index=0, event_id=legacy_id, payload=legacy_payload
+            )
+        )
+        await session.flush()
+        session.add(
+            GenerationProgressEntry(
+                document_id=document_id,
+                generation_start_index=0,
+                event_id=completion_id,
+                payload=completion.to_payload(),
+            )
+        )
+
+    notifications = FakeDocumentNotifications()
+    relay = GenerationProgressRelay(
+        session_factory=session_factory,
+        documents=DocumentRepository,
+        publisher=RedisProgressNotifier(progress_redis, ProgressSettings()),
+        notifications=notifications,
+        outbox=GenerationProgressRepository,
+    )
+    key = stream_key(document_id)
+    try:
+        await relay.flush(document_id)
+        published = await progress_redis.xrange(key)
+        assert [json.loads(fields[b"data"]) for _, fields in published] == [legacy_payload, completion.to_payload()]
+        assert not await relay.has_pending(document_id, 0)
+        assert notifications.completed == [document_id]
+
+        await relay.flush(document_id)
+        assert await progress_redis.xrange(key) == published
+        assert notifications.completed == [document_id]
+    finally:
+        await progress_redis.delete(key, f"{key}:event:{legacy_id}", f"{key}:event:{completion_id}")
 
 
 @pytest.mark.parametrize("still_pending", [False, True])
@@ -211,7 +272,7 @@ async def test_real_progress_reset_deletes_stream(progress_redis: Redis) -> None
     document_id = uuid4()
     notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
     key = stream_key(document_id)
-    await notifier.emit(document_id, ProgressEventType.PART_STATUS, message="old run")
+    await notifier.emit(document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": 1})
     assert await progress_redis.exists(key) == 1
     await notifier.reset(document_id)
     assert await progress_redis.exists(key) == 0
@@ -222,21 +283,32 @@ async def test_reader_reconnect_and_terminal_tail(progress_redis: Redis) -> None
     notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
     try:
         for index in range(3):
-            await notifier.emit(document_id, ProgressEventType.PART_STATUS, message=str(index))
+            await notifier.emit(
+                document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": index}
+            )
         reader = ProgressReader(progress_redis)
         stream = reader.follow(document_id, "0-0", finished_status=DocumentStatus.GENERATING, run_outcome="ready")
         first = [await stream.__anext__() for _ in range(3)]
         for index in range(3, 5):
-            await notifier.emit(document_id, ProgressEventType.PART_STATUS, message=str(index))
+            await notifier.emit(
+                document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": index}
+            )
         after = [await stream.__anext__() for _ in range(2)]
         await stream.aclose()
-        assert [json.loads(entry.data)["message"] for entry in after] == ["3", "4"]
+        assert [json.loads(entry.data)["message"] for entry in after] == [
+            "Часть 3 ожидает обработки",
+            "Часть 4 ожидает обработки",
+        ]
         resumed = []
         async for entry in reader.follow(
             document_id, first[-1].id, finished_status=DocumentStatus.DONE, run_outcome="ready", locale="en"
         ):
             resumed.append(entry)
-        assert [json.loads(entry.data)["message"] for entry in resumed[:2]] == ["3", "4"]
+        assert [json.loads(entry.data)["message"] for entry in resumed[:2]] == [
+            "Part 3 is queued",
+            "Part 4 is queued",
+        ]
+        assert [entry.id for entry in after] == [entry.id for entry in resumed[:2]]
         assert resumed[-1].type == "document_done" and "Your material" in resumed[-1].data
         closed = [
             entry
@@ -309,7 +381,9 @@ async def test_http_reconnect_after_three_events_receives_exactly_two(
                 )
             notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
             for index in range(3):
-                await notifier.emit(document_id, ProgressEventType.PART_STATUS, message=f"event {index}")
+                await notifier.emit(
+                    document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": index}
+                )
             ids: list[str] = []
             received = 0
             async with http.stream("GET", f"/api/v1/documents/{document_id}/events") as stream:
@@ -321,20 +395,40 @@ async def test_http_reconnect_after_three_events_receives_exactly_two(
                         received += 1
                     if received == 3:
                         break
-            await notifier.emit(document_id, ProgressEventType.PART_STATUS, message="event 3")
+            legacy_id = await progress_redis.xadd(
+                stream_key(document_id),
+                {
+                    "data": json.dumps(
+                        {
+                            "type": "part_status",
+                            "stage": "queued",
+                            "message": "Часть 3 ожидает обработки",
+                            "ts": "2026-11-28T10:00:00+00:00",
+                        }
+                    )
+                },
+            )
             async with session_factory() as session, session.begin():
                 await DocumentRepository(session).set_status(document_id, DocumentStatus.DONE)
-            await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message="event 4")
+            await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message_key="document_done")
             async with http.stream(
                 "GET",
                 f"/api/v1/documents/{document_id}/events",
+                params={"locale": "en"},
                 headers={"Last-Event-ID": ids[2]},
             ) as stream:
-                text = (await stream.aread()).decode()
-            frames = [block for block in text.split("\r\n\r\n") if "data: " in block]
-            assert len(frames) == 2
-            assert '"message": "event 3"' in frames[0]
-            assert '"message": "event 4"' in frames[1]
+                assert stream.status_code == 200
+                await stream.aread()
+            resumed = _sse(stream)
+            assert len(resumed) == 2
+            assert resumed[0][0] == legacy_id.decode()
+            assert [json.loads(data)["message"] for _, data in resumed] == [
+                "Часть 3 ожидает обработки",
+                "Your material is ready",
+            ]
+            reopened = await http.get(f"/api/v1/documents/{document_id}/events", params={"locale": "en"})
+            assert reopened.status_code == 200
+            assert _sse(reopened)[3:] == resumed
     finally:
         server.terminate()
         await asyncio.wait_for(server.wait(), timeout=5)
@@ -369,23 +463,38 @@ async def test_sse_authorization_header_priority_and_terminal_close(
         foreign_id, _ = await _document(session_factory)
         assert client.get(f"/api/v1/documents/{foreign_id}/events").status_code == 404
         for index in range(3):
-            await notifier.emit(document_id, ProgressEventType.PART_STATUS, message=str(index))
+            await notifier.emit(
+                document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": index}
+            )
         entries = await progress_redis.xrange(stream_key(document_id))
         third = entries[-1][0].decode()
         for index in range(3, 5):
-            await notifier.emit(document_id, ProgressEventType.PART_STATUS, message=str(index))
-        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message="Done")
+            await notifier.emit(
+                document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": index}
+            )
+        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message_key="document_done")
         response = client.get(
             f"/api/v1/documents/{document_id}/events?last_event_id={entries[0][0].decode()}",
             headers={"Last-Event-ID": third},
             timeout=3,
         )
         assert response.status_code == 200
-        assert [json.loads(data)["message"] for _, data in _sse(response)] == ["3", "4", "Done"]
+        expected_russian = ["Часть 3 ожидает обработки", "Часть 4 ожидает обработки", "Материал готов"]
+        assert [json.loads(data)["message"] for _, data in _sse(response)] == expected_russian
         again = client.get(f"/api/v1/documents/{document_id}/events", headers={"Last-Event-ID": third}, timeout=3)
         assert again.status_code == 200 and len(_sse(again)) == 3
         by_query = client.get(f"/api/v1/documents/{document_id}/events?last_event_id={third}", timeout=3)
-        assert [json.loads(data)["message"] for _, data in _sse(by_query)] == ["3", "4", "Done"]
+        assert [json.loads(data)["message"] for _, data in _sse(by_query)] == expected_russian
+        english = client.get(
+            f"/api/v1/documents/{document_id}/events",
+            params={"locale": "en", "last_event_id": third},
+            timeout=3,
+        )
+        expected_english = ["Part 3 is queued", "Part 4 is queued", "Your material is ready"]
+        english_entries = _sse(english)
+        assert [json.loads(data)["message"] for _, data in english_entries] == expected_english
+        assert [event_id for event_id, _ in english_entries] == [event_id for event_id, _ in _sse(by_query)]
+        assert all("message_key" not in data and "message_params" not in data for _, data in english_entries)
         tail = (await progress_redis.xrevrange(stream_key(document_id), count=1))[0][0].decode()
         synthetic = client.get(f"/api/v1/documents/{document_id}/events", headers={"Last-Event-ID": tail}, timeout=3)
         assert synthetic.status_code == 200 and len(_sse(synthetic)) == 1
@@ -424,19 +533,23 @@ async def test_http_second_run_without_cursor_only_returns_new_stream(
     notifier = RedisProgressNotifier(progress_redis, ProgressSettings())
     key = stream_key(document_id)
     try:
-        await notifier.emit(document_id, ProgressEventType.PART_STATUS, message="old run")
-        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message="old done")
+        await notifier.emit(
+            document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": 1}
+        )
+        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message_key="document_failed")
         await notifier.reset(document_id)
         async with session_factory() as session, session.begin():
             await DocumentRepository(session).set_status(document_id, DocumentStatus.GENERATING)
-        await notifier.emit(document_id, ProgressEventType.PART_STATUS, message="new run")
-        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message="new done")
+        await notifier.emit(
+            document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": 2}
+        )
+        await notifier.emit(document_id, ProgressEventType.DOCUMENT_DONE, message_key="document_done")
         started = time.monotonic()
         response = client.get(f"/api/v1/documents/{document_id}/events", timeout=3)
         elapsed = time.monotonic() - started
         assert response.status_code == 200 and elapsed < 1
         messages = [json.loads(data)["message"] for _, data in _sse(response)]
-        assert messages == ["new run", "new done"]
+        assert messages == ["Часть 2 ожидает обработки", "Материал готов"]
     finally:
         await progress_redis.delete(key)
 
@@ -492,7 +605,7 @@ async def test_http_repeat_generation_keeps_progress_isolated(
         return int(await delete(*keys))
 
     await RedisProgressNotifier(progress_redis, ProgressSettings()).emit(
-        document.id, ProgressEventType.STAGE, stage="parsing", message="legacy parsing"
+        document.id, ProgressEventType.STAGE, stage="parsing", message_key="parsing"
     )
     try:
         first = client.post(f"/api/v1/documents/{document.id}/generate", json=body)
@@ -573,13 +686,20 @@ async def test_relay_delivers_older_committed_outbox_to_its_original_stream(
         await GenerationProgressRepository(session).enqueue(
             0,
             [
-                ProgressEvent(document_id, ProgressEventType.PART_READY, message="first part"),
-                ProgressEvent(document_id, ProgressEventType.DOCUMENT_DONE, message="first done"),
+                ProgressEvent(
+                    document_id, ProgressEventType.PART_READY, message_key="part_ready_msg", message_params={"part": 1}
+                ),
+                ProgressEvent(document_id, ProgressEventType.DOCUMENT_DONE, message_key="document_done"),
             ],
         )
         await documents.set_generation_start(document_id, 1)
         await GenerationProgressRepository(session).enqueue(
-            1, [ProgressEvent(document_id, ProgressEventType.STAGE, message="second run")]
+            1,
+            [
+                ProgressEvent(
+                    document_id, ProgressEventType.STAGE, message_key="pipeline_main_pass", message_params={"part": 1}
+                )
+            ],
         )
     old_stream, new_stream = stream_key(document_id, first_index), stream_key(document_id, 1)
 
@@ -600,10 +720,14 @@ async def test_relay_delivers_older_committed_outbox_to_its_original_stream(
         async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
             first = tasks.create_task(follow_first())
             await container.generation_progress.flush(document_id)
-        assert first.result() == ["first part", "first done"]
+        assert first.result() == ["Часть 1 готова", "Материал готов"]
         assert await progress_redis.xlen(old_stream) == 2
         second = await progress_redis.xrange(new_stream)
-        assert [json.loads(fields[b"data"])["message"] for _, fields in second] == ["second run"]
+        [(_, second_fields)] = second
+        second_payload = json.loads(second_fields[b"data"])
+        assert second_payload["message_key"] == "pipeline_main_pass"
+        assert second_payload["message_params"] == {"part": 1}
+        assert "message" not in second_payload
     finally:
         await progress_redis.delete(old_stream, new_stream)
 

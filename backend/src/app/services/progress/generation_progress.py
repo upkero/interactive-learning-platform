@@ -12,7 +12,7 @@ from src.app.interfaces.notifications.service import DocumentNotifications
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
 from src.app.interfaces.repositories.generation_progress import GenerationProgressStore
 from src.app.interfaces.services.progress_notifier import DurableProgressPublisher
-from src.app.services.progress.messages import render_message
+from src.app.services.progress.messages import document_done_message_key
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,6 @@ async def record_part_result(
     parts: DocumentPartRepositoryProtocol,
     outbox: GenerationProgressStore,
     part_index: int,
-    locale: str,
     events: Sequence[ProgressEvent],
 ) -> None:
     """Queue events and finalize the generation inside the part's transaction."""
@@ -36,15 +35,12 @@ async def record_part_result(
     start = document.generation_start_index
     completed = await documents.refresh_status(document_id, generation_start_index=start)
     if completed is not None:
-        stage = completed.status.value
         run_published = await parts.has_published_since(document_id, start)
         done = ProgressEvent(
             document_id,
             ProgressEventType.DOCUMENT_DONE,
-            stage=stage,
-            message=render_message(
-                locale, ProgressEventType.DOCUMENT_DONE, stage, {"outcome": "ready" if run_published else "failed"}
-            ),
+            stage=completed.status.value,
+            message_key=document_done_message_key(completed.status, "ready" if run_published else "failed"),
         )
         events = [*events, done]
     await outbox.enqueue(start, events)

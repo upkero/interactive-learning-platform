@@ -10,6 +10,7 @@
   font-size: var(--g-text-sm);
   white-space: nowrap;
   color: var(--g-color-text);
+  max-width: 100%;
 }
 
 .label {
@@ -90,6 +91,19 @@
 .retry:focus-visible {
   outline: 2px solid var(--g-focus-color);
   outline-offset: 2px;
+}
+
+@media (width < 640px) {
+  .badge {
+    height: auto;
+    min-height: var(--g-control-min-height);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .error {
+    flex-wrap: wrap;
+  }
 }
 
 /* Reduced motion */

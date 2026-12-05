@@ -51,7 +51,7 @@ class DocumentIngestRunner:
                         document_id,
                         ProgressEventType.ERROR,
                         stage="parsing",
-                        message="Document parsing failed",
+                        message_key="parsing_failed",
                         error_code=DocumentErrorCode.PARSE_FAILED,
                     )
                 return

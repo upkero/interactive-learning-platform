@@ -21,7 +21,9 @@
   border-radius: var(--g-radius-md);
   cursor: pointer;
   transition: background-color var(--g-duration-fast) var(--g-easing);
-  padding-left: calc(var(--g-space-4) + var(--depth, 0) * var(--g-space-5));
+  padding-inline-start: calc(
+    var(--g-space-4) + min(var(--depth, 0), 3) * var(--g-space-3)
+  );
 }
 
 .label:hover {
@@ -52,6 +54,8 @@
 
 .title {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--g-color-text);
   font-size: var(--g-text-md);
   line-height: 1.4;
@@ -111,8 +115,16 @@
   display: flex;
   flex-direction: column;
   gap: var(--g-space-1);
-  padding-left: var(--g-space-4);
   border-left: var(--g-hairline) solid var(--g-color-border);
+}
+
+@media (width < 1024px) {
+  .label {
+    gap: var(--g-space-2);
+    padding-inline-start: calc(
+      var(--g-space-3) + min(var(--depth, 0), 3) * var(--g-space-2)
+    );
+  }
 }
 
 .children[hidden] {

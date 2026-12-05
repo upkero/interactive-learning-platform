@@ -135,7 +135,6 @@ def recovery(
         ledger=ledger,
         dispatcher=dispatcher,
         notifier=FakeProgressNotifier(),
-        users=UserRepository,
         notifications=container.notification_service,
     )
 

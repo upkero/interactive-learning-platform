@@ -101,7 +101,7 @@
 
 .statusReady {
   color: var(--g-color-success);
-  background: var(--g-color-success-light);
+  background: var(--g-color-success-surface);
 }
 
 .statusError {
@@ -297,14 +297,14 @@ button.titleLink:disabled {
   cursor: progress;
 }
 
-@media (max-width: 1024px) {
+@media (width < 1024px) {
   .headerCell,
   .cell {
     padding-inline: var(--g-space-3);
   }
 }
 
-@media (max-width: 640px) {
+@media (width < 640px) {
   .tableWrapper {
     position: relative;
     overflow: visible;

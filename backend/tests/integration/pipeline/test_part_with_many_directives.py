@@ -315,7 +315,7 @@ async def test_part_with_three_widgets_and_two_quizzes_is_published(
 
     # The events of the ready widgets are throttled per part: the three
     # widgets of one part do not fill the stream with three events.
-    ready_events = [payload for payload in payloads if str(payload.get("message", "")).startswith("Виджет «")]
+    ready_events = [payload for payload in payloads if payload.get("message_key") == "widget_ready"]
     assert len(ready_events) == 1
 
     await progress_redis.delete(stream_key(document_id))

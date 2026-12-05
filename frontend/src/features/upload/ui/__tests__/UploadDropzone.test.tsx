@@ -23,6 +23,7 @@ const _vi = vi;
 const messages = {
   upload: {
     title: "Upload Material",
+    fileTab: "From a file",
     dropzoneTitle: "Drag and drop a file here, or click to select",
     dropzoneHint: "Supports PDF, DOCX, MD up to 50 MB",
     urlLabel: "Or paste a Google Docs link",

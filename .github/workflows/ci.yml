@@ -527,12 +527,66 @@ jobs:
           tags: ghcr.io/${{ github.repository }}/${{ matrix.service }}:${{ github.sha }}
 
   # ---------------------------------------------------------------------------
-  # 5. E2E placeholder (filled in by task 4.4.3)
+  # 5. End-to-end learning flow
   # ---------------------------------------------------------------------------
   e2e:
-    needs: [images]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: infra/compose.e2e.yml
+      COMPOSE_PROJECT_NAME: grasp-e2e
+      PLAYWRIGHT_BASE_URL: http://localhost:13000
     steps:
       - uses: actions/checkout@v4
-      - name: E2E pipeline placeholder
-        run: echo "E2E pipeline placeholder (configured in task 4.4.3)"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm --filter grasp-frontend... install --frozen-lockfile
+
+      - name: Select Chromium for Playwright
+        run: |
+          if browser_path="$(command -v google-chrome || command -v chromium)"; then
+            "$browser_path" --version
+            echo "CHROMIUM_EXECUTABLE_PATH=$browser_path" >> "$GITHUB_ENV"
+          else
+            pnpm --dir frontend exec playwright install --with-deps chromium
+          fi
+
+      - name: Prepare Compose images
+        run: |
+          docker compose pull --ignore-buildable
+          docker compose build
+
+      - name: Start Compose and run Playwright
+        timeout-minutes: 5
+        run: |
+          started=$SECONDS
+          trap 'echo "Compose startup and Playwright elapsed: $((SECONDS - started))s" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          docker compose up -d --no-build --wait --wait-timeout 90
+          curl --fail --silent --show-error --retry 10 --retry-connrefused \
+            --max-time 5 http://localhost:18000/health/ready
+          pnpm --dir frontend exec playwright test
+
+      - name: Save Playwright report and traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+
+      - name: Print Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 150
+
+      - name: Stop Compose
+        if: always()
+        run: docker compose down --volumes --remove-orphans

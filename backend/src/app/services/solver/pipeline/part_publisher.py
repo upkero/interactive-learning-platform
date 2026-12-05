@@ -96,7 +96,6 @@ class PartPublisher(PartPublisherPort):
             event = PipelineProgressNotifier.part_ready_event(
                 document_id=context.document_id,
                 part_id=part_id,
-                locale=context.locale,
                 part_name=str(context.part_number),
                 key_terms=content.key_terms,
             )
@@ -105,7 +104,6 @@ class PartPublisher(PartPublisherPort):
                 parts=parts_repo,
                 outbox=self._outbox(session),
                 part_index=part.index,
-                locale=context.locale,
                 events=(event,),
             )
 

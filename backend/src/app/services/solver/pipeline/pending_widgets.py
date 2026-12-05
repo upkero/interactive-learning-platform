@@ -214,8 +214,6 @@ class PendingWidgetFinisher:
             await self._pipeline_notifier.widget_ready(
                 document_id=context.document_id,
                 part_id=part_id,
-                locale=context.locale,
-                part_name=str(context.part_number),
                 widget_ref=ref,
                 title=outcome.title,
                 status="ready",

@@ -63,6 +63,7 @@
 .navigation {
   display: flex;
   justify-content: space-between;
+  gap: var(--g-space-3);
   padding-top: var(--g-space-4);
   border-top: var(--g-hairline) solid var(--g-color-border);
 }
@@ -71,6 +72,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: var(--g-control-min-height);
   padding: var(--g-space-2) var(--g-space-5);
   border: var(--g-hairline) solid var(--g-color-border);
   border-radius: var(--g-radius-md);
@@ -250,4 +252,17 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--g-space-3);
+}
+
+@media (width < 640px) {
+  .container,
+  .skeleton,
+  .errorState,
+  .emptyState {
+    padding: var(--g-space-3);
+  }
+
+  .navigation {
+    flex-direction: column;
+  }
 }
