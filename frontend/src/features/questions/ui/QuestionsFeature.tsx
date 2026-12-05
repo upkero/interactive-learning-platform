@@ -329,12 +329,14 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
                 : meQuery.data?.notify_email) ?? false
             }
             onChange={(e) => {
+              if (updatePreferencesMutation.isPending) return;
               setSubmitError(null);
               updatePreferencesMutation.mutate({
                 notify_email: e.target.checked,
               });
             }}
-            disabled={isSubmitting || updatePreferencesMutation.isPending}
+            disabled={isSubmitting}
+            aria-disabled={updatePreferencesMutation.isPending || undefined}
             aria-invalid={updatePreferencesMutation.isError}
             aria-describedby={
               updatePreferencesMutation.isError ? notifyErrorId : undefined

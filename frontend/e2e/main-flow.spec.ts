@@ -163,9 +163,47 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
       .getByRole("radio", { name: "Understand the topic", exact: true })
       .check();
     await audit("E4-generation-options");
-    await page
-      .getByRole("button", { name: "Start generation", exact: true })
-      .click();
+
+    const notification = page.getByRole("checkbox", {
+      name: "Send an email notification when ready",
+    });
+    const start = page.getByRole("button", {
+      name: "Start generation",
+      exact: true,
+    });
+    const checked = !(await notification.isChecked());
+    let releaseSave!: () => void;
+    const saveCanContinue = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const preferencesUrl = "**/api/v1/me";
+    let preferenceSaves = 0;
+    await page.route(preferencesUrl, async (route) => {
+      if (route.request().method() === "PATCH") {
+        preferenceSaves += 1;
+        await saveCanContinue;
+      }
+      await route.fallback();
+    });
+    try {
+      await notification.press("Space");
+      await expect(notification).toHaveAttribute("aria-disabled", "true");
+      await expect(notification).toBeFocused();
+      await expect(start).toBeDisabled();
+      await page.keyboard.press("Space");
+      await expect(notification).toBeChecked({ checked });
+      await page.keyboard.press("Tab");
+      await expect(
+        page.getByRole("link", { name: "Back", exact: true })
+      ).toBeFocused();
+    } finally {
+      releaseSave();
+    }
+    await expect(notification).toBeEnabled();
+    await expect(notification).toBeChecked({ checked });
+    expect(preferenceSaves).toBe(1);
+    await page.unroute(preferencesUrl);
+    await start.click();
   });
 
   await test.step("E5 · Wait for publication and open the generated part", async () => {
