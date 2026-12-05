@@ -46,6 +46,7 @@ from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.repositories.widget_repository import WidgetRepository
 from src.app.repositories.widget_usage_repository import WidgetUsageRepository
+from src.app.services.progress.progress_reader import ProgressReader
 from src.app.services.quota.period import current_period
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.services.solver.pipeline.context_loader import PartContextLoader
@@ -282,7 +283,7 @@ async def test_orchestration_streams_the_stages_and_publishes_the_part(
     user_id, document_id, part_id = await _chain(
         session_factory,
         email="orchestration@grasp.test",
-        locale=locale,
+        locale="ru",
     )
     widget_id = await _widget(session_factory)
     ledger = container.quota_ledger
@@ -329,7 +330,12 @@ async def test_orchestration_streams_the_stages_and_publishes_the_part(
         ).all()
         assert [entry.op for entry in entries] == [LedgerOp.CHARGE.value]
 
-    payloads = await _events(progress_redis, document_id)
+    payloads = [
+        json.loads(entry.data)
+        async for entry in ProgressReader(progress_redis).follow(
+            document_id, "0-0", finished_status=DocumentStatus.DONE, run_outcome="ready", locale=locale
+        )
+    ]
     assert [(payload["type"], payload.get("stage")) for payload in payloads] == [
         ("part_status", "main_pass"),
         ("stage", "resolving"),

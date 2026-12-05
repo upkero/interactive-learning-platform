@@ -26,18 +26,17 @@ class TestStage:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="ru",
             part_name="2",
             stage=PartStatus.MAIN_PASS,
             message_key="main_pass",
         )
 
         assert len(base.events) == 1
-        event_type, stage, message, key_terms = base.events[0]
+        event_type, stage, message_key, key_terms = base.events[0]
         assert event_type == ProgressEventType.PART_STATUS
         assert stage == "main_pass"
-        assert "Часть 2" in message
-        assert "упрощаю текст" in message
+        assert message_key == "pipeline_main_pass"
+        assert base.message_params == [{"part": "2"}]
         assert key_terms is None
 
     @pytest.mark.asyncio
@@ -51,18 +50,17 @@ class TestStage:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="3",
             stage=PartStatus.ASSEMBLING,
             message_key="assembling",
         )
 
         assert len(base.events) == 1
-        event_type, stage, message, key_terms = base.events[0]
+        event_type, stage, message_key, key_terms = base.events[0]
         assert event_type == ProgressEventType.PART_STATUS
         assert stage == "assembling"
-        assert "Part 3" in message
-        assert "Assembling page" in message
+        assert message_key == "pipeline_assembling"
+        assert base.message_params == [{"part": "3"}]
         assert key_terms is None
 
     @pytest.mark.asyncio
@@ -76,7 +74,6 @@ class TestStage:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             stage=PartStatus.RESOLVING,
             message_key="found_directives",
@@ -85,16 +82,15 @@ class TestStage:
         )
 
         assert len(base.events) == 1
-        event_type, stage, message, key_terms = base.events[0]
+        event_type, stage, message_key, key_terms = base.events[0]
         assert event_type == ProgressEventType.STAGE
         assert stage == "resolving"
-        assert "Part 1" in message
-        assert "Found 3 widgets" in message
-        assert "4 quizzes" in message
+        assert message_key == "found_directives"
+        assert base.message_params == [{"part": "1", "widgets": 3, "quizzes": 4}]
         assert key_terms is None
 
     @pytest.mark.asyncio
-    async def test_stage_uses_english_for_unknown_locale(self) -> None:
+    async def test_stage_uses_pipeline_resolving_template(self) -> None:
         base = RecordingPipelineNotifier()
         notifier = PipelineProgressNotifier(base)
 
@@ -104,17 +100,14 @@ class TestStage:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="de",
             part_name="3",
             stage=PartStatus.RESOLVING,
             message_key="resolving",
         )
 
         assert len(base.events) == 1
-        _, _, message, _ = base.events[0]
-        # Unknown locale falls back to "en", which uses the "resolving" template
-        assert "Part 3" in message
-        assert "Collecting widgets" in message
+        assert base.events[0][2] == "pipeline_resolving"
+        assert base.message_params == [{"part": "3"}]
 
     @pytest.mark.asyncio
     async def test_stage_allows_explicit_event_type_override(self) -> None:
@@ -127,7 +120,6 @@ class TestStage:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             stage=PartStatus.MAIN_PASS,
             message_key="main_pass",
@@ -154,40 +146,17 @@ class TestPartReady:
         await notifier.part_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="2",
             key_terms=("TCP", "SYN", "ACK"),
         )
 
         assert len(base.events) == 1
-        event_type, stage, message, key_terms = base.events[0]
+        event_type, stage, message_key, key_terms = base.events[0]
         assert event_type == ProgressEventType.PART_READY
         assert stage == "published"
-        assert "Part 2 is ready" in message
+        assert message_key == "part_ready_msg"
+        assert base.message_params == [{"part": "2"}]
         assert key_terms == ("TCP", "SYN", "ACK")
-
-    @pytest.mark.asyncio
-    async def test_part_ready_russian_message(self) -> None:
-        base = RecordingPipelineNotifier()
-        notifier = PipelineProgressNotifier(base)
-
-        doc_id = uuid4()
-        part_id = uuid4()
-
-        await notifier.part_ready(
-            document_id=doc_id,
-            part_id=part_id,
-            locale="ru",
-            part_name="3",
-            key_terms=("term1", "term2"),
-        )
-
-        assert len(base.events) == 1
-        event_type, stage, message, key_terms = base.events[0]
-        assert event_type == ProgressEventType.PART_READY
-        assert stage == "published"
-        assert "Часть 3 готова" in message
-        assert key_terms == ("term1", "term2")
 
     @pytest.mark.asyncio
     async def test_part_ready_empty_key_terms(self) -> None:
@@ -200,7 +169,6 @@ class TestPartReady:
         await notifier.part_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             key_terms=(),
         )
@@ -219,26 +187,15 @@ class TestPartFailed:
         event = PipelineProgressNotifier.part_failed(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="5",
         )
 
         assert event.document_id == doc_id and event.part_id == part_id
         assert event.event_type == ProgressEventType.ERROR
         assert event.stage == "failed"
-        assert event.message == "Part 5 failed, generation returned"
+        assert event.message_key == "part_failed_msg"
+        assert event.message_params == {"part": "5"}
         assert event.key_terms is None
-
-    def test_part_failed_russian_message(self) -> None:
-        event = PipelineProgressNotifier.part_failed(
-            document_id=uuid4(),
-            part_id=uuid4(),
-            locale="ru",
-            part_name="4",
-        )
-
-        assert event.stage == "failed"
-        assert event.message == "Часть 4 не получилась, генерация возвращена"
 
 
 class TestEventOrder:
@@ -257,7 +214,6 @@ class TestEventOrder:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             stage=PartStatus.MAIN_PASS,
             message_key="main_pass",
@@ -266,7 +222,6 @@ class TestEventOrder:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             stage=PartStatus.RESOLVING,
             message_key="found_directives",
@@ -277,8 +232,6 @@ class TestEventOrder:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w1",
             title="Test Widget",
             status="ready",
@@ -287,7 +240,6 @@ class TestEventOrder:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             stage=PartStatus.ASSEMBLING,
             message_key="assembling",
@@ -296,7 +248,6 @@ class TestEventOrder:
         await notifier.part_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             key_terms=("term1",),
         )
@@ -331,7 +282,6 @@ class TestEventOrder:
         await notifier.stage(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             stage=PartStatus.RESOLVING,
             message_key="resolving",
@@ -340,8 +290,6 @@ class TestEventOrder:
         await notifier.widget_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
-            part_name="1",
             widget_ref="w1",
             title="Test Widget",
             status="ready",
@@ -350,7 +298,6 @@ class TestEventOrder:
         await notifier.part_ready(
             document_id=doc_id,
             part_id=part_id,
-            locale="en",
             part_name="1",
             key_terms=("term1",),
         )

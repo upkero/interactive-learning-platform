@@ -15,6 +15,7 @@ from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.pipeline.part_context import PartContext
 from src.app.contracts.pipeline.requests import WidgetResolveRequest
 from src.app.contracts.progress import ProgressEventType
+from src.app.contracts.progress.event import MessageParams
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.core.settings.pipeline import PipelineSettings
 from src.app.interfaces.services.pipeline_stages import PageAssemblerPort, PartPublisherPort
@@ -189,9 +190,9 @@ async def test_progress_events_follow_the_story_order() -> None:
         ("part_ready", "published"),
         ("document_done", "done"),
     ]
-    messages = [event[4] for event in harness.notifier.events]
-    assert "нашёл 1 виджетов, 1 заданий" in messages[1]
-    assert "Виджет" in messages[2]
+    keys = [event[4] for event in harness.notifier.events]
+    assert keys[1:3] == ["found_directives", "widget_ready"]
+    assert harness.notifier.message_params[1] == {"part": "1", "widgets": 1, "quizzes": 1}
     assert harness.notifier.key_terms_list[-2] == ("SYN", "ACK")
 
 
@@ -226,12 +227,13 @@ class _WidgetProgressNotifier(FakeProgressNotifier):
         *,
         part_id: UUID | None = None,
         stage: str | None = None,
-        message: str = "",
+        message_key: str = "",
+        message_params: MessageParams | None = None,
         error_code: DocumentErrorCode | None = None,
         key_terms: tuple[str, ...] | None = None,
         generation_index: int | None = None,
     ) -> str | None:
-        if event_type is ProgressEventType.STAGE and message.startswith("Виджет"):
+        if event_type is ProgressEventType.STAGE and message_key == "widget_ready":
             self.widget_attempts += 1
             self.widget_reported.set()
             if self.fail_widget:
@@ -241,7 +243,8 @@ class _WidgetProgressNotifier(FakeProgressNotifier):
             event_type,
             part_id=part_id,
             stage=stage,
-            message=message,
+            message_key=message_key,
+            message_params=message_params,
             error_code=error_code,
             key_terms=key_terms,
             generation_index=generation_index,
@@ -279,7 +282,7 @@ async def test_widget_progress_is_sent_while_another_widget_is_still_resolving()
             ("stage", "resolving"),
             ("stage", "resolving"),
         ]
-        assert fast.intent in notifier.events[-1][4]
+        assert notifier.message_params[-1] == {"widget_title": fast.intent}
         release_slow.set()
 
     assert notifier.widget_attempts == 1

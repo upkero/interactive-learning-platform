@@ -1,6 +1,5 @@
 """Redis Streams implementation of the 1.7 progress event contract."""
 
-import json
 import logging
 from collections.abc import Awaitable
 from typing import cast
@@ -11,6 +10,7 @@ from redis.exceptions import RedisError
 
 from src.app.contracts.documents.statuses import DocumentErrorCode
 from src.app.contracts.progress import ProgressEvent, ProgressEventType
+from src.app.contracts.progress.event import MessageParams
 from src.app.contracts.progress.stream import stream_key
 from src.app.core.settings.progress import ProgressSettings
 
@@ -47,7 +47,7 @@ class RedisProgressNotifier:
             async with self._redis.pipeline(transaction=True) as pipe:
                 pipe.xadd(
                     key,
-                    {"data": json.dumps(event.to_payload(), ensure_ascii=False)},
+                    {"data": event.to_json()},
                     maxlen=self._settings.stream_maxlen,
                     approximate=True,
                 )
@@ -89,7 +89,8 @@ class RedisProgressNotifier:
         *,
         part_id: UUID | None = None,
         stage: str | None = None,
-        message: str = "",
+        message_key: str = "",
+        message_params: MessageParams | None = None,
         error_code: DocumentErrorCode | None = None,
         key_terms: tuple[str, ...] | None = None,
         generation_index: int | None = None,
@@ -100,7 +101,8 @@ class RedisProgressNotifier:
                 event_type=event_type,
                 part_id=part_id,
                 stage=stage,
-                message=message,
+                message_key=message_key,
+                message_params=message_params if message_params is not None else {},
                 error_code=error_code,
                 key_terms=key_terms,
                 generation_index=generation_index,

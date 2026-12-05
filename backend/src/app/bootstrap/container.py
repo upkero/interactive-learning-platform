@@ -153,7 +153,6 @@ class ApplicationContainer(WidgetResolverComponents, PipelineComponents):
             ledger=self.quota_ledger,
             dispatcher=self.task_dispatcher,
             notifier=self.progress_notifier,
-            users=UserRepository,
             notifications=self.notification_service,
         )
 

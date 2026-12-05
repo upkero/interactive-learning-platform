@@ -27,13 +27,20 @@ async def test_progress_stream_json_contract(broker_url: str) -> None:
     notifier = RedisProgressNotifier(client, ProgressSettings())
     try:
         await notifier.emit(
-            document_id, ProgressEventType.PART_STATUS, part_id=part_id, stage="main_pass", message="Processing"
+            document_id,
+            ProgressEventType.PART_STATUS,
+            part_id=part_id,
+            stage="main_pass",
+            message_key="main_pass",
+            message_params={"part": 1},
         )
         rows = await client.xrange(key)
         assert len(rows) == 1
         event = json.loads(rows[0][1][b"data"])
         assert event["type"] == "part_status" and event["part_id"] == str(part_id)
-        assert event["stage"] == "main_pass" and event["message"] == "Processing" and event["ts"]
+        assert event["stage"] == event["message_key"] == "main_pass" and event["ts"]
+        assert event["message_params"] == {"part": 1}
+        assert "message" not in event
         assert await client.ttl(key) > 0
     finally:
         await client.delete(key)

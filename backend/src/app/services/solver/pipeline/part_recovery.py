@@ -13,14 +13,12 @@ from src.app.contracts.progress import ProgressEvent, ProgressEventType
 from src.app.interfaces.notifications.service import DocumentNotifications
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
 from src.app.interfaces.repositories.generation_progress import GenerationProgressStore
-from src.app.interfaces.repositories.users import UserRepositoryProtocol
 from src.app.interfaces.services.generation_progress import GenerationProgressNotifier
 from src.app.interfaces.services.task_dispatcher import TaskDispatcher
 from src.app.services.progress.generation_progress import (
     GenerationProgressRelay,
     record_part_result,
 )
-from src.app.services.progress.messages import render_message
 from src.app.services.progress.progress_notifier import PipelineProgressNotifier
 from src.app.services.quota.quota_ledger import QuotaLedger
 
@@ -37,7 +35,6 @@ class PartRecovery:
         ledger: QuotaLedger,
         dispatcher: TaskDispatcher,
         notifier: GenerationProgressNotifier,
-        users: Callable[[AsyncSession], UserRepositoryProtocol],
         notifications: DocumentNotifications,
         max_attempts: int = 2,
         outbox: Callable[[AsyncSession], GenerationProgressStore],
@@ -48,7 +45,6 @@ class PartRecovery:
         self._ledger = ledger
         self._dispatcher = dispatcher
         self._notifier = notifier
-        self._users = users
         self._outbox = outbox
         self._relay = GenerationProgressRelay(
             session_factory=session_factory,
@@ -66,14 +62,12 @@ class PartRecovery:
         parts = self._parts(session)
         if part.attempts < self._max_attempts:
             transitioned = await parts.transition(part.id, ACTIVE_PART_STATUSES, PartStatus.QUEUED, error=reason)
-            locale = await self._locale_in(session, part.document_id) if transitioned else "ru"
             document = await self._documents(session).get(part.document_id) if transitioned else None
             events = (
                 (
                     self._part_status_event(
                         part,
                         PartStatus.QUEUED,
-                        locale,
                         self._part_name(part, document),
                         document.progress_generation_index if document is not None else None,
                     ),
@@ -115,7 +109,8 @@ class PartRecovery:
                 event.event_type,
                 part_id=event.part_id,
                 stage=event.stage,
-                message=event.message,
+                message_key=event.message_key,
+                message_params=event.message_params,
                 generation_index=event.generation_index,
             )
 
@@ -127,11 +122,9 @@ class PartRecovery:
         await self._ledger.refund(session, part_id=part.id)
         documents = self._documents(session)
         document = await documents.lock(part.document_id)
-        locale = await self._locale_in(session, part.document_id)
         event = PipelineProgressNotifier.part_failed(
             document_id=part.document_id,
             part_id=part.id,
-            locale=locale,
             part_name=self._part_name(part, document),
         )
         await record_part_result(
@@ -139,13 +132,9 @@ class PartRecovery:
             parts=parts,
             outbox=self._outbox(session),
             part_index=part.index,
-            locale=locale,
             events=(event,),
         )
         return RecoveryOutcome(failed=True)
-
-    async def _locale_in(self, session: AsyncSession, document_id: UUID) -> str:
-        return await self._users(session).get_locale_by_document(document_id)
 
     @staticmethod
     def _part_name(part: PartRecord, document: DocumentRecord | None) -> str:
@@ -154,13 +143,14 @@ class PartRecovery:
 
     @staticmethod
     def _part_status_event(
-        part: PartRecord, stage: PartStatus, locale: str, part_name: str, generation_index: int | None
+        part: PartRecord, stage: PartStatus, part_name: str, generation_index: int | None
     ) -> ProgressEvent:
         return ProgressEvent(
             part.document_id,
             ProgressEventType.PART_STATUS,
             part_id=part.id,
             stage=stage.value,
-            message=render_message(locale, ProgressEventType.PART_STATUS, stage.value, {"part": part_name}),
+            message_key=stage.value,
+            message_params={"part": part_name},
             generation_index=generation_index,
         )

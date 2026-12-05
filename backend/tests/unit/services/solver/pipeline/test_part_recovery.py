@@ -92,18 +92,11 @@ async def test_published_part_is_ignored() -> None:
     assert stages(case) == []
 
 
-async def test_recovery_messages_use_owner_locale() -> None:
+async def test_recovery_records_localizable_messages() -> None:
     case = await build_recovery(PartStatus.MAIN_PASS, 2)
-    users = FakeUserRepository()
-    user = await users.create(email="en@example.com", password_hash="hash", locale="en")
-    users._users[case.document.owner_id] = replace(user, id=case.document.owner_id)
-    users.attach_document(case.document.id, case.document.owner_id)
-    case.recovery._users = lambda _: users
     await case.recovery.fail(case.part.id, reason="pipeline_error")
-    messages = [event[4] for event in case.notifier.events]
-    assert all(message and "{" not in message for message in messages)
-    assert "Part 1 failed, generation returned" in messages
-    assert "Could not prepare your material" in messages
+    assert [event[4] for event in case.notifier.events] == ["part_failed_msg", "document_failed"]
+    assert case.notifier.message_params == [{"part": "1"}, {}]
 
 
 async def test_recovery_notifies_only_after_last_part_fails() -> None:
@@ -135,15 +128,10 @@ async def test_failed_rerun_uses_failure_message_when_old_material_exists() -> N
     current = replace(case.part, index=1)
     case.parts.store_record(current)
     await case.documents.set_generation_start(case.document.id, 1)
-    users = FakeUserRepository()
-    user = await users.create(email="en@example.com", password_hash="hash", locale="en")
-    users._users[case.document.owner_id] = replace(user, id=case.document.owner_id)
-    users.attach_document(case.document.id, case.document.owner_id)
-    case.recovery._users = lambda _: users
     await case.recovery.fail(current.id, reason="watchdog")
     await case.recovery.fail(current.id, reason="duplicate")
     document_done = [event for event in case.notifier.events if event[1] is ProgressEventType.DOCUMENT_DONE]
-    assert len(document_done) == 1 and "Could not prepare" in document_done[0][4]
+    assert len(document_done) == 1 and document_done[0][4] == "document_failed"
     document = await case.documents.get(case.document.id)
     assert document is not None and document.status is DocumentStatus.DONE
 
@@ -162,7 +150,6 @@ async def test_recovery_sends_failure_email_with_refund_message() -> None:
     users._users[case.document.owner_id] = replace(user, id=case.document.owner_id)
     users.attach_document(case.document.id, case.document.owner_id)
     sender = FakeEmailSender()
-    case.recovery._users = lambda _: users
     case.recovery._relay._notifications = NotificationService(
         session_factory=cast(async_sessionmaker[AsyncSession], lambda: case.session),
         users=lambda _: users,

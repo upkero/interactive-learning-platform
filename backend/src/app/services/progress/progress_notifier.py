@@ -7,7 +7,7 @@ from uuid import UUID
 from src.app.contracts.documents.statuses import PartStatus
 from src.app.contracts.progress import ProgressEvent, ProgressEventType
 from src.app.interfaces.services.progress_notifier import ProgressNotifier
-from src.app.services.progress.messages import render_stage_message
+from src.app.services.progress.messages import pipeline_message_key
 
 _WIDGET_THROTTLE_SECONDS = 2.0
 
@@ -31,23 +31,19 @@ class PipelineProgressNotifier:
         *,
         document_id: UUID,
         part_id: UUID,
-        locale: str,
         part_name: str,
         stage: PartStatus,
         message_key: str,
         event_type: ProgressEventType | None = None,
         generation_index: int | None = None,
-        **params: object,
+        **params: str | int,
     ) -> None:
         """Emit a stage transition event (main_pass, resolving, assembling, published).
 
         For main_pass and assembling, uses PART_STATUS event type.
         For resolving, uses STAGE event type.
         """
-        params_with_part = dict(params)
-        params_with_part["part"] = params_with_part.get("part", part_name)
-
-        message = render_stage_message(locale, message_key, params_with_part)
+        params.setdefault("part", part_name)
 
         # Determine event type based on stage
         if event_type is not None:
@@ -62,7 +58,8 @@ class PipelineProgressNotifier:
             chosen_event_type,
             part_id=part_id,
             stage=stage.value,
-            message=message,
+            message_key=pipeline_message_key(message_key),
+            message_params=params,
             generation_index=generation_index,
         )
 
@@ -71,8 +68,6 @@ class PipelineProgressNotifier:
         *,
         document_id: UUID,
         part_id: UUID,
-        locale: str,
-        part_name: str,
         widget_ref: str,
         title: str,
         status: str,
@@ -100,12 +95,6 @@ class PipelineProgressNotifier:
             self._last_widget_time[part_id] = now
             self._last_widget_event[part_id] = (widget_ref, title)
 
-        message = render_stage_message(
-            locale,
-            "widget_ready",
-            {"widget_title": title},
-        )
-
         # For ready widgets, use STAGE event type with stage="resolving"
         # For fallback/error, use ERROR event type with stage="failed"
         if status == "ready":
@@ -120,7 +109,8 @@ class PipelineProgressNotifier:
             event_type,
             part_id=part_id,
             stage=stage_value,
-            message=message,
+            message_key="widget_ready",
+            message_params={"widget_title": title},
             generation_index=generation_index,
         )
 
@@ -129,7 +119,6 @@ class PipelineProgressNotifier:
         *,
         document_id: UUID,
         part_id: UUID,
-        locale: str,
         part_name: str,
         key_terms: tuple[str, ...],
     ) -> None:
@@ -137,7 +126,6 @@ class PipelineProgressNotifier:
         event = self.part_ready_event(
             document_id=document_id,
             part_id=part_id,
-            locale=locale,
             part_name=part_name,
             key_terms=key_terms,
         )
@@ -146,30 +134,33 @@ class PipelineProgressNotifier:
             event.event_type,
             part_id=event.part_id,
             stage=event.stage,
-            message=event.message,
+            message_key=event.message_key,
+            message_params=event.message_params,
             key_terms=event.key_terms,
         )
 
     @staticmethod
     def part_ready_event(
-        *, document_id: UUID, part_id: UUID, locale: str, part_name: str, key_terms: tuple[str, ...]
+        *, document_id: UUID, part_id: UUID, part_name: str, key_terms: tuple[str, ...]
     ) -> ProgressEvent:
         return ProgressEvent(
             document_id,
             ProgressEventType.PART_READY,
             part_id=part_id,
             stage=PartStatus.PUBLISHED.value,
-            message=render_stage_message(locale, "part_ready_msg", {"part": part_name}),
+            message_key="part_ready_msg",
+            message_params={"part": part_name},
             key_terms=key_terms,
         )
 
     @staticmethod
-    def part_failed(*, document_id: UUID, part_id: UUID, locale: str, part_name: str) -> ProgressEvent:
+    def part_failed(*, document_id: UUID, part_id: UUID, part_name: str) -> ProgressEvent:
         """Build the error for callers that publish only after committing."""
         return ProgressEvent(
             document_id,
             ProgressEventType.ERROR,
             part_id=part_id,
             stage=PartStatus.FAILED.value,
-            message=render_stage_message(locale, "part_failed_msg", {"part": part_name}),
+            message_key="part_failed_msg",
+            message_params={"part": part_name},
         )

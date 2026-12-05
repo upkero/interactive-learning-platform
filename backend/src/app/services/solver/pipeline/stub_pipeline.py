@@ -19,7 +19,6 @@ from src.app.interfaces.notifications.service import DocumentNotifications
 from src.app.interfaces.observability.metrics_collector import MetricsCollector
 from src.app.interfaces.repositories.documents import DocumentPartRepositoryProtocol, DocumentRepositoryProtocol
 from src.app.interfaces.repositories.generation_progress import GenerationProgressStore
-from src.app.interfaces.repositories.users import UserRepositoryProtocol
 from src.app.interfaces.services.generation_progress import GenerationProgressNotifier
 from src.app.observability.decision_log import DecisionLog
 from src.app.observability.noop_metrics_collector import NoopMetricsCollector
@@ -28,7 +27,6 @@ from src.app.services.progress.generation_progress import (
     GenerationProgressRelay,
     record_part_result,
 )
-from src.app.services.progress.messages import render_message
 from src.app.services.quota.quota_ledger import QuotaLedger
 
 logger = logging.getLogger(__name__)
@@ -52,7 +50,6 @@ class StubPipeline:
         documents: Callable[[AsyncSession], DocumentRepositoryProtocol],
         ledger: QuotaLedger,
         notifier: GenerationProgressNotifier,
-        users: Callable[[AsyncSession], UserRepositoryProtocol],
         notifications: DocumentNotifications,
         metrics: MetricsCollector | None = None,
         delay: float = 2.0,
@@ -63,7 +60,6 @@ class StubPipeline:
         self._documents = documents
         self._ledger = ledger
         self._notifier = notifier
-        self._users = users
         self._outbox = outbox
         self._relay = GenerationProgressRelay(
             session_factory=session_factory,
@@ -92,7 +88,6 @@ class StubPipeline:
                     raise RuntimeError("Part disappeared after transition")
                 if accepted and part is not None:
                     document = await self._documents(session).get(part.document_id)
-                    locale = await self._users(session).get_locale_by_document(part.document_id)
                     start_index = document.generation_start_index if document is not None else 0
                     part_name = str(part.index - start_index + 1)
                     generation_index = document.progress_generation_index if document is not None else None
@@ -114,7 +109,6 @@ class StubPipeline:
                     part_id,
                     part.index,
                     content,
-                    locale,
                     part_name,
                     tracker,
                     state,
@@ -169,7 +163,6 @@ class StubPipeline:
         part_id: UUID,
         part_index: int,
         content: dict[str, JsonValue],
-        locale: str,
         part_name: str,
         tracker: UsageTracker,
         state: _ProcessingState,
@@ -182,7 +175,8 @@ class StubPipeline:
                 event_type,
                 part_id=part_id,
                 stage=stage,
-                message=render_message(locale, event_type, stage, {"part": part_name}),
+                message_key=stage or event_type.value,
+                message_params={"part": part_name},
             )
 
         async def emit_status(stage: PartStatus) -> None:
@@ -192,7 +186,8 @@ class StubPipeline:
                 event.event_type,
                 part_id=event.part_id,
                 stage=event.stage,
-                message=event.message,
+                message_key=event.message_key,
+                message_params=event.message_params,
                 generation_index=generation_index,
             )
 
@@ -220,7 +215,6 @@ class StubPipeline:
                         parts=parts,
                         outbox=self._outbox(session),
                         part_index=part_index,
-                        locale=locale,
                         events=(
                             part_event(ProgressEventType.PART_STATUS, next_status.value),
                             part_event(ProgressEventType.PART_READY),
