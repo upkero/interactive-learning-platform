@@ -101,7 +101,7 @@
 
 .statusReady {
   color: var(--g-color-success);
-  background: var(--g-color-success-light);
+  background: var(--g-color-success-surface);
 }
 
 .statusError {

@@ -11,6 +11,7 @@
   --g-color-accent: light-dark(#a43260, #f0b8cb);
   --g-color-accent-contrast: light-dark(#ffffff, #402633);
   --g-color-success: light-dark(#277044, #75c39b);
+  --g-color-success-surface: light-dark(#e2ebe4, #2c4035);
   --g-color-danger: light-dark(#ae284b, #f28fa5);
 
   --g-viz-1: light-dark(#a43260, #f0b8cb);

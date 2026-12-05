@@ -55,6 +55,7 @@ const pairs: [string, string, number][] = [
   ["--g-color-border", "--g-color-bg", 3],
   ["--g-color-border", "--g-color-surface", 3],
   ["--g-color-success", "--g-color-bg", 4.5],
+  ["--g-color-success", "--g-color-success-surface", 4.5],
   ["--g-color-danger", "--g-color-bg", 4.5],
   ...Array.from({ length: 6 }, (_, index): [string, string, number] => [
     `--g-viz-${index + 1}`,

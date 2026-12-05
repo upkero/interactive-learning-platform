@@ -119,6 +119,7 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
     await expect(
       page.getByText("mathematics.md", { exact: true })
     ).toBeVisible();
+    expect(await page.title()).toBe("Grasp");
     await audit("E2-upload");
     await page
       .getByRole("button", { name: "Upload file", exact: true })
@@ -153,7 +154,11 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
     await next.click();
   });
 
-  await test.step("E4 · Answer the three generation questions and start", async () => {
+  const startGeneration = page.getByRole("button", {
+    name: "Start generation",
+    exact: true,
+  });
+  await test.step("E4 · Answer the three generation questions", async () => {
     await expect(
       page.getByRole("heading", { name: "Generation Options" })
     ).toBeVisible();
@@ -166,10 +171,6 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
 
     const notification = page.getByRole("checkbox", {
       name: "Send an email notification when ready",
-    });
-    const start = page.getByRole("button", {
-      name: "Start generation",
-      exact: true,
     });
     const checked = !(await notification.isChecked());
     let releaseSave!: () => void;
@@ -189,7 +190,7 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
       await notification.press("Space");
       await expect(notification).toHaveAttribute("aria-disabled", "true");
       await expect(notification).toBeFocused();
-      await expect(start).toBeDisabled();
+      await expect(startGeneration).toBeDisabled();
       await page.keyboard.press("Space");
       await expect(notification).toBeChecked({ checked });
       await page.keyboard.press("Tab");
@@ -203,15 +204,39 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
     await expect(notification).toBeChecked({ checked });
     expect(preferenceSaves).toBe(1);
     await page.unroute(preferencesUrl);
-    await start.click();
   });
 
-  await test.step("E5 · Wait for publication and open the generated part", async () => {
+  await test.step("E5 · Receive publication over SSE and open the generated part", async () => {
+    const readyMessage = "Your material is ready";
+    let completionEvent: unknown;
+    const network = await context.newCDPSession(page);
+    network.on("Network.eventSourceMessageReceived", ({ eventName, data }) => {
+      if (eventName === "document_done") completionEvent = JSON.parse(data);
+    });
+    await network.send("Network.enable");
+
+    await startGeneration.click();
     await expect(page).toHaveURL(/\/en\/documents\/[^/]+\/progress(?:\?|$)/);
     const open = page.getByRole("link", { name: "Open material", exact: true });
     await expect(open).toBeVisible({ timeout: 90_000 });
     await expect(
       page.getByRole("heading", { name: "Generation complete" })
+    ).toBeVisible();
+    await expect
+      .poll(() => completionEvent, {
+        message: "E5 receives document_done over the real SSE connection",
+        timeout: 30_000,
+      })
+      .toMatchObject({
+        type: "document_done",
+        stage: "done",
+        message: readyMessage,
+      });
+    await network.detach();
+    await expect(
+      page
+        .getByRole("log", { name: "Stage log" })
+        .getByText(readyMessage, { exact: true })
     ).toBeVisible();
     await audit("E5-progress");
     await open.click();
@@ -292,6 +317,21 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
       page.getByRole("status").getByText("Correct!", { exact: true })
     ).toBeVisible();
   });
+
+  if (isMobile) {
+    await test.step("E1 · Audit My Materials with a generated document", async () => {
+      await page
+        .getByRole("navigation", { name: "Mobile navigation" })
+        .getByRole("link", { name: "My Materials" })
+        .click();
+      await expect(page).toHaveURL(/\/en\/materials$/);
+      const row = page.getByRole("row").filter({
+        has: page.getByRole("button", { name: "mathematics", exact: true }),
+      });
+      await expect(row.getByText("Ready", { exact: true })).toBeVisible();
+      await audit("E1-materials-ready");
+    });
+  }
 
   await test.step("Save a theme that overrides the system and survives a reload", async () => {
     const theme = scheme === "dark" ? "light" : "dark";
