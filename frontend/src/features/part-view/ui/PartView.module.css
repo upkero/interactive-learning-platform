@@ -1,14 +1,19 @@
-.layout {
+.layout,
+.skeleton {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--g-space-6);
+}
+
+.layout {
   min-height: calc(100vh - 200px);
 }
 
 .toc {
   position: sticky;
-  top: var(--g-space-6);
-  max-height: calc(100vh - 120px);
+  align-self: start;
+  top: calc(var(--g-header-height) + var(--g-space-6));
+  max-height: calc(100dvh - var(--g-header-height) - var(--g-space-8));
   overflow-y: auto;
   border-right: 1px solid var(--g-color-outline-variant);
   padding-right: var(--g-space-4);
@@ -18,6 +23,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--g-space-4);
+  overflow-wrap: anywhere;
 }
 
 .tocSectionTitle {
@@ -72,9 +78,6 @@
 .tocTitle {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tocStatus {
@@ -109,6 +112,9 @@
 
 .tocReopen {
   display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: var(--g-control-min-height);
   width: 100%;
   padding: var(--g-space-3);
   margin-bottom: var(--g-space-4);
@@ -194,13 +200,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--g-space-2);
-}
-
-/* Skeleton */
-.skeleton {
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: var(--g-space-6);
 }
 
 .tocSkeleton {
@@ -296,17 +295,28 @@
   cursor: pointer;
 }
 
-@media (max-width: 768px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-
+@media (width >= 1024px) {
+  .layoutWithToc,
   .skeleton {
-    grid-template-columns: 1fr;
+    grid-template-columns: 280px minmax(0, 1fr);
   }
 
+  .drawerTrigger {
+    display: none;
+  }
+}
+
+@media (width < 1024px) {
+  .toc,
+  .desktopTrigger,
   .tocSkeleton {
     display: none;
+  }
+}
+
+@media (width < 640px) {
+  .quizButton {
+    width: 100%;
   }
 }
 

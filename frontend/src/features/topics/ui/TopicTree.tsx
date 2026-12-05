@@ -263,12 +263,11 @@ function TopicNodeItem({
         <span id={`${checkboxId}-title`} className={styles.title}>
           {topic.title}
         </span>
-        <span
-          id={`${checkboxId}-tokens`}
-          className={styles.cost}
-          aria-label={t("partTokens", { tokens: topic.tokens })}
-        >
+        <span className={styles.cost} aria-hidden="true">
           {topic.tokens}
+        </span>
+        <span id={`${checkboxId}-tokens`} className="sr-only">
+          {t("partTokens", { tokens: topic.tokens })}
         </span>
       </label>
       {hasChildren && (
@@ -280,13 +279,14 @@ function TopicNodeItem({
               setExpandedIds((prev) => toggleExpandedFn(prev, topic.id));
             }}
             aria-expanded={isExpanded}
-            aria-controls={`children-${topic.id}`}
+            aria-controls={`${checkboxId}-children`}
             aria-label={isExpanded ? t("collapse") : t("expand")}
+            aria-describedby={`${checkboxId}-title`}
           >
             {isExpanded ? "−" : "+"}
           </button>
           <ul
-            id={`children-${topic.id}`}
+            id={`${checkboxId}-children`}
             className={styles.children}
             role="group"
             hidden={!isExpanded}

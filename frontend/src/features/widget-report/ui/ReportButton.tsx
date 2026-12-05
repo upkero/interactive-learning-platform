@@ -25,7 +25,6 @@ export function ReportButton({ widgetId, partId }: ReportButtonProps) {
 
   const handleClose = useCallback(() => {
     setIsOpen(false);
-    buttonRef.current?.focus();
   }, []);
 
   const handleSuccess = useCallback(() => {
@@ -45,14 +44,13 @@ export function ReportButton({ widgetId, partId }: ReportButtonProps) {
         type="button"
         className={`${styles.button} ${isSubmitted ? styles.submitted : ""}`}
         onClick={handleReportClick}
-        disabled={isSubmitted}
-        aria-label={
-          isSubmitted ? tReport("submittedToast") : t("reportWidgetButton")
-        }
+        aria-disabled={isSubmitted}
+        aria-haspopup={isSubmitted ? undefined : "dialog"}
       >
         {isSubmitted ? (
           <>
             <svg
+              aria-hidden="true"
               className={styles.checkIcon}
               width="16"
               height="16"
@@ -73,6 +71,7 @@ export function ReportButton({ widgetId, partId }: ReportButtonProps) {
         widgetId={widgetId}
         partId={partId}
         isOpen={isOpen}
+        triggerRef={buttonRef}
         onClose={handleClose}
         onSuccess={handleSuccess}
       />

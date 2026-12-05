@@ -131,7 +131,7 @@ async def test_real_pipeline_error_retries_once_and_then_publishes_or_refunds(
             assert ops == [LedgerOp.REFUND.value]
 
     errors = [event[2:5] for event in notifier.events if event[1] is ProgressEventType.ERROR]
-    assert errors == ([] if succeeds_on_retry else [(part_id, "failed", "Part 1 failed, generation returned")])
+    assert errors == ([] if succeeds_on_retry else [(part_id, "failed", "part_failed_msg")])
     assert sum(event[1] is ProgressEventType.DOCUMENT_DONE for event in notifier.events) == 1
     assert notifications.completed == [document_id]
     assert dispatcher.calls == [("enqueue_part", (part_id, False))]

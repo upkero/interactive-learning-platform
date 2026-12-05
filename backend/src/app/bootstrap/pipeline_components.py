@@ -186,7 +186,6 @@ class PipelineComponents(SettingsComponents):
             documents=DocumentRepository,
             ledger=self.quota_ledger,
             notifier=self.progress_notifier,
-            users=UserRepository,
             notifications=self.notification_service,
             metrics=self.metrics_collector,
         )

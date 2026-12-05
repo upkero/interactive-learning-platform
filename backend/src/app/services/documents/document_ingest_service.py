@@ -88,7 +88,7 @@ class DocumentIngestService:
         if document is None:
             logger.info("Document is not eligible for parsing", extra={"document_id": str(document_id)})
             return
-        await self._notifier.emit(document_id, ProgressEventType.STAGE, stage="parsing", message="Parsing document")
+        await self._notifier.emit(document_id, ProgressEventType.STAGE, stage="parsing", message_key="parsing")
         try:
             if document.source_type is SourceType.GDOCS:
                 data, title = await self._gdocs.fetch(document.source_uri or "")
@@ -141,7 +141,7 @@ class DocumentIngestService:
             data=markdown.encode(),
             content_type="text/markdown; charset=utf-8",
         )
-        await self._notifier.emit(document_id, ProgressEventType.STAGE, stage="images", message="Images extracted")
+        await self._notifier.emit(document_id, ProgressEventType.STAGE, stage="images", message_key="images_extracted")
         owners = {ref: node for node in _walk(tree) for ref in node.image_ids}
         descriptions: dict[str, str | None] = {}
         if self._image_describer is not None and saved:
@@ -221,7 +221,7 @@ class DocumentIngestService:
             error_detail=detail,
         )
         await self._notifier.emit(
-            document_id, ProgressEventType.ERROR, stage="parsing", message="Document parsing failed", error_code=code
+            document_id, ProgressEventType.ERROR, stage="parsing", message_key="parsing_failed", error_code=code
         )
 
     async def _update_source(self, document_id: UUID, key: str, title: str | None, size_bytes: int) -> None:

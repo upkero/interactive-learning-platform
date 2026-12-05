@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SingleChoiceInput } from "./SingleChoiceInput";
 import { MultipleChoiceInput } from "./MultipleChoiceInput";
@@ -18,6 +18,7 @@ interface QuizCardProps {
   result?: QuizAttemptResponse;
   pending?: boolean;
   error?: string;
+  focusRef?: React.RefObject<HTMLElement | null>;
   onSubmit: (answer: Answer) => void;
 }
 
@@ -27,9 +28,14 @@ export function QuizCard({
   result,
   pending,
   error,
+  focusRef,
   onSubmit,
 }: QuizCardProps) {
   const t = useTranslations("quiz");
+  const submitErrorId = useId();
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const [draft, setDraft] = useState<Answer | null>(() =>
     quiz.type === "ordering" ? quiz.items.map(({ id }) => id) : null
   );
@@ -39,8 +45,20 @@ export function QuizCard({
     ? answer.length > 0
     : answer !== null && answer !== "";
 
+  useLayoutEffect(() => {
+    if (result && restoreFocus.current && document.activeElement === document.body) {
+      feedbackRef.current?.focus();
+    }
+    if (result) restoreFocus.current = false;
+  }, [result]);
+
   return (
-    <article className={styles.card}>
+    <article
+      className={styles.card}
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
+      aria-label={quiz.prompt}
+    >
       {quiz.type === "single_choice" && (
         <SingleChoiceInput
           quiz={quiz}
@@ -73,21 +91,28 @@ export function QuizCard({
           disabled={disabled}
         />
       )}
-      {result ? (
-        <QuizFeedback quiz={quiz} result={result} answer={answer} />
-      ) : (
+      <div ref={feedbackRef} role="status" aria-atomic="false" tabIndex={-1}>
+        {result && <QuizFeedback quiz={quiz} result={result} answer={answer} />}
+      </div>
+      {!result && (
         <>
           {error && (
-            <p className={styles.submitError} role="alert">
+            <p id={submitErrorId} className={styles.submitError} role="alert">
               {error}
             </p>
           )}
           <button
             type="button"
+            ref={submitRef}
             className={styles.submitBtn}
-            disabled={disabled || !valid}
+            disabled={!valid}
+            aria-disabled={pending}
+            aria-describedby={error ? submitErrorId : undefined}
             onClick={() => {
-              if (valid && !disabled && answer !== null) onSubmit(answer);
+              if (valid && !disabled && answer !== null) {
+                restoreFocus.current = document.activeElement === submitRef.current;
+                onSubmit(answer);
+              }
             }}
           >
             {t("submitAnswer")}

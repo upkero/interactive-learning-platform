@@ -41,8 +41,6 @@ export function QuizFeedback({ quiz, result, answer }: QuizFeedbackProps) {
   return (
     <div
       className={`${styles.feedback} ${result.is_correct ? styles.correct : styles.incorrect}`}
-      role="status"
-      aria-live="polite"
     >
       <div className={styles.verdict}>
         {result.is_correct ? (

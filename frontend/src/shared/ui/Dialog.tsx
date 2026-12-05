@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useId } from "react";
+import { useLayoutEffect, useRef, useId } from "react";
 import { useTranslations } from "next-intl";
 import styles from "./Dialog.module.css";
 
@@ -10,7 +10,9 @@ export interface DialogProps {
   title: string;
   children: React.ReactNode;
   triggerRef?: React.RefObject<HTMLElement | null>;
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
   size?: "sm" | "md" | "lg";
+  placement?: "center" | "end";
   closeOnOverlayClick?: boolean;
   closeOnEscape?: boolean;
 }
@@ -21,7 +23,9 @@ export function Dialog({
   title,
   children,
   triggerRef,
+  initialFocusRef,
   size = "md",
+  placement = "center",
   closeOnOverlayClick = true,
   closeOnEscape = true,
 }: DialogProps) {
@@ -29,25 +33,26 @@ export function Dialog({
   const titleId = useId();
   const t = useTranslations("common");
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!isOpen || !dialog) return;
     const activeElement = document.activeElement;
     const trigger = triggerRef?.current ?? activeElement;
     dialog.showModal();
+    initialFocusRef?.current?.focus();
     return () => {
       if (dialog.open) dialog.close();
       if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus();
+        trigger.focus({ preventScroll: true });
     };
-  }, [isOpen, triggerRef]);
+  }, [initialFocusRef, isOpen, triggerRef]);
 
   if (!isOpen) return null;
 
   return (
     <dialog
       ref={dialogRef}
-      className={`${styles.dialog} ${styles[size]}`}
+      className={`${styles.dialog} ${styles[size]} ${styles[placement]}`}
       aria-modal="true"
       aria-labelledby={titleId}
       onCancel={(event) => {
@@ -59,10 +64,6 @@ export function Dialog({
           onClose();
       }}
     >
-      <div
-        className={styles.backdrop}
-        onClick={closeOnOverlayClick ? onClose : undefined}
-      />
       <div className={styles.content}>
         <header className={styles.header}>
           <h2 id={titleId} className={styles.title}>
@@ -75,6 +76,7 @@ export function Dialog({
             aria-label={t("close")}
           >
             <svg
+              aria-hidden="true"
               width="24"
               height="24"
               viewBox="0 0 24 24"

@@ -536,12 +536,7 @@ describe("ReportDialog", () => {
         onSuccess: mockOnSuccess,
       });
 
-      const radioGroup = screen.getAllByRole("radiogroup")[0];
-      expect(radioGroup).toBeInTheDocument();
-      expect(radioGroup).toHaveAttribute(
-        "aria-labelledby",
-        "report-reason-label"
-      );
+      expect(screen.getByRole("group", { name: "Report reason" })).toBeInTheDocument();
     });
   });
 });

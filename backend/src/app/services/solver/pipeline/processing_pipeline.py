@@ -53,7 +53,6 @@ class _ProcessingState:
 class _PartEventData(TypedDict):
     document_id: UUID
     part_id: UUID
-    locale: str
     part_name: str
     generation_index: int | None
 
@@ -222,7 +221,6 @@ class ProcessingPipeline:
         event_data: _PartEventData = {
             "document_id": context.document_id,
             "part_id": part_id,
-            "locale": context.locale,
             "part_name": str(context.part_number),
             "generation_index": context.progress_generation_index,
         }
@@ -244,10 +242,12 @@ class ProcessingPipeline:
 
         async def report_widget_ready(ref: str, outcome: WidgetOutcome) -> None:
             await self._pipeline_notifier.widget_ready(
-                **event_data,
+                document_id=context.document_id,
+                part_id=part_id,
                 widget_ref=ref,
                 title=outcome.title,
                 status=outcome.status,
+                generation_index=context.progress_generation_index,
             )
 
         with tracker.stage("resolving"):

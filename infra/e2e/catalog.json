@@ -1,0 +1,19 @@
+{
+  "catalogVersion": 1,
+  "primitives": [
+    {
+      "id": "three-frame",
+      "version": "1.0.0",
+      "description": "Show how adding two non-negative numbers changes a group of counters.",
+      "modes": ["watch", "steps", "predict"],
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "left": { "type": "integer", "minimum": 0, "maximum": 10 },
+          "right": { "type": "integer", "minimum": 0, "maximum": 10, "default": 1 }
+        },
+        "required": ["left"]
+      }
+    }
+  ]
+}

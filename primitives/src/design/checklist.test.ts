@@ -49,7 +49,10 @@ describe("design catalog", () => {
     const mutated = join(temp, "bad-tokens.css");
     writeFileSync(
       mutated,
-      source.replace(/--g-viz-1:\s*#[\da-f]{6}/i, "--g-viz-1: #f0f0f0")
+      source.replace(
+        /--g-viz-1:\s*light-dark\([^;]+\)/,
+        "--g-viz-1: light-dark(#f0f0f0, #241d22)"
+      )
     );
     const result = spawnSync(
       process.execPath,
@@ -57,7 +60,8 @@ describe("design catalog", () => {
       { encoding: "utf8" }
     );
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("--g-viz-1");
+    expect(result.stderr).toContain("light: --g-viz-1/");
+    expect(result.stderr).toContain("dark: --g-viz-1/");
   });
   it("rejects literal spacing, radius and motion duration outside token definitions", async () => {
     const result = await stylelint.lint({

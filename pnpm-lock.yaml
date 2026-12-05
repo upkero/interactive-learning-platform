@@ -92,6 +92,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@axe-core/playwright':
+        specifier: ^4.10.2
+        version: 4.14.0(playwright-core@1.65.1)
       '@next/eslint-plugin-next':
         specifier: 15.5.29
         version: 15.5.29

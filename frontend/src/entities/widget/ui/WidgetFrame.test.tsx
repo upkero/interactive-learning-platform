@@ -34,7 +34,7 @@ describe("WidgetFrame", () => {
 
   it("sends no data before a channel handshake and validates port messages", () => {
     const onState = vi.fn();
-    render(<WidgetFrame {...props} onState={onState} />);
+    render(<WidgetFrame {...props} onState={onState} theme="dark" />);
     const frame = screen.getByTitle("Widget") as HTMLIFrameElement;
     const post = vi.spyOn(frame.contentWindow!, "postMessage");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
@@ -45,7 +45,9 @@ describe("WidgetFrame", () => {
     window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { type: "grasp:connected" } }));
     expect(port().postMessage).not.toHaveBeenCalled();
     connect();
-    expect(port().postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "grasp:init", code: props.code }));
+    expect(port().postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "grasp:init", code: props.code, theme: "dark" })
+    );
     port().receive({ type: "grasp:resize", height: "900" });
     expect(frame.style.height).toBe("240px");
     port().receive({ type: "grasp:resize", height: 4000 });

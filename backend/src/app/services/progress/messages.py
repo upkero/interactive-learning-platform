@@ -1,6 +1,8 @@
 """Localized human-readable progress messages."""
 
-from src.app.contracts.progress.event_type import ProgressEventType
+from src.app.contracts.documents.readable_document import RunOutcome
+from src.app.contracts.documents.statuses import DocumentStatus
+from src.app.contracts.progress.event import MessageParams
 
 _MESSAGES: dict[str, dict[str, str]] = {
     "ru": {
@@ -14,6 +16,9 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "published": "Часть {part} готова",
         "part_ready": "Часть {part} готова",
         "queued": "Часть {part} ожидает обработки",
+        "parsing": "Разбираю документ",
+        "images_extracted": "Изображения извлечены",
+        "parsing_failed": "Не удалось разобрать документ",  # noqa: RUF001
         "document_done": "Материал готов",
         "failed": "Обработка завершилась с ошибкой",  # noqa: RUF001
         "document_failed": "Не получилось подготовить материал",  # noqa: RUF001
@@ -37,6 +42,9 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "published": "Part {part} is ready",
         "part_ready": "Part {part} is ready",
         "queued": "Part {part} is queued",
+        "parsing": "Parsing document",
+        "images_extracted": "Images extracted",
+        "parsing_failed": "Document parsing failed",
         "document_done": "Your material is ready",
         "failed": "Processing finished with an error",
         "document_failed": "Could not prepare your material",
@@ -52,14 +60,11 @@ _MESSAGES: dict[str, dict[str, str]] = {
 }
 
 
-def render_message(locale: str, event_type: ProgressEventType, stage: str | None, params: dict[str, object]) -> str:
+def render_message(locale: str, message_key: str, params: MessageParams) -> str:
+    if not message_key:
+        return ""
     language = locale if locale in _MESSAGES else "en"
-    key = (
-        ("document_failed" if params.get("outcome") == "failed" or stage == "failed" else "document_done")
-        if event_type is ProgressEventType.DOCUMENT_DONE
-        else stage or event_type.value
-    )
-    template = _MESSAGES[language].get(key, _MESSAGES[language]["unknown"])
+    template = _MESSAGES[language].get(message_key, _MESSAGES[language]["unknown"])
     try:
         return template.format(**params)
     except (KeyError, ValueError, IndexError):
@@ -73,16 +78,14 @@ _PIPELINE_STAGE_KEYS = {
 }
 
 
-def render_stage_message(locale: str, message_key: str, params: dict[str, object]) -> str:
-    """Render a localized stage message for 2.7 pipeline events.
+def pipeline_message_key(message_key: str) -> str:
+    """Choose pipeline wording where a stage has multiple templates."""
+    return _PIPELINE_STAGE_KEYS.get(message_key, message_key)
 
-    Stage names shared with the legacy progress stream keep their 1.5
-    messages in ``render_message`` and use the pipeline wording here.
-    """
-    language = locale if locale in _MESSAGES else "en"
-    pipeline_key = _PIPELINE_STAGE_KEYS.get(message_key, message_key)
-    template = _MESSAGES[language].get(pipeline_key, _MESSAGES[language]["unknown"])
-    try:
-        return template.format(**params)
-    except (KeyError, ValueError, IndexError):
-        return _MESSAGES[language]["unknown"]
+
+def render_stage_message(locale: str, message_key: str, params: MessageParams) -> str:
+    return render_message(locale, pipeline_message_key(message_key), params)
+
+
+def document_done_message_key(status: DocumentStatus, outcome: RunOutcome) -> str:
+    return "document_failed" if outcome == "failed" or status is DocumentStatus.FAILED else "document_done"

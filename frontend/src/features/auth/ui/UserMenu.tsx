@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useLogout } from "../api";
 import { useApiErrorMessage } from "@/shared/api";
+import { ThemeSwitch } from "./ThemeSwitch";
 import styles from "./UserMenu.module.css";
 
 export function UserMenu() {
@@ -13,6 +14,7 @@ export function UserMenu() {
 
   return (
     <div className={styles.menu}>
+      <ThemeSwitch />
       <button
         type="button"
         onClick={() => {
@@ -21,6 +23,7 @@ export function UserMenu() {
         disabled={logoutMutation.isPending}
         className={styles.button}
         aria-label={t("logout")}
+        title={t("logout")}
       >
         <span className={styles.icon} aria-hidden="true">
           <svg

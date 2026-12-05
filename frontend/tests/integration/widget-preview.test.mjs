@@ -238,6 +238,30 @@ test(
   }
 );
 
+test("Э6 sends the system theme to the allowed iframe and updates it in place", {
+  skip: !appOrigin || !widgetOrigin,
+  timeout: 90_000,
+}, async (t) => {
+  const browser = await openBrowser(t);
+  const page = await browser.newPage({
+    colorScheme: "dark",
+    ignoreHTTPSErrors: production,
+    viewport: { width: 1280, height: 900 },
+  });
+  collectDiagnostics(t, page);
+  await openPart(page);
+
+  const widget = page.frameLocator(declarativeSelector);
+  await expect(widget.locator("html")).toHaveAttribute("data-theme", "dark");
+  await widget.getByRole("button", { name: "Set count" }).click();
+  await expect(widget.getByRole("heading")).toHaveText("Count: 2");
+  await page.getByRole("button", { name: "Theme", exact: true }).click();
+  const preferences = page.getByRole("dialog", { name: "Theme" });
+  await preferences.getByRole("radio", { name: "Light" }).check();
+  await expect(widget.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(widget.getByRole("heading")).toHaveText("Count: 2");
+});
+
 for (const stage of ["init", "dispatch"]) {
   test(`production Э6 shows the fallback within five seconds for a busy Worker during ${stage}`, {
     skip: !production || !appOrigin || !widgetOrigin,

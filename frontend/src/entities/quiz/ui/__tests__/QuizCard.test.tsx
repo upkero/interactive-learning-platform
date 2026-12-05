@@ -24,6 +24,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const messages = {
   quiz: {
     reorderItem: "Reorder {item}",
+    dragInstructions: "Press Space to pick up an item.",
+    itemMoved: "{item} moved to position {position}.",
     title: "Knowledge Check",
     submitAnswer: "Check answer",
     optionsLabel: "Answer options",
@@ -199,7 +201,15 @@ describe("QuizCard", () => {
         ],
       },
     });
-    fireEvent.click(screen.getAllByRole("button", { name: "Move down" })[0]);
+    const moveDown = screen.getByRole("button", {
+      name: "Move down",
+      description: "First",
+    });
+    moveDown.focus();
+    fireEvent.click(moveDown);
+    expect(moveDown).toHaveFocus();
+    expect(moveDown).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("First moved to position 2.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
     expect(mockOnSubmit).toHaveBeenCalledWith(["b", "a"]);
   });

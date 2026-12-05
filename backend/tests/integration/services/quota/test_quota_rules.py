@@ -109,7 +109,6 @@ async def test_generate_publish_and_watchdog_refund(
         documents=DocumentRepository,
         ledger=container.quota_ledger,
         notifier=notifier,
-        users=UserRepository,
         notifications=container.notification_service,
         delay=0,
     )

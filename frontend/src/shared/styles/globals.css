@@ -1,19 +1,29 @@
-@import "@grasp/primitives/tokens.css";
-
 /* Fallback tokens not provided by @grasp/primitives */
 :root {
   /* Extended colors */
+  --g-color-bg-alt: color-mix(
+    in srgb,
+    var(--g-color-surface) 90%,
+    var(--g-color-text)
+  );
   --g-color-bg-elevated: var(--g-color-surface);
+  --g-color-text-secondary: var(--g-color-text-muted);
   --g-color-text-inverse: var(--g-color-accent-contrast);
   --g-color-primary: var(--g-color-accent);
-  --g-color-primary-hover: var(--g-color-accent);
+  --g-color-accent-hover: color-mix(
+    in srgb,
+    var(--g-color-accent) 90%,
+    var(--g-color-text)
+  );
+  --g-color-primary-hover: var(--g-color-accent-hover);
   --g-color-primary-light: color-mix(
     in srgb,
     var(--g-color-accent) 15%,
     transparent
   );
   --g-color-border-strong: var(--g-color-border);
-  --g-color-focus: var(--g-color-accent);
+  --g-focus-color: var(--g-color-accent);
+  --g-color-focus: var(--g-focus-color);
   --g-color-success-light: color-mix(
     in srgb,
     var(--g-color-success) 15%,
@@ -33,6 +43,39 @@
     var(--g-color-primary) 15%,
     transparent
   );
+  --g-color-success-bg: var(--g-color-success-light);
+  --g-color-success-border: var(--g-color-success);
+  --g-color-success-text: var(--g-color-success);
+  --g-color-danger-bg: var(--g-color-error-light);
+  --g-color-danger-border: var(--g-color-danger);
+  --g-color-danger-text: var(--g-color-danger);
+  --g-color-accent-bg: var(--g-color-primary-light);
+  --g-color-accent-border: var(--g-color-accent);
+  --g-color-accent-text: var(--g-color-accent);
+  --g-color-on-primary: var(--g-color-accent-contrast);
+  --g-color-on-surface: var(--g-color-text);
+  --g-color-on-surface-variant: var(--g-color-text-muted);
+  --g-color-surface-variant: var(--g-color-bg-alt);
+  --g-color-outline-variant: var(--g-color-border);
+  --g-color-primary-container: var(--g-color-primary-light);
+  --g-color-on-primary-container: var(--g-color-text);
+  --g-color-secondary-container: var(--g-color-bg-alt);
+  --g-color-on-secondary-container: var(--g-color-text);
+  --g-color-error-container: var(--g-color-error-light);
+  --g-color-on-error-container: var(--g-color-text);
+  --g-color-dialog-backdrop: rgb(10 10 11 / 0.6);
+
+  /* The shell and auth layouts still use these names for their surfaces. */
+  --g-color-bg-dark: var(--g-color-bg);
+  --g-color-border-dark: var(--g-color-border);
+  --g-color-surface-dark: var(--g-color-surface);
+  --g-color-text-dark: var(--g-color-text);
+  --g-color-text-dark-muted: var(--g-color-text-muted);
+  --g-color-text-dark-secondary: var(--g-color-text-muted);
+  --g-color-accent-dark: var(--g-color-accent);
+  --g-color-accent-dark-contrast: var(--g-color-accent-contrast);
+  --g-color-accent-dark-hover: var(--g-color-accent-hover);
+  --g-focus-color-dark: var(--g-focus-color);
 
   /* Status colors */
   --g-status-parsing: var(--g-color-info);
@@ -49,6 +92,7 @@
   --g-space-4: 16px;
   --g-space-5: 20px;
   --g-space-6: 24px;
+  --g-space-7: 28px;
   --g-space-8: 32px;
   --g-space-10: 40px;
   --g-space-12: 48px;
@@ -66,6 +110,7 @@
   --g-text-xs: 0.75rem;
   --g-text-sm: 0.875rem;
   --g-text-md: 1rem;
+  --g-text-base: var(--g-text-md);
   --g-text-lg: 1.125rem;
   --g-text-xl: 1.25rem;
   --g-text-2xl: 1.5rem;
@@ -75,11 +120,18 @@
   --g-font-medium: 500;
   --g-font-semibold: 600;
   --g-font-bold: 700;
+  --g-font-weight-normal: var(--g-font-normal);
+  --g-font-weight-medium: var(--g-font-medium);
+  --g-font-weight-semibold: var(--g-font-semibold);
+  --g-font-weight-bold: var(--g-font-bold);
 
   /* Line heights */
   --g-leading-tight: 1.25;
   --g-leading-normal: 1.5;
   --g-leading-relaxed: 1.75;
+  --g-line-height-tight: var(--g-leading-tight);
+  --g-line-height-normal: var(--g-leading-normal);
+  --g-line-height-relaxed: var(--g-leading-relaxed);
 
   /* Shadows */
   --g-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
@@ -93,12 +145,14 @@
   --g-duration-normal: 200ms;
   --g-duration-slow: 300ms;
   --g-easing: cubic-bezier(0.4, 0, 0.2, 1);
+  --g-easing-standard: var(--g-easing);
 
   /* Layout */
   --g-header-height: 4rem;
   --g-icon-rail-width: 4.5rem;
   --g-mobile-nav-height: 3.5rem;
   --g-container-max: 72rem;
+  --g-touch-target-size: 2.75rem;
 
   /* Z-index */
   --g-z-dropdown: 100;

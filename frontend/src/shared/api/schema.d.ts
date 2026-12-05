@@ -1423,6 +1423,7 @@ export interface operations {
         parameters: {
             query?: {
                 last_event_id?: string | null;
+                locale?: ("ru" | "en") | null;
             };
             header?: {
                 "Last-Event-ID"?: string | null;

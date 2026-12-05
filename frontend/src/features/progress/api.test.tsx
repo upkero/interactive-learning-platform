@@ -4,6 +4,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DocumentOut } from "@/entities/document";
@@ -56,11 +57,16 @@ afterEach(() => {
 
 async function observeProgress() {
   const stream = new EventTarget();
+  const openedUrls: string[] = [];
   vi.stubGlobal(
     "EventSource",
     class {
       addEventListener = stream.addEventListener.bind(stream);
       close = vi.fn();
+
+      constructor(url: string) {
+        openedUrls.push(url);
+      }
     }
   );
   const queryClient = new QueryClient({
@@ -69,7 +75,9 @@ async function observeProgress() {
   queryClient.setQueryData(partKey, processingPart);
   queryClient.setQueryData(otherKey, { ...processingPart, id: otherId });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <NextIntlClientProvider locale="en">
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </NextIntlClientProvider>
   );
   const hook = renderHook(() => useProgressState(documentId), {
     wrapper,
@@ -77,7 +85,7 @@ async function observeProgress() {
   await waitFor(() => {
     expect(hook.result.current.state.parts[0]?.status).toBe("main_pass");
   });
-  return { queryClient, stream, wrapper, ...hook };
+  return { queryClient, stream, wrapper, openedUrls, ...hook };
 }
 
 function emitPublication(stream: EventTarget, event: string) {
@@ -100,9 +108,12 @@ function emitPublication(stream: EventTarget, event: string) {
 it.each(["part_ready", "part_status"])(
   "invalidates an unfinished cached part when SSE reports publication via %s",
   async (event) => {
-    const { queryClient, stream, result, unmount, wrapper } =
+    const { queryClient, stream, result, unmount, wrapper, openedUrls } =
       await observeProgress();
 
+    expect(openedUrls).toEqual([
+      `/api/v1/documents/${documentId}/events?locale=en`,
+    ]);
     emitPublication(stream, event);
 
     expect(result.current.state.parts[0]?.status).toBe("published");

@@ -126,7 +126,7 @@
     color var(--g-duration-fast) var(--g-easing);
 }
 
-.moveBtn:hover:not(:disabled) {
+.moveBtn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--g-color-bg-alt);
   border-color: var(--g-color-border-strong);
   color: var(--g-color-accent);
@@ -137,7 +137,8 @@
   outline-offset: 2px;
 }
 
-.moveBtn:disabled {
+.moveBtn:disabled,
+.moveBtn[aria-disabled="true"] {
   opacity: 0.3;
   cursor: not-allowed;
 }

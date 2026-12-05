@@ -1,0 +1,27 @@
+.options {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-3);
+  min-height: var(--g-touch-target-size);
+  padding-inline: var(--g-space-2);
+  border-radius: var(--g-radius-md);
+  color: var(--g-color-text);
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--g-color-bg-alt);
+}
+
+.option input {
+  margin: 0;
+  accent-color: var(--g-color-accent);
+}

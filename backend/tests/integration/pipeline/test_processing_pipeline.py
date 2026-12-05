@@ -16,6 +16,7 @@ from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import DocumentErrorCode, DocumentStatus, PartStatus, SourceType
 from src.app.contracts.pipeline.outcomes import QuizOutcome
 from src.app.contracts.progress import ProgressEvent, ProgressEventType
+from src.app.contracts.progress.event import MessageParams
 from src.app.contracts.progress.stream import stream_key
 from src.app.contracts.quota import LedgerOp
 from src.app.contracts.widgets import UsageStatus, WidgetKind
@@ -259,7 +260,8 @@ async def test_concurrent_completions_wait_for_the_first_part_ready(
             *,
             part_id: UUID | None = None,
             stage: str | None = None,
-            message: str = "",
+            message_key: str = "",
+            message_params: MessageParams | None = None,
             error_code: DocumentErrorCode | None = None,
             key_terms: tuple[str, ...] | None = None,
             generation_index: int | None = None,
@@ -269,7 +271,8 @@ async def test_concurrent_completions_wait_for_the_first_part_ready(
                 event_type,
                 part_id=part_id,
                 stage=stage,
-                message=message,
+                message_key=message_key,
+                message_params=message_params,
                 error_code=error_code,
                 key_terms=key_terms,
                 generation_index=generation_index,
@@ -374,7 +377,6 @@ async def test_watchdog_delivers_committed_progress_after_worker_interruption(
         ledger=ledger,
         dispatcher=dispatcher,
         notifier=container.progress_notifier,
-        users=UserRepository,
         notifications=notifications,
     )
     watchdog = Watchdog(

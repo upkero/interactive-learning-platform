@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useLocale } from "next-intl";
 import { z } from "zod";
 import { useEventStream } from "@/shared/lib/sse/useEventStream";
 import {
@@ -49,6 +50,7 @@ function invalidateUnpublishedPart(queryClient: QueryClient, partId: string) {
 }
 
 export function useProgressState(documentId: string) {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const documentResult = useQuery({
     ...documentQuery(documentId),
@@ -92,7 +94,7 @@ export function useProgressState(documentId: string) {
     failures,
     reconnect,
   } = useEventStream({
-    url: `/api/v1/documents/${documentId}/events`,
+    url: `/api/v1/documents/${documentId}/events?${new URLSearchParams({ locale })}`,
     parse: parseSseEvent,
     enabled:
       document?.status === "generating" ||

@@ -50,7 +50,7 @@
 
 .retryButton:focus-visible {
   outline: 2px solid var(--g-focus-color);
-  outline-offset: 2px.;
+  outline-offset: 2px;
 }
 
 @keyframes pulse {
@@ -140,6 +140,19 @@
   display: flex;
   justify-content: center;
   margin-top: var(--g-space-4);
+}
+
+@media (width < 640px) {
+  .connectionLostBanner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actions > *,
+  .errorActions,
+  .errorActions > * {
+    width: 100%;
+  }
 }
 
 .skeleton {

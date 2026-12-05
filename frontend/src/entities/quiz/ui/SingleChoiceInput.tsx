@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useId } from "react";
 import type { ChoiceQuiz } from "../model";
 import styles from "./SingleChoiceInput.module.css";
 
@@ -19,7 +19,8 @@ export function SingleChoiceInput({
   disabled,
   error,
 }: SingleChoiceInputProps) {
-  const t = useTranslations("quiz");
+  const groupId = useId();
+  const errorId = `${groupId}-error`;
 
   const handleChange = (optionId: string) => {
     if (disabled) return;
@@ -27,13 +28,12 @@ export function SingleChoiceInput({
   };
 
   return (
-    <fieldset className={`${styles.fieldset} ${error ? styles.hasError : ""}`}>
+    <fieldset
+      className={`${styles.fieldset} ${error ? styles.hasError : ""}`}
+      aria-describedby={error ? errorId : undefined}
+    >
       <legend className={styles.legend}>{quiz.prompt}</legend>
-      <div
-        className={styles.options}
-        role="radiogroup"
-        aria-label={t("optionsLabel")}
-      >
+      <div className={styles.options}>
         {quiz.options.map((option) => (
           <label
             key={option.id}
@@ -41,7 +41,7 @@ export function SingleChoiceInput({
           >
             <input
               type="radio"
-              name={`quiz-${quiz.key}`}
+              name={groupId}
               value={option.id}
               checked={value === option.id}
               onChange={() => {
@@ -55,7 +55,7 @@ export function SingleChoiceInput({
         ))}
       </div>
       {error && (
-        <p className={styles.error} role="alert">
+        <p id={errorId} className={styles.error} role="alert">
           {error}
         </p>
       )}
