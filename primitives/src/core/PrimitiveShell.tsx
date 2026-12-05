@@ -138,7 +138,7 @@ function ValidPrimitiveShell<F extends Frame>({
               {predict.question.options.map((option) => (
                 <Button
                   key={option.id}
-                  label={t(labels, option.labelKey)}
+                  label={t(labels, option.labelKey, option.labelVars)}
                   aria-pressed={predict.answeredId === option.id}
                   disabled={predict.answeredId !== null}
                   onClick={(event) => {

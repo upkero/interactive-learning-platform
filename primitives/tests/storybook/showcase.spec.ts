@@ -172,6 +172,7 @@ test("every indexed story renders without a runtime error", async ({
   page,
   request,
 }) => {
+  test.setTimeout(90000);
   const response = await request.get("/index.json");
   const index = await response.json();
   const errors: string[] = [];

@@ -1,11 +1,12 @@
 """ConfigValidator: validates widget configurations (story 2.4.4).
 
-The check has three steps in a fixed order:
+The check has four steps in a fixed order:
 
 1. the parameters are validated against the JSON Schema of the primitive
    (Draft 2020-12);
-2. the mode is checked against the modes of the primitive;
-3. only when the schema and the mode are clean, the cheap model compares
+2. portable x-grasp-constraints validate relationships between parameters;
+3. the mode is checked against the modes of the primitive;
+4. only when the schema, relationships and the mode are clean, the cheap model compares
    the configuration with the intent.
 
 The issues of a failed check are the input of the single repair attempt of
@@ -14,8 +15,6 @@ The issues of a failed check are the input of the single repair attempt of
 
 import logging
 from dataclasses import dataclass
-
-from jsonschema import Draft202012Validator
 
 from src.app.contracts.llm.llm_message import LLMMessage
 from src.app.contracts.llm.llm_request import LLMRequest
@@ -26,6 +25,7 @@ from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.llm.structured import call_structured
 from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
 from src.app.services.solver.resolver.llm_outputs import IntentCheck
+from src.app.services.solver.resolver.primitive_params import validate_primitive_params
 from src.app.services.solver.resolver.prompts import (
     INTENT_CHECK_SYSTEM_PROMPT,
     render_intent_check_prompt,
@@ -43,7 +43,7 @@ class ValidationResult:
 
 
 class ConfigValidator:
-    """Validates configurations: jsonschema, mode, then intent."""
+    """Validates configurations: schema, relationships, mode, then intent."""
 
     def __init__(
         self,
@@ -58,7 +58,7 @@ class ConfigValidator:
         directive: MainPassDirective,
         config: ValidConfig,
     ) -> ValidationResult:
-        """Full validation: schema + mode + intent (the intent only if the schema is clean)."""
+        """Check schema, cross-field relationships and mode before the intent call."""
         record = await self._catalog.get_primitive(config.primitive_id)
         if record is None:
             return ValidationResult(ok=False, issues=[f"primitive {config.primitive_id} is not in the catalog"])
@@ -75,12 +75,7 @@ class ConfigValidator:
 
     @staticmethod
     def _schema_issues(schema: dict[str, object], params: dict[str, object]) -> list[str]:
-        validator = Draft202012Validator(schema)
-        issues: list[str] = []
-        for error in validator.iter_errors(params):
-            path = ".".join(str(part) for part in error.path)
-            issues.append(f"{path}: {error.message}" if path else error.message)
-        return issues
+        return validate_primitive_params(schema, params)
 
     async def _check_intent(
         self,

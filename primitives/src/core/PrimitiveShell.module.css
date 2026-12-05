@@ -18,7 +18,7 @@
   max-width: 100%;
 }
 
-.caption { color: var(--g-color-text-muted); margin: 0; }
+.caption { color: var(--g-color-text-muted); margin: 0; overflow-wrap: anywhere; min-width: 0; }
 
 /* Question stays in normal flow between the scene and navigation, including at 320px. */
 .question {

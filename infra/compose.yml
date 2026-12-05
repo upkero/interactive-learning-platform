@@ -22,6 +22,7 @@ x-backend-deps: &backend-deps
   redis: { condition: service_healthy }
   minio-init: { condition: service_completed_successfully }
   migrate: { condition: service_completed_successfully }
+  primitive-catalog: { condition: service_completed_successfully }
 
 services:
   # 1. База данных PostgreSQL 17 с расширением pgvector
@@ -101,6 +102,15 @@ services:
     depends_on:
       db: { condition: service_healthy }
     # В миграциях нет веб-сервера — HTTP-healthcheck из Dockerfile неуместен
+    healthcheck: { disable: true }
+    restart: "no"
+
+  # Import the published definitions after migrations, before any resolver reader.
+  primitive-catalog:
+    <<: *backend
+    command: ["python", "-m", "src.cli", "seed-primitives"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     healthcheck: { disable: true }
     restart: "no"
 

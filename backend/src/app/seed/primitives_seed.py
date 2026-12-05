@@ -4,10 +4,13 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.repositories.primitive_repository import PrimitiveRepository
+from src.app.services.solver.resolver.primitive_params import constraint_spec_issues
 
 _BACKEND_ROOT: Path = Path(__file__).resolve().parents[3]
 DEFAULT_CATALOG_PATH = _BACKEND_ROOT / "resources" / "catalog.json"
@@ -23,6 +26,19 @@ class CatalogPrimitive(BaseModel):
     description: str = Field(min_length=1)
     modes: list[str]
     params_schema: dict[str, Any] = Field(alias="paramsSchema")
+
+    @field_validator("params_schema")
+    @classmethod
+    def valid_schema(cls, value: dict[str, Any]) -> dict[str, Any]:
+        try:
+            Draft202012Validator.check_schema(value)
+        except SchemaError as error:
+            raise ValueError(f"Invalid JSON Schema: {error.message}") from error
+        if "x-grasp-constraints" in value:
+            issues = constraint_spec_issues(value["x-grasp-constraints"])
+            if issues:
+                raise ValueError("; ".join(issues))
+        return value
 
 
 class CatalogFile(BaseModel):
