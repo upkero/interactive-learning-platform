@@ -1,3 +1,9 @@
+import { arrayOps } from "./primitives/array-ops";
+import { graphMessages } from "./primitives/graph-messages";
+import { stateMachine } from "./primitives/state-machine";
+import { laneTimeline } from "./primitives/lane-timeline";
+import { paramPlot } from "./primitives/param-plot";
+import { treeOps } from "./primitives/tree-ops";
 import type { AnyPrimitiveDefinition } from "./core/types";
 
 /**
@@ -7,7 +13,14 @@ import type { AnyPrimitiveDefinition } from "./core/types";
  * section 3.4. Keeping the list here makes the browser registry and the
  * published catalog describe exactly the same set.
  */
-export const primitiveRegistry: readonly AnyPrimitiveDefinition[] = [];
+export const primitiveRegistry: readonly AnyPrimitiveDefinition[] = [
+  arrayOps,
+  graphMessages,
+  stateMachine,
+  laneTimeline,
+  paramPlot,
+  treeOps,
+];
 
 const primitivesById = new Map(
   primitiveRegistry.map((primitive) => [primitive.id, primitive])

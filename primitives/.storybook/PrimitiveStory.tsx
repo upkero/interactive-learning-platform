@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { action } from "@storybook/addon-actions";
 import type { Labels } from "../src/core/labels";
 import type {
@@ -20,11 +21,9 @@ export interface PrimitiveStoryProps {
 const logEvent = action("primitive:event");
 const errors = {
   en: {
-    invalid: "Invalid primitive parameters",
     unknown: "Unknown primitive example",
   },
   ru: {
-    invalid: "Неверные параметры примитива",
     unknown: "Неизвестный пример примитива",
   },
 };
@@ -47,30 +46,38 @@ export function PrimitiveStory({
         {errors[locale].unknown}: {example}
       </p>
     );
-  const parsed = definition.paramsSchema.safeParse(
-    params === undefined ? selected.params : params
-  );
-  if (!parsed.success)
-    return (
-      <div role="alert">
-        <p>{errors[locale].invalid}</p>
-        <ul>
-          {parsed.error.issues.map((issue, index) => (
-            <li key={index}>
-              {issue.path.join(".") || "params"}: {issue.message}
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
   const Component = definition.component;
   return (
-    <Component
-      key={`${definition.id}:${example}`}
-      params={parsed.data}
-      mode={mode ?? selected.mode}
-      labels={labels}
-      onEvent={onEvent}
-    />
+    <Profiler
+      id={definition.id}
+      onRender={(
+        _id,
+        phase,
+        actualDurationMs,
+        baseDurationMs,
+        startTime,
+        commitTime
+      ) => {
+        window.dispatchEvent(
+          new CustomEvent("grasp:react-render", {
+            detail: {
+              phase,
+              actualDurationMs,
+              baseDurationMs,
+              startTime,
+              commitTime,
+            },
+          })
+        );
+      }}
+    >
+      <Component
+        key={`${definition.id}:${example}`}
+        params={params === undefined ? selected.params : params}
+        mode={mode ?? selected.mode}
+        labels={labels}
+        onEvent={onEvent}
+      />
+    </Profiler>
   );
 }

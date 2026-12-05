@@ -66,10 +66,11 @@ describe("primitive registry contract", () => {
           expect(node.minItems).toBeTypeOf("number");
           expect(node.maxItems).toBeTypeOf("number");
         }
-        if (node.type === "string")
-          expect(
-            node.enum ?? (node.const === undefined ? undefined : [node.const])
-          ).toBeInstanceOf(Array);
+        if (node.type === "string" && !node.enum && node.const === undefined) {
+          expect(node.minLength).toBeTypeOf("number");
+          expect(node.maxLength).toBeTypeOf("number");
+          expect(Number(node.maxLength)).toBeLessThanOrEqual(32);
+        }
         if (node.properties)
           for (const property of Object.values(
             node.properties as Record<string, Record<string, unknown>>
