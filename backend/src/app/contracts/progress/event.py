@@ -15,9 +15,12 @@ type MessageParams = dict[str, str | int]
 
 
 class ProgressPayload(TypedDict):
+    """Stored events carry a translation key or a previously rendered message."""
+
     type: str
-    message_key: str
     ts: str
+    message_key: NotRequired[str]
+    message: NotRequired[str]
     message_params: NotRequired[MessageParams]
     part_id: NotRequired[str]
     stage: NotRequired[str]
@@ -39,6 +42,7 @@ class ProgressEvent:
     key_terms: tuple[str, ...] | None = None
     ts: datetime = field(default_factory=lambda: datetime.now(UTC))
     generation_index: int | None = None
+    legacy_message: str | None = None
 
     @classmethod
     def from_payload(cls, document_id: UUID, payload: ProgressPayload) -> ProgressEvent:
@@ -47,21 +51,25 @@ class ProgressEvent:
             event_type=ProgressEventType(payload["type"]),
             part_id=UUID(payload["part_id"]) if "part_id" in payload else None,
             stage=payload.get("stage"),
-            message_key=payload["message_key"],
+            message_key=payload.get("message_key", ""),
             message_params=payload.get("message_params", {}),
             error_code=DocumentErrorCode(payload["error_code"]) if "error_code" in payload else None,
             key_terms=tuple(payload["key_terms"]) if "key_terms" in payload else None,
             ts=datetime.fromisoformat(payload["ts"]),
+            legacy_message=payload.get("message") if "message_key" not in payload else None,
         )
 
     def to_payload(self) -> ProgressPayload:
         payload: ProgressPayload = {
             "type": self.event_type.value,
-            "message_key": self.message_key,
             "ts": self.ts.isoformat(),
         }
-        if self.message_params:
-            payload["message_params"] = self.message_params
+        if self.legacy_message is not None:
+            payload["message"] = self.legacy_message
+        else:
+            payload["message_key"] = self.message_key
+            if self.message_params:
+                payload["message_params"] = self.message_params
         if self.part_id is not None:
             payload["part_id"] = str(self.part_id)
         if self.stage is not None:

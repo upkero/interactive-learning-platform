@@ -26,10 +26,12 @@ from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import DocumentStatus, MaterialRole, PartStatus, SourceType
 from src.app.contracts.progress import ProgressEvent, ProgressEventType
+from src.app.contracts.progress.event import ProgressPayload
 from src.app.contracts.progress.stream import stream_key
 from src.app.core.settings.app import get_app_settings
 from src.app.core.settings.progress import ProgressSettings, get_progress_settings
 from src.app.core.settings.smtp import SMTPSettings, get_smtp_settings
+from src.app.models.generation_progress import GenerationProgressEntry
 from src.app.models.user import User
 from src.app.observability.notification_claims import RedisNotificationClaims
 from src.app.observability.progress_notifier import RedisProgressNotifier
@@ -40,11 +42,13 @@ from src.app.repositories.user_material_repository import UserMaterialRepository
 from src.app.repositories.user_repository import UserRepository
 from src.app.services.notifications.email_sender import EmailSender
 from src.app.services.notifications.notification_service import NotificationService
+from src.app.services.progress.generation_progress import GenerationProgressRelay
 from src.app.services.progress.progress_reader import ProgressReader
 from src.app.services.quota.quota_ledger import QuotaLedger
 from src.app.storage.object_keys import parsed_markdown_key
 from src.app.tasks.parts import process_part
 from src.main import create_app
+from tests.support.fakes.notifications.service import FakeDocumentNotifications
 from tests.support.fakes.services.task_dispatcher import FakeTaskDispatcher
 from tests.support.fakes.storage.object_storage_client import FakeObjectStorageClient
 from tests.support.fixtures.documents import topic_node
@@ -171,6 +175,57 @@ async def test_durable_progress_event_is_appended_once(progress_redis: Redis) ->
         assert await progress_redis.ttl(f"{key}:event:{event_id}") > 0
     finally:
         await progress_redis.delete(key, f"{key}:event:{event_id}")
+
+
+async def test_relay_delivers_legacy_outbox_before_localized_completion(
+    session_factory: async_sessionmaker[AsyncSession], progress_redis: Redis
+) -> None:
+    document_id, _ = await _document(session_factory)
+    legacy_id, completion_id = uuid4(), uuid4()
+    legacy_payload: ProgressPayload = {
+        "type": "part_ready",
+        "stage": "published",
+        "message": "Часть 1 готова",
+        "ts": "2026-11-28T10:00:00+00:00",
+    }
+    completion = ProgressEvent(document_id, ProgressEventType.DOCUMENT_DONE, message_key="document_done")
+    async with session_factory() as session, session.begin():
+        session.add(
+            GenerationProgressEntry(
+                document_id=document_id, generation_start_index=0, event_id=legacy_id, payload=legacy_payload
+            )
+        )
+        await session.flush()
+        session.add(
+            GenerationProgressEntry(
+                document_id=document_id,
+                generation_start_index=0,
+                event_id=completion_id,
+                payload=completion.to_payload(),
+            )
+        )
+
+    notifications = FakeDocumentNotifications()
+    relay = GenerationProgressRelay(
+        session_factory=session_factory,
+        documents=DocumentRepository,
+        publisher=RedisProgressNotifier(progress_redis, ProgressSettings()),
+        notifications=notifications,
+        outbox=GenerationProgressRepository,
+    )
+    key = stream_key(document_id)
+    try:
+        await relay.flush(document_id)
+        published = await progress_redis.xrange(key)
+        assert [json.loads(fields[b"data"]) for _, fields in published] == [legacy_payload, completion.to_payload()]
+        assert not await relay.has_pending(document_id, 0)
+        assert notifications.completed == [document_id]
+
+        await relay.flush(document_id)
+        assert await progress_redis.xrange(key) == published
+        assert notifications.completed == [document_id]
+    finally:
+        await progress_redis.delete(key, f"{key}:event:{legacy_id}", f"{key}:event:{completion_id}")
 
 
 @pytest.mark.parametrize("still_pending", [False, True])
@@ -340,8 +395,18 @@ async def test_http_reconnect_after_three_events_receives_exactly_two(
                         received += 1
                     if received == 3:
                         break
-            await notifier.emit(
-                document_id, ProgressEventType.PART_STATUS, message_key="queued", message_params={"part": 3}
+            legacy_id = await progress_redis.xadd(
+                stream_key(document_id),
+                {
+                    "data": json.dumps(
+                        {
+                            "type": "part_status",
+                            "stage": "queued",
+                            "message": "Часть 3 ожидает обработки",
+                            "ts": "2026-11-28T10:00:00+00:00",
+                        }
+                    )
+                },
             )
             async with session_factory() as session, session.begin():
                 await DocumentRepository(session).set_status(document_id, DocumentStatus.DONE)
@@ -352,11 +417,18 @@ async def test_http_reconnect_after_three_events_receives_exactly_two(
                 params={"locale": "en"},
                 headers={"Last-Event-ID": ids[2]},
             ) as stream:
-                text = (await stream.aread()).decode()
-            frames = [block for block in text.split("\r\n\r\n") if "data: " in block]
-            assert len(frames) == 2
-            assert '"message": "Part 3 is queued"' in frames[0]
-            assert '"message": "Your material is ready"' in frames[1]
+                assert stream.status_code == 200
+                await stream.aread()
+            resumed = _sse(stream)
+            assert len(resumed) == 2
+            assert resumed[0][0] == legacy_id.decode()
+            assert [json.loads(data)["message"] for _, data in resumed] == [
+                "Часть 3 ожидает обработки",
+                "Your material is ready",
+            ]
+            reopened = await http.get(f"/api/v1/documents/{document_id}/events", params={"locale": "en"})
+            assert reopened.status_code == 200
+            assert _sse(reopened)[3:] == resumed
     finally:
         server.terminate()
         await asyncio.wait_for(server.wait(), timeout=5)

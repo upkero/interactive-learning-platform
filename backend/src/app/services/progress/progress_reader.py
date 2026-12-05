@@ -19,7 +19,11 @@ def _localized_entry(entry_id: str | bytes, payload: ProgressPayload, locale: st
     data: dict[str, object] = dict(payload)
     data.pop("message_key", None)
     data.pop("message_params", None)
-    data["message"] = render_message(locale, payload.get("message_key", ""), payload.get("message_params", {}))
+    data["message"] = (
+        render_message(locale, payload["message_key"], payload.get("message_params", {}))
+        if "message_key" in payload
+        else payload.get("message", "")
+    )
     return StreamEntry(
         id=entry_id.decode() if isinstance(entry_id, bytes) else entry_id,
         type=payload.get("type", ProgressEventType.ERROR.value),
