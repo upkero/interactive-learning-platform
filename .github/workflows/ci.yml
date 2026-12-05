@@ -198,6 +198,14 @@ jobs:
       - name: Lint and test packages
         run: pnpm -r lint && pnpm -r typecheck && pnpm -r test
 
+      - name: Check primitive algorithm coverage
+        run: pnpm --filter @grasp/primitives test:coverage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: primitive-algorithm-coverage
+          path: primitives/coverage
+          if-no-files-found: error
       - name: Select Chromium for SSE reconnection tests
         timeout-minutes: 3
         run: |
@@ -332,7 +340,10 @@ jobs:
         run: pnpm --filter @grasp/primitives exec playwright install --with-deps chromium
 
       - name: Build and test Storybook with axe
-        run: pnpm --filter @grasp/primitives build-storybook && pnpm --filter @grasp/primitives test-storybook
+        run: |
+          pnpm --filter @grasp/primitives build-storybook
+          pnpm --filter @grasp/primitives build-profile
+          pnpm --filter @grasp/primitives test-storybook
 
       - uses: actions/upload-artifact@v4
         with:
@@ -341,10 +352,18 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: design-system-screenshots
           path: primitives/test-results/screenshots
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: storybook-test-report
+          path: primitives/playwright-report
+          if-no-files-found: warn
 
   widget-isolation:
     needs: [sandbox-integration]

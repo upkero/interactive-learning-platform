@@ -1,4 +1,5 @@
 node_modules/
+.codex/
 backend/evals/corpus/private/
 primitives/storybook-static/
 primitives/test-results/
@@ -13,3 +14,6 @@ primitives/playwright-report/
 # MinIO AIStor license (see infra/compose.yml minio service)
 infra/license/
 *.license
+
+# Generated primitive algorithm coverage reports
+primitives/coverage/

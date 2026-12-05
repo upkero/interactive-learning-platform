@@ -1,0 +1,481 @@
+{
+  "$defs": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "defaults": {
+      "additionalProperties": {
+        "$ref": "#/$defs/__schema0"
+      },
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "rules": {
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "kind": {
+                "const": "unique",
+                "type": "string"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "array",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "kind": {
+                "const": "references",
+                "type": "string"
+              },
+              "target": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "targetKey": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "fields",
+              "target"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": false,
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              "kind": {
+                "const": "distinct",
+                "type": "string"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "fields"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": false,
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              "kind": {
+                "const": "linked",
+                "type": "string"
+              },
+              "target": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "fields",
+              "target"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "const": "less",
+                "type": "string"
+              },
+              "lower": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "upper": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "lower",
+              "upper"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": false,
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              "kind": {
+                "const": "range",
+                "type": "string"
+              },
+              "lower": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "upper": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "fields",
+              "lower",
+              "upper"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": false,
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              "kind": {
+                "const": "forbidden",
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "fields",
+              "values"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "array": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": false,
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              "kind": {
+                "const": "flag",
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "when": {
+                "additionalProperties": false,
+                "properties": {
+                  "equals": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "fields",
+              "values"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "number"
+    }
+  },
+  "required": [
+    "version",
+    "rules"
+  ],
+  "type": "object"
+}

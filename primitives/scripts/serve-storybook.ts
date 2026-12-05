@@ -18,6 +18,12 @@ createServer(async (request, response) => {
       root,
       `.${pathname === "/" ? "/index.html" : pathname}`
     );
+    // The isolated profiling document gets high-resolution timestamps. Ordinary
+    // Storybook documents keep their existing embedding behavior.
+    if (pathname.startsWith("/profile/")) {
+      response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+      response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    }
     if (!file.startsWith(root + sep)) {
       response.writeHead(403).end();
       return;

@@ -27,7 +27,11 @@ export interface PredictQuestion {
   id: string;
   promptKey: string;
   promptVars?: LabelVariables;
-  options: readonly { id: string; labelKey: string }[];
+  options: readonly {
+    id: string;
+    labelKey: string;
+    labelVars?: LabelVariables;
+  }[];
   correctId: string;
   explanationKey?: string;
 }
@@ -41,6 +45,7 @@ export interface Frame {
 export interface SceneProps<Params, F extends Frame> {
   frame: F;
   index: number;
+  mode?: Mode;
   params: Params;
   labels: Labels;
 }
@@ -76,6 +81,6 @@ export interface PrimitiveDefinition<Params, Input = Params> {
   labelKeys: readonly string[];
 }
 
-/** Heterogeneous registry boundary; params must be safeParse'd before rendering. */
+/** Heterogeneous registry boundary; each primitive component validates params once at its boundary. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyPrimitiveDefinition = PrimitiveDefinition<any, any>;

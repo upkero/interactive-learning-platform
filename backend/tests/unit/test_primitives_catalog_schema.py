@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.seed.primitives_seed import load_catalog, seed_primitives_from_catalog
+from src.app.services.solver.resolver.primitive_params import validate_primitive_params
 
 BACKEND = Path(__file__).resolve().parents[2]
 CATALOGS = (
@@ -22,8 +23,7 @@ CATALOGS = (
 @pytest.mark.parametrize("catalog_path", CATALOGS)
 def test_catalog_schemas_and_examples(catalog_path: Path) -> None:
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    if catalog_path == CATALOGS[1]:
-        assert catalog["primitives"]  # the production registry is currently empty
+    assert catalog["primitives"]
     for primitive in catalog["primitives"]:
         schema = primitive["paramsSchema"]
         Draft202012Validator.check_schema(schema)
@@ -31,6 +31,7 @@ def test_catalog_schemas_and_examples(catalog_path: Path) -> None:
         assert primitive["examples"]
         for example in primitive["examples"]:
             validator.validate(example["params"])
+            assert not validate_primitive_params(schema, example["params"])
 
 
 @pytest.mark.unit
@@ -116,3 +117,18 @@ async def test_load_catalog_reports_all_errors_on_one_line(tmp_path: Path) -> No
     assert message.startswith("Invalid primitives catalog: ")
     assert "catalogVersion: Value error, only catalogVersion 1 is supported" in message
     assert "primitives.0.paramsSchema: Field required" in message
+
+
+@pytest.mark.unit
+def test_primitive_acceptance_references_cover_six_families() -> None:
+    cases = json.loads((BACKEND / "tests/support/fixtures/primitives/acceptance.json").read_text())["cases"]
+    catalog = {item["id"]: item for item in json.loads(CATALOGS[0].read_text())["primitives"]}
+    assert len(catalog) == 6
+    assert len(cases) == 18
+    for primitive_id, item in catalog.items():
+        references = [case for case in cases if case["primitive_id"] == primitive_id]
+        assert len(references) == 3
+        for case in references:
+            assert case["mode"] in item["modes"]
+            Draft202012Validator(item["paramsSchema"]).validate(case["reference_params"])
+            assert not validate_primitive_params(item["paramsSchema"], case["reference_params"])

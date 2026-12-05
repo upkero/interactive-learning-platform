@@ -1,0 +1,69 @@
+.scene {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-family: var(--g-font-sans);
+  color: var(--g-color-text);
+}
+.node {
+  fill: var(--g-color-surface);
+  stroke: var(--g-color-border);
+  stroke-width: 2;
+  transition: transform var(--g-duration-base) var(--g-easing);
+}
+.active {
+  fill: var(--g-viz-muted);
+  stroke: var(--g-viz-active);
+  stroke-width: 4;
+}
+.done {
+  stroke: var(--g-color-success);
+}
+.label {
+  stroke: none;
+  fill: var(--g-color-text);
+  text-anchor: middle;
+  dominant-baseline: middle;
+  font-size: 15px;
+}
+.edge {
+  fill: none;
+  stroke: var(--g-color-border);
+  stroke-width: 2;
+}
+.highlight {
+  fill: none;
+  stroke: var(--g-viz-active);
+  stroke-width: 4;
+}
+.danger {
+  stroke: var(--g-color-danger);
+  stroke-dasharray: 4 3;
+}
+.wait {
+  stroke-dasharray: 6 3;
+}
+.curve0 {
+  stroke: var(--g-viz-1);
+}
+.curve1 {
+  stroke: var(--g-viz-2);
+  stroke-dasharray: 6 3;
+}
+.curve2 {
+  stroke: var(--g-viz-3);
+  stroke-dasharray: 2 3;
+}
+.curve3 {
+  stroke: var(--g-viz-4);
+  stroke-dasharray: 8 3 2 3;
+}
+.legend {
+  stroke: none;
+  fill: var(--g-color-text);
+  font-size: 15px;
+}
+
+.arrayScene {
+  max-width: calc(var(--g-space-6) * 20);
+}

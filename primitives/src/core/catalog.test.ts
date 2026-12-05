@@ -45,6 +45,13 @@ describe("published resolver catalog", () => {
   });
   it("validates examples with independent JSON Schema Draft 2020-12 validation", () => {
     const ajv = new Ajv2020();
+    // Structural schema validation remains independent. Relationship rules are
+    // evaluated separately in both runtimes and covered by shared regressions.
+    ajv.addKeyword({
+      keyword: "x-grasp-constraints",
+      schemaType: "object",
+      valid: true,
+    });
     for (const primitive of [
       ...catalog.primitives,
       ...serializePrimitives([threeFrame]),

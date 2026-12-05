@@ -35,3 +35,25 @@ async def test_catalog_seed_is_idempotent(session_factory: SessionFactory) -> No
     async with session_factory() as session:
         ids = {item["id"] for path in (production, fixture) for item in json.loads(path.read_text())["primitives"]}
         assert await session.scalar(select(func.count()).select_from(Primitive)) == len(ids)
+
+
+async def test_published_catalog_bootstrap_on_clean_and_demo_database(session_factory: SessionFactory) -> None:
+    from src.app.repositories.primitive_repository import PrimitiveRepository
+    from src.app.services.solver.library.primitive_catalog import PrimitiveCatalogLoader
+
+    production = BACKEND / "resources/catalog.json"
+    demo = BACKEND / "tests/support/fixtures/seed/primitives.json"
+    expected = {item["id"]: item for item in json.loads(production.read_text())["primitives"]}
+    loader = PrimitiveCatalogLoader(session_factory=session_factory, primitive_repo=PrimitiveRepository)
+    assert not (await loader.get()).ids
+    for path in (production, production, demo, production, production):
+        async with session_factory() as session, session.begin():
+            await seed_primitives_from_catalog(session, path)
+        loader.invalidate()
+        catalog = await loader.get()
+        assert expected.keys() <= catalog.ids
+        for key, item in expected.items():
+            record = catalog.get(key)
+            assert record is not None and record.params_schema == item["paramsSchema"]
+    async with session_factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Primitive)) == 11
