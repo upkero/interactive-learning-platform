@@ -1,9 +1,11 @@
 # Widget sandbox (story 1.11)
 
-`POST /run` accepts `source_tsx`, 1–3 `param_sets`, `mode`, `labels`, `locale`,
-and an optional `viewport` (defaults to 800×500). Compilation and render errors are
-HTTP 200 with `ok: false`. A run result has `compiled_js`, `console_errors`,
-base64-encoded PNG `screenshots`, and `timings`. Invalid requests receive
+`POST /run` accepts either a declarative `widget_program` (`grasp-json` v2)
+or legacy `source_tsx`, plus 1–3 `param_sets`, `mode`, `labels`, `locale`,
+and an optional `viewport` (defaults to 800×500). Compilation, validation, and
+render errors return HTTP 200 with `ok: false`. A successful run returns
+`widget_program` or `compiled_js`, along with `console_errors`, base64-encoded
+PNG `screenshots`, and `timings`. Invalid requests receive
 400 and bodies over 512 KiB receive 413. The worker sends `[{}]` for a widget
 without parameters. Viewport bounds are 1–1920 pixels wide and 1–1080 high.
 
