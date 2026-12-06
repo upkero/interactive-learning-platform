@@ -29,14 +29,21 @@ class SearchCase:
     reason: str
 
     def vector(self, threshold: float) -> SearchOutcome:
-        return SearchOutcome(
-            self.intent_id, self.gold, self.candidates, not self.distances or self.distances[0] > threshold
+        ranked = tuple(
+            candidate
+            for candidate, distance in zip(self.candidates, self.distances, strict=True)
+            if distance <= threshold
         )
+        return SearchOutcome(self.intent_id, self.gold, ranked, not ranked)
 
     def reranked(self) -> SearchOutcome:
         choice = self.choice
         ids = (choice, *(item for item in self.candidates if item != choice)) if choice else self.candidates
         return SearchOutcome(self.intent_id, self.gold, ids, choice is None)
+
+
+def sweep_thresholds(search_max_distance: float) -> tuple[float, ...]:
+    return tuple(value / 100 for value in range(20, 51, 5) if value / 100 <= search_max_distance)
 
 
 def worst_errors(cases: list[SearchCase], outcomes: list[SearchOutcome]) -> list[dict[str, Any]]:
@@ -99,25 +106,24 @@ async def run(args: argparse.Namespace) -> None:
                 )
         if container.cheap_llm.calls_without_usage:
             raise ValueError("The provider omitted usage for one or more rerank calls.")
+        search_max_distance = container.solver_settings.search_max_distance
+        thresholds = sweep_thresholds(search_max_distance) if args.sweep else ()
         vector = [row.vector(args.none_distance) for row in cases]
         reranked = [row.reranked() for row in cases]
         a, b = search_metrics(vector), search_metrics(reranked)
         cost = sum(costs_by_purpose(tracker.summary().usage_by_model, prices).values()) / len(items)
-        sweep = (
-            [
-                {"none_distance": threshold / 100, **search_metrics([row.vector(threshold / 100) for row in cases])}
-                for threshold in range(20, 51, 5)
-            ]
-            if args.sweep
-            else []
-        )
+        sweep = [
+            {"none_distance": threshold, **search_metrics([row.vector(threshold) for row in cases])}
+            for threshold in thresholds
+        ]
         header = metadata(container, args.dataset, args.seed, len(items))
         header.update(
             snapshot_sha256=snapshot_hash,
             manifest_sha256=digest(args.manifest),
             prices_sha256=digest(args.prices),
             none_distance=args.none_distance,
-            search_max_distance=container.solver_settings.search_max_distance,
+            search_max_distance=search_max_distance,
+            sweep_thresholds=list(thresholds),
         )
         errors_by_variant = {"vector_only": worst_errors(cases, vector), "vector_rerank": worst_errors(cases, reranked)}
         data = {
@@ -132,6 +138,8 @@ async def run(args: argparse.Namespace) -> None:
                 [[key, f"{a[key]:.4f}", f"{b[key]:.4f}", f"{b[key] - a[key]:+.4f}"] for key in a],
             ),
             f"Rerank cost per intent: USD {cost:.6f}.",
+            f"Production maximum distance: {search_max_distance:.4f}. "
+            f"Sweep thresholds: {', '.join(f'{value:.2f}' for value in thresholds) or 'none'}.",
         ]
         for name, errors in errors_by_variant.items():
             if errors:
