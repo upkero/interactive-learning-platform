@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -32,6 +33,7 @@ class UsageRecordingLLMClient(LLMClient):
         self.enabled = enabled
         self.namespace = namespace
         self.hits = 0
+        self.hits_by_purpose: Counter[str] = Counter()
         self.calls_without_usage = 0
         self.failed_calls_without_usage = 0
 
@@ -85,6 +87,7 @@ class UsageRecordingLLMClient(LLMClient):
             )
             return response
         self.hits += 1
+        self.hits_by_purpose[request.purpose] += 1
         usage = TokenUsage(**row["usage"]) if row["usage"] is not None else None
         self.calls_without_usage += int(usage is None)
         if usage is not None and (tracker := get_usage_tracker()) is not None:
