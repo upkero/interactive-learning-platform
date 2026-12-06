@@ -13,7 +13,13 @@ def test_sweep_uses_only_points_within_production_cutoff() -> None:
 
 def test_vector_threshold_keeps_production_priority_among_eligible_candidates() -> None:
     case = SearchCase(
-        "intent", "question", frozenset({"tail"}), ("hinted", "tail", "other"), (0.41, 0.23, 0.22), None, "",
+        "intent",
+        "question",
+        frozenset({"tail"}),
+        ("hinted", "tail", "other"),
+        (0.41, 0.23, 0.22),
+        None,
+        "",
     )
     assert case.vector(0.42).ranked == ("hinted", "tail", "other")
     assert case.vector(0.30).ranked == ("tail", "other")
