@@ -1,11 +1,14 @@
 """Pure aggregation for solver evaluations."""
 
 import math
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import median
 from typing import Any
+
+from evals.decision_events import DecisionEvent, JudgeEvent, PartSummaryEvent, QuizEvent, ResolverEvent, UsageByModel
+from evals.usage_recording import costs_by_purpose
 
 
 def share(numerator: int, denominator: int) -> float:
@@ -51,27 +54,32 @@ def distribution(values: Sequence[float]) -> dict[str, int | float | None]:
     }
 
 
-def decision_metrics(events: Sequence[dict[str, Any]]) -> dict[str, Any]:
+def decision_metrics(events: Sequence[DecisionEvent]) -> dict[str, Any]:
     attempts: dict[tuple[str, str], list[int]] = {}
     quizzes: Counter[str] = Counter()
     dropped: Counter[str] = Counter()
     decisions = dict.fromkeys(("reused", "configured", "generated", "fallback"), 0)
     for row in events:
-        match row["event"]:
-            case "judge.verdict":
-                accepted = attempts.setdefault((row["part_id"], row["widget_ref"]), [])
-                if row["accepted"]:
-                    accepted.append(row["attempt"])
-            case "quiz.check":
-                quizzes[row["type"]] += 1
-                dropped[row["type"]] += int(row["outcome"] == "dropped")
-            case "resolver.decision":
-                decisions[row["decision"]] += 1
+        if isinstance(row, JudgeEvent):
+            accepted = attempts.setdefault((row.part_id, row.widget_ref), [])
+            if row.accepted:
+                accepted.append(row.attempt)
+        elif isinstance(row, QuizEvent):
+            quizzes[row.type] += 1
+            dropped[row.type] += int(row.outcome == "dropped")
+        elif isinstance(row, ResolverEvent):
+            decisions[row.decision] += 1
     return {
         "judge": {
             "syntheses_with_verdict": len(attempts),
-            "accepted_first": share(sum(1 in values for values in attempts.values()), len(attempts)),
-            "accepted_by_three": share(sum(any(n <= 3 for n in values) for values in attempts.values()), len(attempts)),
+            "accepted_first": (
+                share(sum(1 in values for values in attempts.values()), len(attempts)) if attempts else None
+            ),
+            "accepted_by_three": (
+                share(sum(any(n <= 3 for n in values) for values in attempts.values()), len(attempts))
+                if attempts
+                else None
+            ),
         },
         "quiz": {
             kind: {"generated": n, "dropped": dropped[kind], "dropped_rate": share(dropped[kind], n)}
@@ -80,3 +88,92 @@ def decision_metrics(events: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "resolver": decisions,
         "resolver_share": {key: share(count, sum(decisions.values())) for key, count in decisions.items()},
     }
+
+
+@dataclass(frozen=True, slots=True)
+class PendingMetrics:
+    initially_pending: int
+    finalized: int
+    remaining: int
+    seconds: float
+    usage_by_model: UsageByModel
+
+
+def merge_usage(*sources: UsageByModel) -> UsageByModel:
+    result: UsageByModel = {}
+    for usage in sources:
+        for purpose, models in usage.items():
+            for model, tokens in models.items():
+                target = result.setdefault(purpose, {}).setdefault(model, {})
+                for kind, count in tokens.items():
+                    target[kind] = target.get(kind, 0) + count
+    return result
+
+
+def summarize_parts(
+    events: Sequence[DecisionEvent], prices: dict[str, Any], pending: dict[str, PendingMetrics]
+) -> dict[str, Any]:
+    summaries = [row for row in events if isinstance(row, PartSummaryEvent)]
+    stage_duration: dict[str, list[float]] = defaultdict(list)
+    part_cost = []
+    stage_cost: dict[str, list[float]] = defaultdict(list)
+    parts = []
+    for row in summaries:
+        deferred = pending.get(row.part_id)
+        usage = merge_usage(row.usage_by_model, deferred.usage_by_model) if deferred else row.usage_by_model
+        stages = dict(row.stage_durations)
+        if deferred is not None:
+            stages["finish_pending_widgets"] = deferred.seconds
+        for name, duration in stages.items():
+            stage_duration[name].append(duration)
+        by_purpose = costs_by_purpose(usage, prices)
+        by_stage = dict.fromkeys(("main_pass", "resolver", "synthesis", "quiz"), 0.0)
+        for purpose, cost in by_purpose.items():
+            match purpose:
+                case "main_pass":
+                    stage = "main_pass"
+                case "codegen" | "judge" | "describe" | "vision":
+                    stage = "synthesis"
+                case "quiz_gen" | "quiz_verify":
+                    stage = "quiz"
+                case _:
+                    stage = "resolver"
+            by_stage[stage] += cost
+        total = sum(by_stage.values())
+        part_cost.append(total)
+        for stage, cost in by_stage.items():
+            stage_cost[stage].append(cost)
+        parts.append(
+            {
+                "part": row.part_id,
+                "time_to_publish_s": row.duration_s,
+                "duration_s": row.duration_s + (deferred.seconds if deferred else 0.0),
+                "initially_pending_widgets": deferred.initially_pending if deferred else 0,
+                "finalized_pending_widgets": deferred.finalized if deferred else 0,
+                "remaining_pending_widgets": deferred.remaining if deferred else 0,
+                "cost_usd": total,
+                "cost_by_stage_usd": by_stage,
+                "usage_by_model": usage,
+                "stage_durations_s": stages,
+            }
+        )
+    return {
+        **decision_metrics(events),
+        "duration_s": distribution(
+            [row.duration_s + (pending[row.part_id].seconds if row.part_id in pending else 0.0) for row in summaries]
+        ),
+        "time_to_publish_s": distribution([row.duration_s for row in summaries]),
+        "pending_widgets": {
+            "initially_pending": sum(result.initially_pending for result in pending.values()),
+            "finalized": sum(result.finalized for result in pending.values()),
+            "remaining": sum(result.remaining for result in pending.values()),
+        },
+        "stage_duration_s": {stage: distribution(values) for stage, values in stage_duration.items()},
+        "cost_usd": distribution(part_cost),
+        "stage_cost_usd": {stage: distribution(values) for stage, values in stage_cost.items()},
+        "stage_share_of_total_cost": {
+            stage: sum(values) / sum(part_cost) if sum(part_cost) else 0.0 for stage, values in stage_cost.items()
+        },
+        "parts": parts,
+    }
+
