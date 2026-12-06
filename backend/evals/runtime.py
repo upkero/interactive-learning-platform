@@ -2,15 +2,27 @@
 
 from functools import cached_property
 from pathlib import Path
+from uuid import UUID
 
 from evals.usage_recording import UsageRecordingLLMClient
 from src.app.bootstrap.container import ApplicationContainer
+from src.app.core.settings.celery import get_celery_settings
+from src.app.tasks.dispatcher import CeleryTaskDispatcher
+
+
+class EvalTaskDispatcher(CeleryTaskDispatcher):
+    async def enqueue_finish_pending(self, part_id: UUID) -> None:
+        """The eval runner drains pending widgets in the instrumented process."""
 
 
 class EvalContainer(ApplicationContainer):
     def __init__(self, *, cache: Path, no_cache: bool) -> None:
         self.cache = cache
         self.no_cache = no_cache
+
+    @cached_property
+    def task_dispatcher(self) -> EvalTaskDispatcher:
+        return EvalTaskDispatcher(get_celery_settings())
 
     @cached_property
     def main_llm(self) -> UsageRecordingLLMClient:
