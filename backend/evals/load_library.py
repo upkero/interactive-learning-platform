@@ -2,11 +2,12 @@
 
 import argparse
 import asyncio
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field, FiniteFloat
+from pydantic import AwareDatetime, BaseModel, Field, FiniteFloat
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 
@@ -23,6 +24,7 @@ class Description(BaseModel):
     id: UUID
     text: str = Field(min_length=1)
     is_paraphrase: bool
+    created_at: AwareDatetime
     embedding: list[FiniteFloat] = Field(min_length=EMBEDDING_DIM, max_length=EMBEDDING_DIM)
 
 
@@ -52,7 +54,7 @@ def require_eval_database() -> None:
 def snapshot_header(container: ApplicationContainer) -> dict[str, Any]:
     settings = container.embeddings_settings
     return {
-        "version": 1,
+        "version": 2,
         "embedding_model": settings.provider,
         "embedding_revision": settings.revision,
         "catalog_sha256": digest(DEFAULT_CATALOG_PATH),
@@ -86,7 +88,11 @@ async def library_rows(container: ApplicationContainer) -> list[SnapshotWidget]:
         for row in descriptions:
             grouped.setdefault(row.widget_id, []).append(
                 Description(
-                    id=row.id, text=row.text, is_paraphrase=row.is_paraphrase, embedding=list(map(float, row.embedding))
+                    id=row.id,
+                    text=row.text,
+                    is_paraphrase=row.is_paraphrase,
+                    created_at=row.created_at.astimezone(UTC),
+                    embedding=list(map(float, row.embedding)),
                 )
             )
         return [
