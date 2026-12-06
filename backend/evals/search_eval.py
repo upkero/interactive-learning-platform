@@ -124,6 +124,8 @@ async def run(args: argparse.Namespace) -> None:
             none_distance=args.none_distance,
             search_max_distance=search_max_distance,
             sweep_thresholds=list(thresholds),
+            failed_calls_without_usage=container.cheap_llm.failed_calls_without_usage,
+            cost_measurement_complete=container.cheap_llm.failed_calls_without_usage == 0,
         )
         errors_by_variant = {"vector_only": worst_errors(cases, vector), "vector_rerank": worst_errors(cases, reranked)}
         data = {
@@ -138,6 +140,11 @@ async def run(args: argparse.Namespace) -> None:
                 [[key, f"{a[key]:.4f}", f"{b[key]:.4f}", f"{b[key] - a[key]:+.4f}"] for key in a],
             ),
             f"Rerank cost per intent: USD {cost:.6f}.",
+            *(
+                ["Rerank cost is a lower bound: some failed calls have unknown usage."]
+                if container.cheap_llm.failed_calls_without_usage
+                else []
+            ),
             f"Production maximum distance: {search_max_distance:.4f}. "
             f"Sweep thresholds: {', '.join(f'{value:.2f}' for value in thresholds) or 'none'}.",
         ]
