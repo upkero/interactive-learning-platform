@@ -13,6 +13,7 @@ DATASETS = ROOT / "datasets"
 MANIFEST = ROOT / "corpus" / "manifest.yaml"
 SNAPSHOT = DATASETS / "library_snapshot.jsonl"
 GOLD = DATASETS / "intents_gold.jsonl"
+MIN_GOLD_INTENTS = 150
 
 
 class GoldIntent(BaseModel):
@@ -47,7 +48,7 @@ def load_gold(
     if header.get("dataset_sha256") != manifest_hash or header.get("seed") != seed:
         raise ValueError("Gold data must match the manifest hash and split seed used for MainPass.")
     result = [GoldIntent.model_validate(row) for row in rows]
-    if len(result) < 150 or not 0.15 <= sum(not row.gold for row in result) / len(result) <= 0.30:
+    if len(result) < MIN_GOLD_INTENTS or not 0.15 <= sum(not row.gold for row in result) / len(result) <= 0.30:
         raise ValueError("Gold requires at least 150 held-out intents and 15-30% explicit empty labels.")
     if len({row.intent_id for row in result}) != len(result):
         raise ValueError("Intent IDs must be unique.")
