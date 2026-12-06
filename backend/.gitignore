@@ -249,3 +249,6 @@ CLAUDE.md
 .rtk
 .claude/
 license/
+
+# Private eval caches and working data
+evals/.cache/
