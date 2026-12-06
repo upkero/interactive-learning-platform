@@ -176,4 +176,3 @@ def summarize_parts(
         },
         "parts": parts,
     }
-
