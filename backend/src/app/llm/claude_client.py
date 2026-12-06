@@ -119,22 +119,24 @@ class ClaudeClient(LLMClient):
 
         # Refusal and truncation are visible through stop_reason; schema
         # violations are caught by the local model_validate_json below.
+        usage = self._usage(response.usage)
         if response.stop_reason == "refusal":
-            raise LLMGenerationError("Claude refused the request.")
+            raise LLMGenerationError("Claude refused the request.", usage=usage)
         if response.stop_reason == "max_tokens":
             # Truncation fails the schema deterministically: a retry with the
             # same max_tokens would pay for the same failure again.
             raise LLMOutputTruncatedError(
-                "Claude output was cut off by max_tokens before the JSON schema was satisfied."
+                "Claude output was cut off by max_tokens before the JSON schema was satisfied.",
+                usage=usage,
             )
 
         text = self._text(response)
         try:
             value = schema.model_validate_json(text)
         except ValidationError as exc:
-            raise LLMSchemaError(str(exc), raw_output=text) from exc
+            raise LLMSchemaError(str(exc), raw_output=text, usage=usage) from exc
 
-        return StructuredResponse(value=value, usage=self._usage(response.usage))
+        return StructuredResponse(value=value, usage=usage)
 
     async def ping(self) -> bool:
         try:
