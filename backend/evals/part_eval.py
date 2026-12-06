@@ -36,7 +36,6 @@ from src.app.models.widget import Widget
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
 from src.app.repositories.widget_usage_repository import WidgetUsageRepository
 
-
 EVAL_SPLIT_LIMITS = SplitLimits(3000, 4500)
 
 
@@ -303,18 +302,16 @@ def write_part_report(
             ["Judge metric", "Value"],
             [[key, value if value is not None else "not measured"] for key, value in results["judge"].items()],
         ),
-        table(
-            ["Pending widget metric", "Value"], [[key, value] for key, value in results["pending_widgets"].items()]
-        ),
+        table(["Pending widget metric", "Value"], [[key, value] for key, value in results["pending_widgets"].items()]),
         (
             f"Cost is a lower bound: {missing_failed_usage} failed calls have unknown usage."
             if missing_failed_usage
-        else "Usage is available for all recorded calls."
+            else "Usage is available for all recorded calls."
         ),
         (
             "Widget measurement is incomplete: some pending widgets did not finalize."
             if any(result.remaining for result in measurements.pending.values())
-        else "All pending widgets finalized."
+            else "All pending widgets finalized."
         ),
         table(
             ["Quiz type", "Generated", "Dropped", "Dropped rate"],
