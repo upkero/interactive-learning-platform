@@ -1,14 +1,12 @@
 """Hand-calculated SCRUM-141 examples."""
 
-from typing import Any
-
 import pytest
 
 from evals.corpus_split import split_chapters
 from evals.coverage import read_manifest
 from evals.datasets_io import MANIFEST
-from evals.metrics import SearchOutcome, decision_metrics, distribution, search_metrics
-from evals.part_eval import summarize
+from evals.decision_events import DecisionEvent, JudgeEvent, PartSummaryEvent, QuizEvent, ResolverEvent
+from evals.metrics import PendingMetrics, SearchOutcome, decision_metrics, distribution, search_metrics, summarize_parts
 from evals.search_eval import SearchCase, worst_errors
 
 pytestmark = pytest.mark.unit
@@ -45,13 +43,13 @@ def test_rerank_preserves_vector_tail_and_threshold_is_inclusive() -> None:
 
 
 def test_part_metrics_count_judged_widgets_and_partition_cost() -> None:
-    events: list[dict[str, Any]] = [
-        {"event": "judge.verdict", "part_id": "p1", "widget_ref": "w1", "attempt": 1, "accepted": False},
-        {"event": "judge.verdict", "part_id": "p1", "widget_ref": "w1", "attempt": 2, "accepted": True},
-        {"event": "judge.verdict", "part_id": "p2", "widget_ref": "w1", "attempt": 1, "accepted": True},
-        {"event": "quiz.check", "type": "single", "outcome": "dropped"},
-        {"event": "quiz.check", "type": "single", "outcome": "rewritten"},
-        {"event": "resolver.decision", "decision": "generated"},
+    events: list[DecisionEvent] = [
+        JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", attempt=1, accepted=False),
+        JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", attempt=2, accepted=True),
+        JudgeEvent(event="judge.verdict", part_id="p2", widget_ref="w1", attempt=1, accepted=True),
+        QuizEvent(event="quiz.check", part_id="p1", type="single", outcome="dropped"),
+        QuizEvent(event="quiz.check", part_id="p2", type="single", outcome="rewritten"),
+        ResolverEvent(event="resolver.decision", part_id="p1", decision="generated"),
     ]
     stats = decision_metrics(events)
     assert stats["judge"] == {"syntheses_with_verdict": 2, "accepted_first": 0.5, "accepted_by_three": 1.0}
@@ -59,21 +57,29 @@ def test_part_metrics_count_judged_widgets_and_partition_cost() -> None:
     assert stats["resolver_share"]["generated"] == 1
     assert distribution(list(range(1, 11))) == {"n": 10, "median": 5.5, "p90": 9}
 
-    part = {
-        "event": "part.summary",
-        "part_id": "p1",
-        "duration_s": 12,
-        "stage_durations": {"resolving": 8},
-        "usage_by_model": {
+    part = PartSummaryEvent(
+        event="part.summary",
+        part_id="p1",
+        duration_s=12,
+        stage_durations={"resolving": 8},
+        usage_by_model={
             "main_pass": {"example": {"input": 1000, "output": 500, "cache_read": 20, "cache_write": 30}},
             "judge": {"example": {"input": 50}},
             "quiz_verify": {"example": {"output": 10}},
             "rerank": {"example": {"input": 10}},
         },
-    }
-    report = summarize([*events, part], {"example": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}})
+    )
+    pending = PendingMetrics(1, 1, 0, 3, {"judge": {"example": {"output": 2}}})
+    report = summarize_parts(
+        [*events, part],
+        {"example": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}},
+        {"p1": pending},
+    )
     row = report["parts"][0]
-    assert row["cost_usd"] == pytest.approx((3000 + 7500 + 6 + 112.5 + 150 + 150 + 30) / 1_000_000)
+    assert row["cost_usd"] == pytest.approx((3000 + 7500 + 6 + 112.5 + 150 + 150 + 30 + 30) / 1_000_000)
+    assert row["time_to_publish_s"] == 12
+    assert row["duration_s"] == 15
+    assert report["pending_widgets"] == {"initially_pending": 1, "finalized": 1, "remaining": 0}
     assert sum(row["cost_by_stage_usd"].values()) == row["cost_usd"]
     assert sum(report["stage_share_of_total_cost"].values()) == pytest.approx(1)
 
