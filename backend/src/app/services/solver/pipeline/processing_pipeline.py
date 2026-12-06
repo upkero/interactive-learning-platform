@@ -129,13 +129,14 @@ class ProcessingPipeline:
                 await self._flush_published(part_id)
                 return
 
+            main_pass_started = time.perf_counter()
             context = await self._context_loader.load(part_id)
             document_id = str(context.document_id)
             tracker = UsageTracker(
                 part_id=str(part_id),
                 document_id=document_id,
                 metrics=self._metrics,
-                started=started,
+                started=main_pass_started,
             )
 
             with bind_log_context(document_id=document_id, part_id=str(part_id)), bind_usage_tracker(tracker):
@@ -279,7 +280,8 @@ class ProcessingPipeline:
             )
 
         # Stage 4: publishing (atomic transaction)
-        published = await self._publisher.publish(context, content, widgets, directive_positions)
+        with tracker.stage("publishing"):
+            published = await self._publisher.publish(context, content, widgets, directive_positions)
 
         if not published:
             logger.info("part.skip_publish", extra={"part_id": str(part_id)})
