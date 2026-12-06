@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from random import Random
 from typing import Any
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import select
 
 from evals.corpus_split import split_chapters
 from evals.coverage import Chapter, read_manifest, validate_manifest
-from evals.datasets_io import MANIFEST, ROOT, SNAPSHOT, write_jsonl
+from evals.datasets_io import MANIFEST, MIN_GOLD_INTENTS, ROOT, SNAPSHOT, write_jsonl
 from evals.load_library import read_snapshot, require_eval_database, verify_loaded
 from evals.metrics import decision_metrics, distribution
 from evals.report import digest, metadata, table, write_report
@@ -34,6 +34,9 @@ from src.app.models.user import User
 from src.app.models.widget import Widget
 
 
+EVAL_SPLIT_LIMITS = SplitLimits(3000, 4500)
+
+
 @dataclass(frozen=True, slots=True)
 class ChapterParts:
     chapter: Chapter
@@ -41,15 +44,14 @@ class ChapterParts:
     plans: tuple[PartPlan, ...]
 
 
-def plan_parts(container: EvalContainer, path: Path, group: str, seed: int, limit: int | None) -> list[ChapterParts]:
+def plan_parts(path: Path, group: str, seed: int, limit: int | None) -> list[ChapterParts]:
     manifest = read_manifest(path)
     errors = validate_manifest(manifest)
     if errors:
         raise ValueError("\n".join(errors))
     chapter_ids = set(split_chapters(path, seed)[group])
     counter = get_token_counter()
-    settings = container.ingest_settings
-    planner = DocumentPartPlanner(counter, SplitLimits(settings.split_target_tokens, settings.split_max_tokens))
+    planner = DocumentPartPlanner(counter, EVAL_SPLIT_LIMITS)
     chapters = []
     for chapter in manifest.chapters:
         if chapter.id in chapter_ids:
@@ -91,8 +93,18 @@ class DecisionCapture(logging.Handler):
                 )
 
 
-async def provision(container: EvalContainer, chapter: ChapterParts) -> list[tuple[str, UUID]]:
+def stable_part_id(manifest_hash: str, seed: int, chapter_id: str, plan: PartPlan) -> UUID:
+    source_hash = hashlib.sha256(plan.markdown.encode()).hexdigest()
+    return uuid5(NAMESPACE_URL, f"grasp/solver-eval/v1/{manifest_hash}/{seed}/{chapter_id}/{plan.index}/{source_hash}")
+
+
+async def provision(
+    container: EvalContainer, chapter: ChapterParts, *, manifest_hash: str, seed: int
+) -> list[tuple[str, UUID]]:
+    part_ids = [stable_part_id(manifest_hash, seed, chapter.chapter.id, plan) for plan in chapter.plans]
     async with container.session_factory() as session, session.begin():
+        if await session.scalar(select(DocumentPart.id).where(DocumentPart.id.in_(part_ids)).limit(1)) is not None:
+            raise ValueError("This evaluation already has parts in the DB. Repeat on a fresh isolated database.")
         user = await session.scalar(select(User).where(User.email == "eval@grasp.local").with_for_update())
         if user is None:
             user = User(email="eval@grasp.local", password_hash="disabled", notify_email=False, monthly_limit=100000)
@@ -119,6 +131,7 @@ async def provision(container: EvalContainer, chapter: ChapterParts) -> list[tup
         )
         parts = [
             DocumentPart(
+                id=part_id,
                 document_id=document.id,
                 index=index,
                 title=plan.title[:300],
@@ -129,7 +142,7 @@ async def provision(container: EvalContainer, chapter: ChapterParts) -> list[tup
                 profile={"level": "novice", "goal": "understand", "depth": "standard"},
                 quota_period_start=quota.period.start,
             )
-            for index, plan in enumerate(chapter.plans)
+            for index, (part_id, plan) in enumerate(zip(part_ids, chapter.plans, strict=True))
         ]
         session.add_all(parts)
         await session.flush()
@@ -192,13 +205,21 @@ async def run(args: argparse.Namespace) -> None:
     old_level = logger.level
     try:
         split = split_chapters(args.manifest, args.seed)
+        max_widgets = container.solver_settings.max_widgets_per_part
         if args.plan:
             for group, chapter_ids in split.items():
-                print(group, *chapter_ids)
+                parts = sum(len(row.plans) for row in plan_parts(args.manifest, group, args.seed, None))
+                print(
+                    f"split={group!r} chapters={len(chapter_ids)} parts={parts} "
+                    f"max_widgets_per_part={max_widgets} upper_bound={parts * max_widgets}"
+                )
+                print(*chapter_ids)
             return
         require_eval_database()
-        chapters = plan_parts(container, args.manifest, args.split, args.seed, args.limit)
+        chapters = plan_parts(args.manifest, args.split, args.seed, args.limit)
         size = sum(len(chapter.plans) for chapter in chapters)
+        if args.collect_intents is not None and size * max_widgets < MIN_GOLD_INTENTS:
+            raise ValueError(f"This plan can produce at most {size * max_widgets} of {MIN_GOLD_INTENTS} intents.")
         if size < 10 and args.split == "test" and args.collect_intents is None:
             raise ValueError("Part evaluation requires at least 10 held-out parts.")
         if args.split == "test":
@@ -215,6 +236,9 @@ async def run(args: argparse.Namespace) -> None:
             split=args.split,
             chapters=split[args.split],
             no_cache=args.no_cache,
+            split_target_tokens=EVAL_SPLIT_LIMITS.target,
+            split_max_tokens=EVAL_SPLIT_LIMITS.maximum,
+            max_widgets_per_part=max_widgets,
             selected_parts_sha256=hashlib.sha256(
                 "\n".join(
                     f"{row.chapter.id}/{plan.index}:{hashlib.sha256(plan.markdown.encode()).hexdigest()}"
@@ -230,7 +254,7 @@ async def run(args: argparse.Namespace) -> None:
         labels: list[dict[str, Any]] = []
         ids: dict[str, str] = {}
         for chapter in chapters:
-            for key, part_id in await provision(container, chapter):
+            for key, part_id in await provision(container, chapter, manifest_hash=digest(args.manifest), seed=args.seed):
                 ids[str(part_id)] = key
                 if args.collect_intents is not None:
                     context = await container.context_loader.load(part_id)
@@ -251,6 +275,8 @@ async def run(args: argparse.Namespace) -> None:
         if args.collect_intents is not None:
             write_jsonl(args.collect_intents, [{"provenance": "main_pass", **header}, *labels])
             print(f"Wrote {len(labels)} intents for manual gold annotation")
+            if len(labels) < MIN_GOLD_INTENTS:
+                raise ValueError(f"MainPass produced {len(labels)} of {MIN_GOLD_INTENTS} required intents.")
             return
         events = [{**row, "part_id": ids[row["part_id"]]} for row in capture.events if row["part_id"] in ids]
         if len({row["part_id"] for row in events if row["event"] == "part.summary"}) != size:
