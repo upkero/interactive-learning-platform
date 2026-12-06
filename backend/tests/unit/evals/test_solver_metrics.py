@@ -1,5 +1,6 @@
 import pytest
 
+from evals.decision_events import JudgeEvent, QuizEvent, ResolverEvent
 from evals.metrics import SearchOutcome, decision_metrics, distribution, search_metrics
 
 pytestmark = pytest.mark.unit
@@ -27,14 +28,8 @@ def test_search_metrics() -> None:
 
 
 def test_part_metrics_count_attempts_per_part_and_widget() -> None:
-    def verdict(part: str, attempt: int, accepted: bool) -> dict[str, object]:
-        return {
-            "event": "judge.verdict",
-            "part_id": part,
-            "widget_ref": "widget1",
-            "attempt": attempt,
-            "accepted": accepted,
-        }
+    def verdict(part: str, attempt: int, accepted: bool) -> JudgeEvent:
+        return JudgeEvent(event="judge.verdict", part_id=part, widget_ref="widget1", attempt=attempt, accepted=accepted)
 
     metrics = decision_metrics(
         [
@@ -44,9 +39,9 @@ def test_part_metrics_count_attempts_per_part_and_widget() -> None:
             verdict("c", 1, False),
             verdict("c", 3, False),
             verdict("c", 4, True),
-            {"event": "quiz.check", "type": "choice", "outcome": "rewritten"},
-            {"event": "quiz.check", "type": "choice", "outcome": "dropped"},
-            {"event": "resolver.decision", "decision": "reused"},
+            QuizEvent(event="quiz.check", part_id="a", type="choice", outcome="rewritten"),
+            QuizEvent(event="quiz.check", part_id="a", type="choice", outcome="dropped"),
+            ResolverEvent(event="resolver.decision", part_id="a", decision="reused"),
         ]
     )
     assert metrics["judge"] == {"syntheses_with_verdict": 3, "accepted_first": 1 / 3, "accepted_by_three": 2 / 3}
@@ -54,3 +49,11 @@ def test_part_metrics_count_attempts_per_part_and_widget() -> None:
     assert metrics["resolver"] == {"reused": 1, "configured": 0, "generated": 0, "fallback": 0}
     assert distribution([1.0, 3.0, 2.0, 4.0]) == {"n": 4, "median": 2.5, "p90": 4.0}
     assert distribution([]) == {"n": 0, "median": None, "p90": None}
+
+
+def test_judge_rates_without_verdicts_are_unmeasured() -> None:
+    assert decision_metrics([])["judge"] == {
+        "syntheses_with_verdict": 0,
+        "accepted_first": None,
+        "accepted_by_three": None,
+    }
