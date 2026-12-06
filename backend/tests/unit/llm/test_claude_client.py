@@ -176,8 +176,13 @@ async def test_structured_truncated_output_raises_truncated_error() -> None:
         )
     )
 
-    with pytest.raises(LLMOutputTruncatedError, match="max_tokens"):
+    with pytest.raises(LLMOutputTruncatedError, match="max_tokens") as error:
         await client.complete_structured(_request(), _Draft)
+
+    usage = _message_response()["usage"]
+    assert error.value.usage is not None
+    assert error.value.usage.input_tokens == usage["input_tokens"]
+    assert error.value.usage.output_tokens == usage["output_tokens"]
 
 
 async def test_structured_refusal_raises_generation_error() -> None:
