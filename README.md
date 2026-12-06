@@ -1,124 +1,40 @@
-# Grasp — Интерактивная платформа обучения
+# Grasp
 
-Grasp превращает учебные материалы (PDF, DOCX, Markdown, Google Docs) в интерактивные конспекты с визуализацией и тестовыми заданиями.
+English · [Русский](README.ru.md)
 
-## Быстрый старт для разработки
+Grasp turns PDF, DOCX, Markdown, and public Google Docs into interactive study guides. Choose the topics and level, follow generation as it runs, and study the result with diagrams, formulas, and quizzes. Grant another user access to a finished guide using their email address.
 
-### 1. Подготовка окружения
+## Try the demo
 
-Скопируйте шаблон переменных окружения один раз перед первым запуском:
-
-```bash
-cp backend/.env.example backend/.env
-```
-
-### 2. Запуск проекта
-
-Все команды compose запускаются с `--env-file backend/.env`: секция
-`env_file` подставляет переменные в контейнеры, но на интерполяцию
-самого compose (например, `MINIO_DATA_DIR`) она не влияет.
-
-```bash
-docker compose --env-file backend/.env -f infra/compose.yml up -d
-```
-
-Образ MinIO лежит в **приватном** GHCR-пакете `aistor-minio`, поэтому
-перед первым `docker compose up` разово войдите в ghcr.io (токену
-достаточно scope `read:packages`):
-
-```bash
-echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-логин> --password-stdin
-```
-
-Данные MinIO лежат на XFS-каталоге из `MINIO_DATA_DIR` — разовая
-настройка диска описана в [docs/minio-xfs.md](docs/minio-xfs.md).
-
-### 3. Запуск с локальной моделью (профиль local-llm)
-
-Чтобы работать без платного ключа Anthropic, поднимите локальную Ollama вместе со стеком:
-
-```bash
-docker compose --env-file backend/.env -f infra/compose.yml --profile local-llm up -d
-```
-
-## Проверка, что всё поднялось
-
-```bash
-docker compose --env-file backend/.env -f infra/compose.yml ps
-```
-
-Readiness-проверка API (БД, Redis, MinIO):
-
-```bash
-curl http://localhost:8000/health/ready
-```
-
-Swagger / OpenAPI-документация доступна в браузере:
-
-```text
-http://localhost:8000/docs
-```
-
-## Production deployment на VPS
-
-Боевая конфигурация описана в `docs/adr/0009-deployment.md`.
-
-Настройте DNS для четырёх имён: `app.<домен>` (приложение и API на `/api/`),
-`widgets.<домен>` (iframe-виджеты), `files.<домен>` (MinIO) и
-`grafana.<домен>` (Grafana). Удалите старую
-DNS-запись отдельного домена API.
-
-Перед запуском `infra/deploy.sh` добавьте `WIDGET_APP_ORIGIN` и
-`WIDGET_PARENT_ORIGINS` в действующий `backend/.env` и проверьте объединённую
-конфигурацию через `docker compose … config --quiet`. Значения, команда
-проверки и порядок обновления описаны в [инструкции для VPS](infra/README.md).
-В локальном Compose host доступен на `http://localhost:8081/host.html`.
-
-Список имён для TLS-сертификата:
-
-```bash
-certbot certonly --webroot -w /var/www/certbot --cert-name grasp.example \
-  -d app.grasp.example -d widgets.grasp.example -d files.grasp.example -d grafana.grasp.example
-```
-
-При реализации frontend (4.1.1) адрес назначения server-side rewrites для
-`/api/:path*` должен читаться из `API_INTERNAL_URL`: на хосте по умолчанию
-`http://localhost:8000`, в Compose — `http://api:8000` (см. `frontend/.env.example`).
-
-Один раз перед первым деплоем — пакет MinIO в GHCR приватный, без
-входа VPS не скачает образ:
-
-```bash
-echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-логин> --password-stdin
-```
-
-Обновление стека (тег — sha коммита, который CI опубликовал в GHCR):
-
-```bash
-# на VPS, из репозитория
-IMAGE_TAG=<commit-sha> ./infra/deploy.sh
-```
-
-Скрипт требует `IMAGE_TAG` (деплой воспроизводим, без туманных тегов), проверяет `backend/.env` (права 600) и XFS-каталог `MINIO_DATA_DIR`, тянет образы из GHCR и поднимает стек с Nginx-прокси (порты 80/443). Пакет `aistor-minio` приватный — без `docker login ghcr.io` на самой VPS деплой не скачает образ MinIO.
-# Наблюдаемость
-
-Для локального Compose задайте `GF_SECURITY_ADMIN_PASSWORD` в `backend/.env`.
-Grafana доступна только с локального компьютера на `http://127.0.0.1:3001`,
-Prometheus — на `http://127.0.0.1:9090`. Вход в Grafana: пользователь `admin`
-и заданный пароль. Production требует отдельный сильный пароль и TLS-домен
-`grafana.<домен>` в сертификате; в `backend/.env` задайте также
-`GF_SERVER_ROOT_URL=https://grafana.<домен>/` с вашим доменом. Этот адрес должен
-совпадать с именем в конфигурации Nginx и сертификате. Внутренние порты наружу
-не публикуются.
-
-Для отчёта выгрузите журнал и запустите скрипт из `backend/`:
+You need Git and Docker with the Compose plugin. From the repository root, start the same stack used for the browser tests.
 
 ```sh
-logcli --addr=http://127.0.0.1:3100 query '{logger="grasp.decisions"} | json | event="part.summary"' --output=jsonl --limit=10000 > parts.jsonl
-uv run python evals/usage_report.py parts.jsonl parts.csv
+docker compose -f infra/compose.e2e.yml up -d --build --wait --wait-timeout 120
 ```
 
-Доля кэша — `cache_read / (input + cache_read + cache_write)`. Если цена
-модели неизвестна, стоимость части остаётся пустой, а не считается нулевой.
-Для локального Celery с пулом prefork (даже с одним процессом) задайте `PROMETHEUS_MULTIPROC_DIR`
-как существующий доступный на запись каталог и очищайте его перед стартом.
+Open [the sign-up page](http://localhost:13000/en/register), create an account, and upload the [sample Markdown lesson](frontend/e2e/fixtures/mathematics.md). Select **Multiplication** and choose **Novice**, **Standard**, and **Understand the topic**. Start generation, open the finished guide, step through the visualization, and try the quiz.
+
+The demo uses a fixture model for the sample lesson. It requires no API key or MinIO license. Use the [development guide](docs/development.md) to generate study guides from your own files.
+
+```sh
+docker compose -f infra/compose.e2e.yml down
+```
+
+## How it works
+
+The Next.js client connects to FastAPI. Celery handles parsing and generation in the background, and the browser receives progress through server-sent events. PostgreSQL with pgvector stores application data and widget embeddings, Redis carries background jobs and progress, and S3-compatible storage holds documents and images. A separate sandbox verifies synthesized widgets before the material viewer can display them.
+
+## Documentation
+
+The detailed guides are in Russian.
+
+| Guide                                                | What it covers                                                                                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [Development and configuration](docs/development.md) | Full local stack, environment variables, model providers                                                                                |
+| [Architecture](docs/architecture.md)                 | Services, document lifecycle, solver, quotas, progress                                                                                  |
+| [Widgets and sandbox](docs/widgets.md)               | Primitive catalog, declarative programs, fallback behavior                                                                              |
+| [Testing and CI](docs/testing.md)                    | Backend and frontend checks, Playwright, generated contracts                                                                            |
+| [Deployment and operations](docs/operations.md)      | Release images, first rollout, monitoring, troubleshooting                                                                              |
+| [Solver evaluation](docs/solver-evaluation.md)       | Existing benchmarks and the end-to-end evaluation proposed in [PR #40](https://github.com/upkero/interactive-learning-platform/pull/40) |
+
+[Documentation index](docs/README.md)
