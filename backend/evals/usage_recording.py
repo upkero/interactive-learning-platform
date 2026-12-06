@@ -18,6 +18,7 @@ from src.app.contracts.llm.llm_request import LLMRequest
 from src.app.contracts.llm.llm_response import LLMResponse
 from src.app.contracts.llm.structured_response import StructuredResponse
 from src.app.contracts.llm.token_usage import TokenUsage
+from src.app.exceptions.llm import LLMError
 from src.app.interfaces.llm.llm_client import LLMClient
 from src.app.observability.usage_tracker import get_usage_tracker
 
@@ -32,6 +33,7 @@ class UsageRecordingLLMClient(LLMClient):
         self.namespace = namespace
         self.hits = 0
         self.calls_without_usage = 0
+        self.failed_calls_without_usage = 0
 
     @property
     def model_name(self) -> str:
@@ -46,11 +48,18 @@ class UsageRecordingLLMClient(LLMClient):
         self.calls_without_usage += int(response.usage is None)
         return response
 
+    async def _call_structured[T: BaseModel](self, request: LLMRequest, schema: type[T]) -> StructuredResponse[T]:
+        try:
+            response = await self.inner.complete_structured(request, schema)
+        except LLMError as exc:
+            self.failed_calls_without_usage += int(exc.usage is None)
+            raise
+        self.calls_without_usage += int(response.usage is None)
+        return response
+
     async def complete_structured[T: BaseModel](self, request: LLMRequest, schema: type[T]) -> StructuredResponse[T]:
         if not self.enabled:
-            response = await self.inner.complete_structured(request, schema)
-            self.calls_without_usage += int(response.usage is None)
-            return response
+            return await self._call_structured(request, schema)
         # Correlation IDs do not affect the provider request.
         payload = [
             1,
@@ -65,8 +74,7 @@ class UsageRecordingLLMClient(LLMClient):
         try:
             row = json.loads(await asyncio.to_thread(path.read_text))
         except FileNotFoundError:
-            response = await self.inner.complete_structured(request, schema)
-            self.calls_without_usage += int(response.usage is None)
+            response = await self._call_structured(request, schema)
             await asyncio.to_thread(
                 write_cached_response,
                 path,
