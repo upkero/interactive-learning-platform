@@ -11,7 +11,7 @@ def test_sweep_uses_only_points_within_production_cutoff() -> None:
     assert sweep_thresholds(0.19) == ()
 
 
-def test_vector_threshold_keeps_production_priority_among_eligible_candidates() -> None:
+def test_vector_abstention_keeps_production_hint_priority() -> None:
     case = SearchCase(
         "intent",
         "question",
@@ -22,6 +22,6 @@ def test_vector_threshold_keeps_production_priority_among_eligible_candidates() 
         "",
     )
     assert case.vector(0.42).ranked == ("hinted", "tail", "other")
-    assert case.vector(0.30).ranked == ("tail", "other")
-    assert case.vector(0.30).first_gold_rank() == 1
-    assert case.vector(0.20).said_none
+    assert case.vector(0.30).ranked == ("hinted", "tail", "other")
+    assert case.vector(0.30).said_none
+    assert not case.vector(0.41).said_none
