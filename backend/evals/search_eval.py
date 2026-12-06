@@ -29,12 +29,10 @@ class SearchCase:
     reason: str
 
     def vector(self, threshold: float) -> SearchOutcome:
-        ranked = tuple(
-            candidate
-            for candidate, distance in zip(self.candidates, self.distances, strict=True)
-            if distance <= threshold
+        # The threshold gates the production first choice, including the hint's priority.
+        return SearchOutcome(
+            self.intent_id, self.gold, self.candidates, not self.distances or self.distances[0] > threshold
         )
-        return SearchOutcome(self.intent_id, self.gold, ranked, not ranked)
 
     def reranked(self) -> SearchOutcome:
         choice = self.choice
