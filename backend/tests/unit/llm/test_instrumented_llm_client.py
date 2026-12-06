@@ -201,15 +201,17 @@ async def test_structured_truncated_error_gets_its_own_outcome() -> None:
     # Truncated output is a subclass of LLMGenerationError but must NOT be
     # counted as generation_error: it would hide the "raise max_tokens"
     # signal behind generic failures.
-    fake = FakeLLMClient(structured=[LLMOutputTruncatedError("cut off")])
+    fake = FakeLLMClient(structured=[LLMOutputTruncatedError("cut off", usage=TokenUsage(13, 7, 0, 0))])
     metrics = RecordingMetricsCollector()
     instrumented = _instrumented(fake, metrics)
 
-    with pytest.raises(LLMOutputTruncatedError):
-        await instrumented.complete_structured(_request("main_pass"), _Draft)
+    tracker = UsageTracker(part_id="p", document_id="d")
+    with bind_usage_tracker(tracker), pytest.raises(LLMOutputTruncatedError):
+        await instrumented.complete_structured(_request("quiz_gen"), _Draft)
 
-    assert _counter_labels(metrics, "output_truncated", "main_pass")
-    assert _duration_labels(metrics, "output_truncated", "main_pass")
+    assert _counter_labels(metrics, "output_truncated", "quiz_gen")
+    assert _duration_labels(metrics, "output_truncated", "quiz_gen")
+    assert tracker.summary().usage["quiz_gen"] == {"input": 13, "output": 7, "cache_read": 0, "cache_write": 0}
 
 
 async def test_plain_complete_success_and_invalid_input() -> None:
