@@ -13,8 +13,9 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from evals.corpus_split import split_chapters
 from evals.coverage import Chapter, read_manifest, validate_manifest
-from evals.datasets_io import MANIFEST, ROOT, SNAPSHOT, split_chapters, write_jsonl
+from evals.datasets_io import MANIFEST, ROOT, SNAPSHOT, write_jsonl
 from evals.load_library import read_snapshot, require_eval_database, verify_loaded
 from evals.metrics import decision_metrics, distribution
 from evals.report import digest, metadata, table, write_report

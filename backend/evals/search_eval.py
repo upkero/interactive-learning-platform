@@ -7,7 +7,8 @@ from pathlib import Path
 from random import Random
 from typing import Any
 
-from evals.datasets_io import GOLD, MANIFEST, ROOT, SNAPSHOT, load_gold, split_chapters
+from evals.corpus_split import split_chapters
+from evals.datasets_io import GOLD, MANIFEST, ROOT, SNAPSHOT, load_gold
 from evals.load_library import read_snapshot, require_eval_database, verify_loaded
 from evals.metrics import SearchOutcome, search_metrics
 from evals.report import digest, metadata, table, write_report

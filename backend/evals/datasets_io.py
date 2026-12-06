@@ -1,16 +1,12 @@
 """Shared versioned JSONL formats and the deterministic corpus split."""
 
 import json
-from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
-from random import Random
 from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-
-from evals.coverage import read_manifest
 
 ROOT = Path(__file__).parent
 DATASETS = ROOT / "datasets"
@@ -29,22 +25,6 @@ class GoldIntent(BaseModel):
     gold: list[UUID]
     disputed: bool = False
     reviewed: bool = False
-
-
-def split_chapters(manifest: Path, seed: int) -> dict[str, list[str]]:
-    groups: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for chapter in read_manifest(manifest).chapters:
-        groups[chapter.discipline, chapter.lang].append(chapter.id)
-    rng = Random(seed)
-    train: list[str] = []
-    test: list[str] = []
-    for _, ids in sorted(groups.items()):
-        ids.sort()
-        rng.shuffle(ids)
-        first, second = (train, test) if len(train) <= len(test) else (test, train)
-        first.extend(ids[::2])
-        second.extend(ids[1::2])
-    return {"train": sorted(train), "test": sorted(test)}
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:

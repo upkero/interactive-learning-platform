@@ -4,8 +4,9 @@ from typing import Any
 
 import pytest
 
+from evals.corpus_split import split_chapters
 from evals.coverage import read_manifest
-from evals.datasets_io import MANIFEST, split_chapters
+from evals.datasets_io import MANIFEST
 from evals.metrics import SearchOutcome, decision_metrics, distribution, search_metrics
 from evals.part_eval import summarize
 from evals.search_eval import SearchCase, worst_errors
