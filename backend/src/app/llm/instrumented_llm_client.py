@@ -34,6 +34,7 @@ from src.app.contracts.llm.llm_response import LLMResponse
 from src.app.contracts.llm.structured_response import StructuredResponse
 from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.exceptions.llm import (
+    LLMError,
     LLMGenerationError,
     LLMInputError,
     LLMOutputTruncatedError,
@@ -137,6 +138,10 @@ class InstrumentedLLMClient(LLMClient):
         try:
             response = await self._client.complete_structured(request, schema)
         except Exception as exc:
+            if isinstance(exc, LLMError) and exc.usage is not None:
+                self._record_usage(exc.usage, purpose=request.purpose)
+                if (tracker := get_usage_tracker()) is not None:
+                    tracker.add(purpose=request.purpose, model=self.model_name, usage=exc.usage)
             self._handle_failure(exc, started_at=started_at, purpose=request.purpose)
 
         duration = self._observe_duration(started_at=started_at, outcome="success", purpose=request.purpose)
