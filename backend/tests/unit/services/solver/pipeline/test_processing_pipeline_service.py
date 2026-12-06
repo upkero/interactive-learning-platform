@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from logging import getLogger
 from typing import cast
 from uuid import UUID
 
@@ -10,6 +11,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.app.contracts.documents.statuses import DocumentErrorCode, PartStatus
+from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.contracts.pipeline.outcomes import QuizOutcome, WidgetOutcome
 from src.app.contracts.pipeline.page_content import PageContent
 from src.app.contracts.pipeline.part_context import PartContext
@@ -18,10 +20,17 @@ from src.app.contracts.progress import ProgressEventType
 from src.app.contracts.progress.event import MessageParams
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.core.settings.pipeline import PipelineSettings
-from src.app.interfaces.services.pipeline_stages import PageAssemblerPort, PartPublisherPort
+from src.app.exceptions.llm import LLMOutputTruncatedError
+from src.app.interfaces.services.pipeline_stages import PageAssemblerPort, PartPublisherPort, QuizGeneratorPort
+from src.app.llm.instrumented_llm_client import InstrumentedLLMClient
+from src.app.observability.decision_log import DecisionLog
 from src.app.services.solver.pipeline.page_assembler import PageAssembler
 from src.app.services.solver.pipeline.part_publisher import PartPublisher
 from src.app.services.solver.pipeline.processing_pipeline import ProcessingPipeline
+from src.app.services.solver.quizzes.quiz_generator import QuizGenerator
+from src.app.services.solver.quizzes.quiz_generator_adapter import QuizGeneratorAdapter
+from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier
+from tests.support.fakes.llm.llm_client import FakeLLMClient
 from tests.support.fakes.notifications.service import FakeDocumentNotifications
 from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 from tests.support.fakes.repositories.widgets import FakeWidgetUsageRepository
@@ -91,6 +100,7 @@ async def _harness(
     widget_delays: dict[str, float] | None = None,
     directives: Sequence[MainPassDirective] | None = None,
     widget_resolver: FakeWidgetResolver | None = None,
+    quiz_generator: QuizGeneratorPort | None = None,
     notifier: FakeProgressNotifier | None = None,
     main_pass_error: BaseException | None = None,
     assembler: PageAssemblerPort | None = None,
@@ -130,7 +140,7 @@ async def _harness(
             errors=widget_errors,
             delays=widget_delays,
         ),
-        quiz_generator=FakeQuizGenerator(quiz_outcomes or {}, errors=quiz_errors),
+        quiz_generator=quiz_generator or FakeQuizGenerator(quiz_outcomes or {}, errors=quiz_errors),
         page_assembler=assembler or FakePageAssembler(),
         publisher=publisher_factory(parts)
         if publisher_factory is not None
@@ -366,6 +376,42 @@ async def test_dropped_quiz_is_removed_from_the_page() -> None:
     assert isinstance(markdown, str) and "::quiz" not in markdown
     assert quizzes == []
     assert answer_keys == {}
+
+
+async def test_part_publishes_and_records_usage_when_quiz_is_truncated(caplog: pytest.LogCaptureFixture) -> None:
+    usage = TokenUsage(100, 25, 4, 2)
+    fake_llm = FakeLLMClient(structured=[LLMOutputTruncatedError(usage=usage)])
+    llm = InstrumentedLLMClient(client=fake_llm, logger=getLogger("grasp.llm"))
+    generator = QuizGeneratorAdapter(
+        QuizGenerator(
+            llm=llm,
+            verifier=QuizVerifier(llm=llm),
+            decision_log=DecisionLog(metrics=RecordingMetricsCollector()),
+        )
+    )
+    case = await build_recovery(PartStatus.QUEUED, 0)
+    harness = await _harness(
+        case,
+        widget_outcomes={"w1": ready_widget(widget_directive("w1"))},
+        quiz_generator=generator,
+        assembler=PageAssembler(),
+    )
+
+    with caplog.at_level("INFO", logger="grasp.decisions"):
+        await harness.pipeline.process(case.part.id)
+
+    part = await harness.parts.get(case.part.id)
+    assert part is not None and part.status is PartStatus.PUBLISHED
+    assert part.content is not None and part.content["quizzes"] == []
+    quiz_event = next(record for record in caplog.records if getattr(record, "event", None) == "quiz.check")
+    assert quiz_event.__dict__["outcome"] == "dropped"
+    summary = next(record for record in caplog.records if getattr(record, "event", None) == "part.summary")
+    assert summary.__dict__["usage_by_model"]["quiz_gen"][fake_llm.model_name] == {
+        "input": 100,
+        "output": 25,
+        "cache_read": 4,
+        "cache_write": 2,
+    }
 
 
 async def test_declined_publish_reports_no_ready_event() -> None:

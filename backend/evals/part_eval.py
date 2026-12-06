@@ -208,6 +208,7 @@ async def prepare_run(container: EvalContainer, args: argparse.Namespace) -> Pre
         split=args.split,
         chapters=split[args.split],
         no_cache=args.no_cache,
+        synth_enabled=container.solver_settings.synth_enabled,
         split_target_tokens=EVAL_SPLIT_LIMITS.target,
         split_max_tokens=EVAL_SPLIT_LIMITS.maximum,
         max_widgets_per_part=max_widgets,
