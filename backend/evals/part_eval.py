@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import hashlib
 import logging
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from random import Random
@@ -278,6 +279,11 @@ def write_part_report(
     missing_failed_usage = sum(client.failed_calls_without_usage for client in clients if client is not None)
     header["cost_measurement_complete"] = missing_failed_usage == 0
     header["failed_calls_without_usage"] = missing_failed_usage
+    cache_hits: Counter[str] = Counter()
+    for client in clients:
+        if client is not None:
+            cache_hits.update(client.hits_by_purpose)
+    header["cache_hits_by_purpose"] = dict(cache_hits)
     header["widget_measurement_complete"] = not any(result.remaining for result in measurements.pending.values())
     sections = [
         table(
