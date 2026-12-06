@@ -46,8 +46,8 @@ async def test_quiz_verify_reuses_the_cache_after_reprovisioning(tmp_path: Path)
         explanation="A follows from the material.",
         options=[
             Option(id="a", text="A"),
-            Option(id="b", text="B", why_wrong="Wrong inference"),
-            Option(id="c", text="C", why_wrong="Wrong premise"),
+            Option(id="b", text="B", why_wrong="The source does not support this inference."),
+            Option(id="c", text="C", why_wrong="This premise contradicts the source."),
         ],
         correct_id="a",
     )
