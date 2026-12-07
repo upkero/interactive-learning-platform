@@ -536,6 +536,7 @@ jobs:
     concurrency:
       group: ilp-production
       cancel-in-progress: false
+      queue: max
     steps:
       - name: Deploy published images
         env:

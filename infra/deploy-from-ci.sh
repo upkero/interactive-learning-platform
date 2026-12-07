@@ -41,18 +41,37 @@ previous=''
 if [[ -f "$root/active-sha" ]]; then
     read -r previous < "$root/active-sha"
 fi
-git checkout --detach "$sha"
+# Configs bind-mounted into non-root containers must be readable there.
+(umask 022; git checkout --detach "$sha")
 compose=(docker compose --env-file backend/.env -f infra/compose.yml -f infra/compose.prod.yml -f infra/compose.vps.yml)
 
 # Pull first. A registry error should never interrupt a running release.
 "${compose[@]}" config --quiet
 "${compose[@]}" pull
 
-database=$(docker ps --filter label=com.docker.compose.project=grasp \
+database=$(docker ps --all --filter label=com.docker.compose.project=grasp \
     --filter label=com.docker.compose.service=db --format '{{.ID}}')
+if [[ -z "$database" ]] && { [[ -n "$previous" ]] || docker volume inspect grasp_pgdata >/dev/null 2>&1; }; then
+    echo 'Existing PostgreSQL data has no database container. Restore the database service before deployment.' >&2
+    exit 1
+fi
 if [[ -n "$database" && "$previous" != "$sha" ]]; then
+    if [[ $(docker inspect --format '{{.State.Running}}' "$database") != true ]]; then
+        # Start the existing image so its data is backed up before Compose can replace it.
+        docker start "$database" >/dev/null
+    fi
+    for attempt in {1..20}; do
+        if timeout 4 docker exec "$database" sh -ec 'exec pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; then
+            break
+        fi
+        if (( attempt == 20 )); then
+            echo 'PostgreSQL did not come up for the pre-deployment backup.' >&2
+            exit 1
+        fi
+        sleep 2
+    done
     backup=$(mktemp --suffix=.dump "$root/backups/pre-deploy.XXXXXXXX")
-    if ! docker exec "$database" sh -ec 'exec pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup" ||
+    if ! timeout 300 docker exec "$database" sh -ec 'exec pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup" ||
        [[ ! -s "$backup" ]]; then
         rm -f -- "$backup"
         echo 'PostgreSQL backup failed; stopping before migrations.' >&2
@@ -89,6 +108,13 @@ for url in https://ilp.upkero.com/en/login https://files.ilp.upkero.com/minio/he
     curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
         --retry-delay 4 --max-time 10 --output /dev/null "$url"
 done
+
+api_status=$(curl --silent --show-error --retry 5 --retry-all-errors --retry-delay 4 \
+    --max-time 10 --output /dev/null --write-out '%{http_code}' https://ilp.upkero.com/api/v1/me)
+if [[ "$api_status" != 401 ]]; then
+    echo "Expected HTTP 401 from the public API without a session, got $api_status." >&2
+    exit 1
+fi
 
 printf '%s\n' "$sha" > "$root/active-sha.new"
 mv -f -- "$root/active-sha.new" "$root/active-sha"
