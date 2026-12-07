@@ -526,6 +526,35 @@ jobs:
           push: ${{ github.ref == 'refs/heads/main' }}
           tags: ghcr.io/${{ github.repository }}/${{ matrix.service }}:${{ github.sha }}
 
+  deploy-production:
+    needs: [images, e2e, storybook]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions: {}
+    timeout-minutes: 30
+    concurrency:
+      group: ilp-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy published images
+        env:
+          ILP_DEPLOY_HOST: ${{ vars.ILP_DEPLOY_HOST }}
+          ILP_DEPLOY_KEY: ${{ secrets.ILP_DEPLOY_KEY }}
+          ILP_DEPLOY_KNOWN_HOSTS: ${{ secrets.ILP_DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "${ILP_DEPLOY_KEY:?Missing production SSH key}" > "$ssh_dir/key"
+          printf '%s\n' "${ILP_DEPLOY_KNOWN_HOSTS:?Missing production host key}" > "$ssh_dir/known_hosts"
+          ssh -i "$ssh_dir/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "deploy@${ILP_DEPLOY_HOST:?Missing production host}" "deploy $GITHUB_SHA"
+
   # ---------------------------------------------------------------------------
   # 5. End-to-end learning flow
   # ---------------------------------------------------------------------------
