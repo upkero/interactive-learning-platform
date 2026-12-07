@@ -8,6 +8,30 @@ network `upkero_grasp_edge`. Point `ilp.upkero.com`, `files.ilp.upkero.com` and
 names to the Grasp Nginx gateway at `grasp-gateway:80`. Grafana stays on the
 Grasp network.
 
+### Automatic production deployment
+
+The CI job `deploy-production` runs for pushes to `main` after the four
+images have been published and the end-to-end checks pass. The `production`
+GitHub environment is restricted to `main`. It supplies `ILP_DEPLOY_HOST`,
+`ILP_DEPLOY_KEY` and `ILP_DEPLOY_KNOWN_HOSTS`.
+
+The VPS uses a dedicated forced-command SSH key and
+`/home/deploy/upkero/ilp/deploy-from-ci`, installed from
+`infra/deploy-from-ci.sh` outside the checkout. The command accepts only
+`deploy <main-sha>`. It serializes deployments and checks the XFS mount before
+pulling and starting containers. PostgreSQL backups from upgrades are stored
+in `/home/deploy/upkero/ilp/backups/`. The `active-sha` file is written only
+after the API, worker and public routes pass their checks. A failed migration
+or health check needs operator review before retrying or rolling back.
+
+The VPS checkout links its ignored `backend/.env` and
+`infra/license/minio.license` to protected files kept outside the checkout.
+Production uses `SOLVER_PIPELINE=real`, secure cookies, and external LLM
+credentials. Follow the staged JSON v2 instructions below when enabling
+generated widgets.
+
+### Manual deployment and checks
+
 Prepare GHCR access, the MinIO license and its [XFS data directory](../docs/minio-xfs.md).
 Use these domain settings in the existing `backend/.env`:
 
