@@ -1,5 +1,7 @@
+import asyncio
 from dataclasses import replace
 from pathlib import Path
+from typing import Never
 
 import pytest
 from pydantic import BaseModel
@@ -8,6 +10,8 @@ from evals.datasets_io import MANIFEST, MIN_GOLD_INTENTS
 from evals.part_eval import plan_parts, stable_part_id
 from evals.usage_recording import UsageRecordingLLMClient
 from src.app.contracts.documents.part_plan import PartPlan
+from src.app.contracts.llm.llm_message import LLMMessage
+from src.app.contracts.llm.llm_request import LLMRequest
 from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.contracts.pipeline import quiz_key
 from src.app.core.settings.solver import SolverSettings
@@ -70,3 +74,30 @@ async def test_quiz_verify_reuses_the_cache_after_reprovisioning(tmp_path: Path)
     assert repeat.hits_by_purpose == {"quiz_verify": 1}
     assert replayed.value == original.value
     assert replayed.usage == original.usage == usage
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_started_llm_call_cancelled_with_unknown_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def wait_for_response(request: LLMRequest, schema: type[VerifierAnswer]) -> Never:
+        started.set()
+        await release.wait()
+        raise AssertionError("The provider call should have been cancelled.")
+
+    inner = FakeLLMClient()
+    monkeypatch.setattr(inner, "complete_structured", wait_for_response)
+    client = UsageRecordingLLMClient(inner, tmp_path, enabled=enabled, namespace="test")
+    request = LLMRequest(purpose="quiz_verify", messages=(LLMMessage(role="user", content="test"),), max_tokens=50)
+    task = asyncio.create_task(client.complete_structured(request, VerifierAnswer))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert client.cancelled_llm_calls == 1
+    assert client.failed_calls_without_usage == 1
+    assert client.calls_without_usage == 0

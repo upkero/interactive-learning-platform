@@ -44,9 +44,9 @@ def test_rerank_preserves_vector_tail_and_threshold_is_inclusive() -> None:
 
 def test_part_metrics_count_judged_widgets_and_partition_cost() -> None:
     events: list[DecisionEvent] = [
-        JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", attempt=1, accepted=False),
-        JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", attempt=2, accepted=True),
-        JudgeEvent(event="judge.verdict", part_id="p2", widget_ref="w1", attempt=1, accepted=True),
+        JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", synthesis_id="s1", attempt=1, accepted=False),
+        JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", synthesis_id="s1", attempt=2, accepted=True),
+        JudgeEvent(event="judge.verdict", part_id="p2", widget_ref="w1", synthesis_id="s2", attempt=1, accepted=True),
         QuizEvent(event="quiz.check", part_id="p1", type="single", outcome="dropped"),
         QuizEvent(event="quiz.check", part_id="p2", type="single", outcome="rewritten"),
         ResolverEvent(event="resolver.decision", part_id="p1", decision="generated"),
@@ -69,7 +69,7 @@ def test_part_metrics_count_judged_widgets_and_partition_cost() -> None:
             "rerank": {"example": {"input": 10}},
         },
     )
-    pending = PendingMetrics(1, 1, 0, 3, {"judge": {"example": {"output": 2}}})
+    pending = PendingMetrics(1, 1, 0, 0, 3, {"judge": {"example": {"output": 2}}})
     report = summarize_parts(
         [*events, part],
         {"example": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}},
@@ -79,7 +79,13 @@ def test_part_metrics_count_judged_widgets_and_partition_cost() -> None:
     assert row["cost_usd"] == pytest.approx((3000 + 7500 + 6 + 112.5 + 150 + 150 + 30 + 30) / 1_000_000)
     assert row["time_to_publish_s"] == 12
     assert row["duration_s"] == 15
-    assert report["pending_widgets"] == {"initially_pending": 1, "finalized": 1, "remaining": 0}
+    assert report["pending_widgets"] == {
+        "initially_pending": 1,
+        "finalized": 1,
+        "ready": 1,
+        "fallback": 0,
+        "remaining": 0,
+    }
     assert sum(row["cost_by_stage_usd"].values()) == row["cost_usd"]
     assert sum(report["stage_share_of_total_cost"].values()) == pytest.approx(1)
 

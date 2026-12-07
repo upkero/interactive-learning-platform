@@ -80,7 +80,9 @@ class DecisionLog:
             },
         )
 
-    def judge_verdict(self, *, widget_ref: str, attempt: int, accepted: bool, issues: list[str]) -> None:
+    def judge_verdict(
+        self, *, widget_ref: str, synthesis_id: str, attempt: int, accepted: bool, issues: list[str]
+    ) -> None:
         self._metrics.increment_counter(
             "judge.verdicts", labels={"accepted": str(accepted).lower(), "attempt": str(attempt)}
         )
@@ -89,6 +91,7 @@ class DecisionLog:
             extra={
                 "event": "judge.verdict",
                 "widget_ref": widget_ref,
+                "synthesis_id": synthesis_id,
                 "attempt": attempt,
                 "accepted": accepted,
                 "issues": issues[:10],

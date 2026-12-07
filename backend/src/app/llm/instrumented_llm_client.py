@@ -138,10 +138,6 @@ class InstrumentedLLMClient(LLMClient):
         try:
             response = await self._client.complete_structured(request, schema)
         except Exception as exc:
-            if isinstance(exc, LLMError) and exc.usage is not None:
-                self._record_usage(exc.usage, purpose=request.purpose)
-                if (tracker := get_usage_tracker()) is not None:
-                    tracker.add(purpose=request.purpose, model=self.model_name, usage=exc.usage)
             self._handle_failure(exc, started_at=started_at, purpose=request.purpose)
 
         duration = self._observe_duration(started_at=started_at, outcome="success", purpose=request.purpose)
@@ -177,6 +173,10 @@ class InstrumentedLLMClient(LLMClient):
         purpose: str,
     ) -> NoReturn:
         """Observe metrics and log the failure; always re-raises ``exc``."""
+        if isinstance(exc, LLMError) and exc.usage is not None:
+            self._record_usage(exc.usage, purpose=purpose)
+            if (tracker := get_usage_tracker()) is not None:
+                tracker.add(purpose=purpose, model=self.model_name, usage=exc.usage)
         for exc_type, outcome, level in _ERROR_HANDLERS:
             if isinstance(exc, exc_type):
                 duration = self._observe_duration(started_at=started_at, outcome=outcome, purpose=purpose)

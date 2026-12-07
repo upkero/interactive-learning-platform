@@ -113,24 +113,27 @@ class OpenAICompatibleLLMClient(LLMClient):
         except OpenAIError as exc:
             raise LLMGenerationError("LLM provider request failed.") from exc
 
-        choice = self._first_choice(completion)
+        usage = self._token_usage(completion.usage)
+        choice = self._first_choice(completion, usage)
         # Same stop semantics as ClaudeClient: refusal is a generation
         # failure, a length-cut reply is a deterministic truncation (a retry
         # with the same max_tokens would fail the same way).
         if choice.message.refusal:
-            raise LLMGenerationError(f"Model refused the request: {choice.message.refusal}")
+            raise LLMGenerationError(f"Model refused the request: {choice.message.refusal}", usage=usage)
         if choice.finish_reason == "length":
-            raise LLMOutputTruncatedError("OpenAI-compatible provider cut the output off (finish_reason=length).")
+            raise LLMOutputTruncatedError(
+                "OpenAI-compatible provider cut the output off (finish_reason=length).", usage=usage
+            )
         content = choice.message.content
         if content is None:
-            raise LLMSchemaError("Model returned no parsed output.")
+            raise LLMSchemaError("Model returned no parsed output.", usage=usage)
 
         try:
             value = schema.model_validate_json(content)
         except ValidationError as exc:
-            raise LLMSchemaError(str(exc), raw_output=content) from exc
+            raise LLMSchemaError(str(exc), raw_output=content, usage=usage) from exc
 
-        return StructuredResponse(value=value, usage=self._token_usage(completion.usage))
+        return StructuredResponse(value=value, usage=usage)
 
     async def ping(self) -> bool:
         try:
@@ -188,24 +191,25 @@ class OpenAICompatibleLLMClient(LLMClient):
         return parts
 
     def _build_response(self, completion: ChatCompletion) -> LLMResponse:
-        choice = self._first_choice(completion)
+        usage = self._token_usage(completion.usage)
+        choice = self._first_choice(completion, usage)
         content = choice.message.content
         if content is None:
-            raise LLMGenerationError("LLM provider returned empty message content.")
+            raise LLMGenerationError("LLM provider returned empty message content.", usage=usage)
 
         return LLMResponse(
             content=content,
             model=completion.model,
             finish_reason=choice.finish_reason,
-            usage=self._token_usage(completion.usage),
+            usage=usage,
             metadata=self._metadata(completion),
         )
 
     @staticmethod
-    def _first_choice(completion: ChatCompletion) -> Choice:
+    def _first_choice(completion: ChatCompletion, usage: TokenUsage | None) -> Choice:
         choices = completion.choices
         if not choices:
-            raise LLMGenerationError("LLM provider returned no choices.")
+            raise LLMGenerationError("LLM provider returned no choices.", usage=usage)
         return choices[0]
 
     @staticmethod

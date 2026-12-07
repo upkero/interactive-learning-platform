@@ -55,13 +55,13 @@ def distribution(values: Sequence[float]) -> dict[str, int | float | None]:
 
 
 def decision_metrics(events: Sequence[DecisionEvent]) -> dict[str, Any]:
-    attempts: dict[tuple[str, str], list[int]] = {}
+    attempts: dict[str, list[int]] = {}
     quizzes: Counter[str] = Counter()
     dropped: Counter[str] = Counter()
     decisions = dict.fromkeys(("reused", "configured", "generated", "fallback"), 0)
     for row in events:
         if isinstance(row, JudgeEvent):
-            accepted = attempts.setdefault((row.part_id, row.widget_ref), [])
+            accepted = attempts.setdefault(row.synthesis_id, [])
             if row.accepted:
                 accepted.append(row.attempt)
         elif isinstance(row, QuizEvent):
@@ -93,10 +93,15 @@ def decision_metrics(events: Sequence[DecisionEvent]) -> dict[str, Any]:
 @dataclass(frozen=True, slots=True)
 class PendingMetrics:
     initially_pending: int
-    finalized: int
+    ready: int
+    fallback: int
     remaining: int
     seconds: float
     usage_by_model: UsageByModel
+
+    @property
+    def finalized(self) -> int:
+        return self.ready + self.fallback
 
 
 def merge_usage(*sources: UsageByModel) -> UsageByModel:
@@ -150,6 +155,8 @@ def summarize_parts(
                 "duration_s": row.duration_s + (deferred.seconds if deferred else 0.0),
                 "initially_pending_widgets": deferred.initially_pending if deferred else 0,
                 "finalized_pending_widgets": deferred.finalized if deferred else 0,
+                "ready_pending_widgets": deferred.ready if deferred else 0,
+                "fallback_pending_widgets": deferred.fallback if deferred else 0,
                 "remaining_pending_widgets": deferred.remaining if deferred else 0,
                 "cost_usd": total,
                 "cost_by_stage_usd": by_stage,
@@ -166,6 +173,8 @@ def summarize_parts(
         "pending_widgets": {
             "initially_pending": sum(result.initially_pending for result in pending.values()),
             "finalized": sum(result.finalized for result in pending.values()),
+            "ready": sum(result.ready for result in pending.values()),
+            "fallback": sum(result.fallback for result in pending.values()),
             "remaining": sum(result.remaining for result in pending.values()),
         },
         "stage_duration_s": {stage: distribution(values) for stage, values in stage_duration.items()},

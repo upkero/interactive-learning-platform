@@ -12,6 +12,9 @@ from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from evals.decision_events import PartSummaryEvent
+from evals.metrics import summarize_parts
+from evals.part_eval import finish_pending
 from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_draft import PartDraft
 from src.app.contracts.documents.statuses import PartStatus, SourceType
@@ -304,6 +307,45 @@ async def test_pending_slot_survives_a_failing_retry(
         assert rows[0].status == UsageStatus.PENDING.value
         assert rows[0].params is not None
         assert rows[0].params["attempts"] == 1
+
+
+@pytest.mark.parametrize("status", [UsageStatus.READY, UsageStatus.FALLBACK])
+async def test_eval_reports_the_saved_outcome_of_a_pending_slot(
+    session_factory: async_sessionmaker[AsyncSession],
+    container: ApplicationContainer,
+    monkeypatch: pytest.MonkeyPatch,
+    status: UsageStatus,
+) -> None:
+    ledger = container.quota_ledger
+    user_id, document_id, part_id = await _chain(session_factory)
+    async with session_factory() as session, session.begin():
+        await ledger.reserve(session, user_id=user_id, document_id=document_id, parts=1)
+    await _publish_with_pending(session_factory, ledger, part_id)
+    if status is UsageStatus.READY:
+        widget_id = await _widget(session_factory)
+        resolver = FakeWidgetResolver({"w2": ready_widget(widget_directive("w2"), widget_id=widget_id)})
+    else:
+        resolver = FakeWidgetResolver(delays={"w2": 5.0})
+    finisher = _finisher(session_factory, resolver, FakeProgressNotifier(), deadline_seconds=1)
+    monkeypatch.setattr(container, "pending_widget_finisher", finisher)
+
+    deferred = await finish_pending(container, part_id)
+
+    assert deferred is not None
+    async with session_factory() as session:
+        saved = await session.scalar(select(WidgetUsage.status).where(WidgetUsage.part_id == part_id))
+    assert saved == status.value
+    summary = PartSummaryEvent(
+        event="part.summary", part_id=str(part_id), duration_s=1, stage_durations={}, usage_by_model={}
+    )
+    report = summarize_parts([summary], {}, {str(part_id): deferred})
+    assert report["pending_widgets"] == {
+        "initially_pending": 1,
+        "finalized": 1,
+        "ready": int(saved == UsageStatus.READY.value),
+        "fallback": int(saved == UsageStatus.FALLBACK.value),
+        "remaining": 0,
+    }
 
 
 class _ConcurrentContextLoader:

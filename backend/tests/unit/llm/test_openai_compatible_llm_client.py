@@ -283,8 +283,9 @@ async def test_structured_broken_json_raises_schema_error() -> None:
     captured: list[httpx2.Request] = []
     client, _ = _client(_replaying(httpx2.Response(200, json=_completion_response(content="not json")), captured))
 
-    with pytest.raises(LLMSchemaError):
+    with pytest.raises(LLMSchemaError) as error:
         await client.complete_structured(_request(), _Draft)
+    assert error.value.usage == TokenUsage(input_tokens=8, output_tokens=5, cache_read_input_tokens=2)
 
 
 async def test_structured_empty_content_raises_schema_error() -> None:
@@ -333,8 +334,9 @@ async def test_structured_length_cut_raises_truncated_error() -> None:
     body = _completion_response(content='{"title": "unclosed', finish_reason="length")
     client, _ = _client(_replaying(httpx2.Response(200, json=body), captured))
 
-    with pytest.raises(LLMOutputTruncatedError, match="length"):
+    with pytest.raises(LLMOutputTruncatedError, match="length") as error:
         await client.complete_structured(_request(), _Draft)
+    assert error.value.usage == TokenUsage(input_tokens=8, output_tokens=5, cache_read_input_tokens=2)
 
 
 async def test_structured_refusal_raises_generation_error() -> None:
@@ -343,8 +345,9 @@ async def test_structured_refusal_raises_generation_error() -> None:
     body["choices"][0]["message"]["refusal"] = "I cannot help with that."
     client, _ = _client(_replaying(httpx2.Response(200, json=body), captured))
 
-    with pytest.raises(LLMGenerationError):
+    with pytest.raises(LLMGenerationError) as error:
         await client.complete_structured(_request(), _Draft)
+    assert error.value.usage == TokenUsage(input_tokens=8, output_tokens=5, cache_read_input_tokens=2)
 
 
 async def test_plain_complete_returns_usage_mapping() -> None:

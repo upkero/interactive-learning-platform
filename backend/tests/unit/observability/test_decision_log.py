@@ -21,7 +21,7 @@ def test_decision_log_writes_events_and_metrics(caplog: pytest.LogCaptureFixture
             reason="close match",
             duration_ms=12,
         )
-        decisions.judge_verdict(widget_ref="w-1", attempt=1, accepted=True, issues=[])
+        decisions.judge_verdict(widget_ref="w-1", synthesis_id="run-1", attempt=1, accepted=True, issues=[])
         decisions.quiz_check(
             quiz_key="quiz-1", quiz_type="single_choice", outcome="kept", reason="valid", prompt_version="quiz-test"
         )
@@ -36,6 +36,7 @@ def test_decision_log_writes_events_and_metrics(caplog: pytest.LogCaptureFixture
         "library.merge",
     ]
     assert "resolver.decisions" in metrics.counters
+    assert caplog.records[1].__dict__["synthesis_id"] == "run-1"
     assert "judge.verdicts" in metrics.counters
     assert "quiz.generated" in metrics.counters
     assert "widgets.excluded" in metrics.counters
@@ -59,6 +60,8 @@ def test_decision_fields_are_bounded(caplog: pytest.LogCaptureFixture) -> None:
         decisions.resolver_decision(
             directive_ref="d", decision="fallback", widget_id=None, candidates=[], reason="x" * 600, duration_ms=1
         )
-        decisions.judge_verdict(widget_ref="w", attempt=2, accepted=False, issues=[str(i) for i in range(20)])
+        decisions.judge_verdict(
+            widget_ref="w", synthesis_id="run-2", attempt=2, accepted=False, issues=[str(i) for i in range(20)]
+        )
     assert len(caplog.records[0].__dict__["reason"]) == 500
     assert len(caplog.records[1].__dict__["issues"]) == 10

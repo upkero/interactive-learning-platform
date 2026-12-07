@@ -27,9 +27,16 @@ def test_search_metrics() -> None:
     }
 
 
-def test_part_metrics_count_attempts_per_part_and_widget() -> None:
+def test_part_metrics_count_attempts_per_synthesis() -> None:
     def verdict(part: str, attempt: int, accepted: bool) -> JudgeEvent:
-        return JudgeEvent(event="judge.verdict", part_id=part, widget_ref="widget1", attempt=attempt, accepted=accepted)
+        return JudgeEvent(
+            event="judge.verdict",
+            part_id=part,
+            widget_ref="widget1",
+            synthesis_id=part,
+            attempt=attempt,
+            accepted=accepted,
+        )
 
     metrics = decision_metrics(
         [
@@ -56,4 +63,19 @@ def test_judge_rates_without_verdicts_are_unmeasured() -> None:
         "syntheses_with_verdict": 0,
         "accepted_first": None,
         "accepted_by_three": None,
+    }
+
+
+def test_pending_retry_has_its_own_synthesis_for_the_same_slot() -> None:
+    initial = JudgeEvent(
+        event="judge.verdict", part_id="part", widget_ref="w1", synthesis_id="initial", attempt=1, accepted=False
+    )
+    retry = JudgeEvent(
+        event="judge.verdict", part_id="part", widget_ref="w1", synthesis_id="retry", attempt=1, accepted=True
+    )
+
+    assert decision_metrics([initial, retry])["judge"] == {
+        "syntheses_with_verdict": 2,
+        "accepted_first": 0.5,
+        "accepted_by_three": 0.5,
     }

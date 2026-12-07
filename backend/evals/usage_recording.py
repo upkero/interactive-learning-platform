@@ -5,7 +5,8 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -36,6 +37,7 @@ class UsageRecordingLLMClient(LLMClient):
         self.hits_by_purpose: Counter[str] = Counter()
         self.calls_without_usage = 0
         self.failed_calls_without_usage = 0
+        self.cancelled_llm_calls = 0
 
     @property
     def model_name(self) -> str:
@@ -46,18 +48,28 @@ class UsageRecordingLLMClient(LLMClient):
         return self.inner.provider_name
 
     async def complete(self, messages: Sequence[LLMMessage]) -> LLMResponse:
-        response = await self.inner.complete(messages)
+        with self._track_failed_call():
+            response = await self.inner.complete(messages)
         self.calls_without_usage += int(response.usage is None)
         return response
 
     async def _call_structured[T: BaseModel](self, request: LLMRequest, schema: type[T]) -> StructuredResponse[T]:
-        try:
+        with self._track_failed_call():
             response = await self.inner.complete_structured(request, schema)
+        self.calls_without_usage += int(response.usage is None)
+        return response
+
+    @contextmanager
+    def _track_failed_call(self) -> Iterator[None]:
+        try:
+            yield
+        except asyncio.CancelledError:
+            self.cancelled_llm_calls += 1
+            self.failed_calls_without_usage += 1
+            raise
         except LLMError as exc:
             self.failed_calls_without_usage += int(exc.usage is None)
             raise
-        self.calls_without_usage += int(response.usage is None)
-        return response
 
     async def complete_structured[T: BaseModel](self, request: LLMRequest, schema: type[T]) -> StructuredResponse[T]:
         if not self.enabled:

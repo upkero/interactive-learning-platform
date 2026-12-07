@@ -22,8 +22,10 @@ from evals.metrics import PendingMetrics, summarize_parts
 from evals.report import digest, metadata, table, write_report
 from evals.runtime import EvalContainer
 from evals.usage_recording import load_prices
+from src.app.bootstrap.container import ApplicationContainer
 from src.app.contracts.documents.part_plan import PartPlan
 from src.app.contracts.documents.topic_node import TopicNode
+from src.app.contracts.widgets import UsageStatus
 from src.app.core.log_context import bind_log_context, get_log_context
 from src.app.ingest.part_planner import DocumentPartPlanner
 from src.app.ingest.splitting import SplitLimits
@@ -33,6 +35,7 @@ from src.app.models.document import Document
 from src.app.models.document_part import DocumentPart
 from src.app.models.user import User
 from src.app.models.widget import Widget
+from src.app.models.widget_usage import WidgetUsage
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
 from src.app.repositories.widget_usage_repository import WidgetUsageRepository
 
@@ -141,7 +144,7 @@ async def provision(
         return [(f"{chapter.chapter.id}/{plan.index}", row.id) for plan, row in zip(chapter.plans, parts, strict=True)]
 
 
-async def finish_pending(container: EvalContainer, part_id: UUID) -> PendingMetrics | None:
+async def finish_pending(container: ApplicationContainer, part_id: UUID) -> PendingMetrics | None:
     async with container.session_factory() as session:
         pending = await WidgetUsageRepository(session).list_pending(part_id)
     if not pending:
@@ -155,9 +158,21 @@ async def finish_pending(container: EvalContainer, part_id: UUID) -> PendingMetr
             if outcome.pending == 0:
                 break
     async with container.session_factory() as session:
-        remaining = len(await WidgetUsageRepository(session).list_pending(part_id))
+        statuses = await session.scalars(
+            select(WidgetUsage.status).where(WidgetUsage.id.in_([row.id for row in pending]))
+        )
+        counts = Counter(statuses)
+    if sum(counts.values()) != len(pending):
+        raise ValueError(f"Some pending widget usages disappeared for part {part_id}.")
     summary = tracker.summary()
-    return PendingMetrics(len(pending), len(pending) - remaining, remaining, summary.duration_s, summary.usage_by_model)
+    return PendingMetrics(
+        initially_pending=len(pending),
+        ready=counts[UsageStatus.READY.value],
+        fallback=counts[UsageStatus.FALLBACK.value],
+        remaining=counts[UsageStatus.PENDING.value],
+        seconds=summary.duration_s,
+        usage_by_model=summary.usage_by_model,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,6 +294,7 @@ def write_part_report(
     missing_failed_usage = sum(client.failed_calls_without_usage for client in clients if client is not None)
     header["cost_measurement_complete"] = missing_failed_usage == 0
     header["failed_calls_without_usage"] = missing_failed_usage
+    header["cancelled_llm_calls"] = sum(client.cancelled_llm_calls for client in clients if client is not None)
     cache_hits: Counter[str] = Counter()
     for client in clients:
         if client is not None:
@@ -319,7 +335,7 @@ def write_part_report(
             [[key, row["generated"], row["dropped"], row["dropped_rate"]] for key, row in results["quiz"].items()],
         ),
         table(
-            ["Resolver", "Count", "Share"],
+            ["Resolver decision event", "Count", "Share"],
             [[key, value, results["resolver_share"][key]] for key, value in results["resolver"].items()],
         ),
         table(

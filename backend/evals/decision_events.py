@@ -9,6 +9,7 @@ class JudgeEvent(BaseModel):
     event: Literal["judge.verdict"]
     part_id: str
     widget_ref: str
+    synthesis_id: str
     attempt: int
     accepted: bool
 

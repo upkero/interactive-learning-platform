@@ -123,6 +123,7 @@ async def run(args: argparse.Namespace) -> None:
             search_max_distance=search_max_distance,
             sweep_thresholds=list(thresholds),
             failed_calls_without_usage=container.cheap_llm.failed_calls_without_usage,
+            cancelled_llm_calls=container.cheap_llm.cancelled_llm_calls,
             cost_measurement_complete=container.cheap_llm.failed_calls_without_usage == 0,
         )
         errors_by_variant = {"vector_only": worst_errors(cases, vector), "vector_rerank": worst_errors(cases, reranked)}
