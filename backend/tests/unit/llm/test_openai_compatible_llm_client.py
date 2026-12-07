@@ -25,11 +25,12 @@ from src.app.contracts.llm.llm_request import LLMRequest
 from src.app.contracts.llm.system_block import SystemBlock
 from src.app.contracts.llm.text_part import TextPart
 from src.app.contracts.llm.token_usage import TokenUsage
-from src.app.contracts.solver.main_pass import MainPassDirective
+from src.app.contracts.solver.main_pass import MainPassDirective, MainPassInput, ReaderProfile
 from src.app.contracts.solver.valid_config import ValidConfig
 from src.app.contracts.solver.widget_candidate import WidgetCandidate
 from src.app.contracts.widgets import PrimitiveRecord, WidgetKind
 from src.app.core.settings.llm import CheapLLMSettings, CodeDescriptionLLMSettings, LLMSettings
+from src.app.core.settings.solver import SolverSettings
 from src.app.exceptions.llm import (
     LLMGenerationError,
     LLMOutputTruncatedError,
@@ -43,6 +44,9 @@ from src.app.llm.openai_compatible_llm_client import OpenAICompatibleLLMClient
 from src.app.llm.structured import call_structured
 from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
 from src.app.services.solver.codegen.schemas import GeneratedWidget
+from src.app.services.solver.main_pass.directive_parser import check_draft
+from src.app.services.solver.main_pass.directives import PageDraft
+from src.app.services.solver.main_pass.prompts import build_main_pass_request
 from src.app.services.solver.quizzes.quiz_verifier import QuizVerifier, SolverAnswer
 from src.app.services.solver.quizzes.schemas import NumericQuiz, Step
 from src.app.services.solver.resolver.llm_outputs import RerankVerdict, WidgetDescriptionDraft
@@ -561,3 +565,65 @@ async def test_container_routes_only_code_description_to_configured_vision_model
     }
     assert len(clients) == (2 if vision_model else 1)
     assert all(client.is_closed for client in clients)
+
+
+@pytest.fixture
+def offline_main_pass_case() -> tuple[str, str]:
+    backend = Path(__file__).resolve().parents[3]
+    chapter = (backend / "evals/corpus/chapters/net-01.md").read_text(encoding="utf-8")
+    source = chapter.split("### Основные принципы", 1)[1].split("### Уровни модели OSI", 1)[0].strip()
+    answer = (backend / "tests/support/fixtures/main_pass/net_01_offline.json").read_text(encoding="utf-8")
+    return source, answer
+
+
+async def test_main_pass_replays_locally_authored_answer(offline_main_pass_case: tuple[str, str]) -> None:
+    source, answer = offline_main_pass_case
+    settings = SolverSettings(_env_file=None)
+    request = build_main_pass_request(
+        MainPassInput(
+            document_id=uuid4(),
+            part_id=uuid4(),
+            document_title="Сетевая модель OSI",
+            outline=(),
+            part_title="Основные принципы",
+            part_markdown=source,
+            part_topics=("Основные принципы",),
+            profile=ReaderProfile(level="novice", goal="understand", depth="standard"),
+        ),
+        [
+            PrimitiveRecord(
+                id="lane-timeline",
+                version="1",
+                description="Shows ordered events across lanes.",
+                modes=["steps"],
+                params_schema={},
+                updated_at=now(),
+            )
+        ],
+        settings,
+    )
+    captured: list[httpx2.Request] = []
+    response = httpx2.Response(200, json=_completion_response(content=answer))
+    client, _ = _client(_replaying(response, captured))
+    try:
+        draft = (await client.complete_structured(request, PageDraft)).value
+    finally:
+        await client.close()
+
+    assert len(captured) == 1
+    sent = json.loads(captured[0].content)
+    assert source in sent["messages"][-1]["content"]
+    assert sent["response_format"]["type"] == "json_schema"
+    assert [directive.ref for directive in draft.directives] == ["w1", "q1"]
+    assert all(directive.source_span in source for directive in draft.directives)
+    assert (
+        check_draft(
+            draft.markdown,
+            draft.directives,
+            max_widgets=settings.max_widgets_per_part,
+            max_quizzes=settings.max_quizzes_per_part,
+            alternation=True,
+            key_terms=draft.key_terms,
+        )
+        == []
+    )
