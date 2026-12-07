@@ -55,7 +55,7 @@ if [[ -z "$database" ]] && { [[ -n "$previous" ]] || docker volume inspect grasp
     echo 'Existing PostgreSQL data has no database container. Restore the database service before deployment.' >&2
     exit 1
 fi
-if [[ -n "$database" && "$previous" != "$sha" ]]; then
+if [[ -n "$database" ]]; then
     if [[ $(docker inspect --format '{{.State.Running}}' "$database") != true ]]; then
         # Start the existing image so its data is backed up before Compose can replace it.
         docker start "$database" >/dev/null
