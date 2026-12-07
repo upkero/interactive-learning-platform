@@ -57,7 +57,7 @@ def distribution(values: Sequence[float]) -> dict[str, int | float | None]:
 def decision_metrics(events: Sequence[DecisionEvent]) -> dict[str, Any]:
     attempts: dict[str, list[int]] = {}
     quizzes: Counter[str] = Counter()
-    dropped: Counter[str] = Counter()
+    drops: dict[str, Counter[str]] = defaultdict(Counter)
     decisions = dict.fromkeys(("reused", "configured", "generated", "fallback"), 0)
     for row in events:
         if isinstance(row, JudgeEvent):
@@ -66,7 +66,8 @@ def decision_metrics(events: Sequence[DecisionEvent]) -> dict[str, Any]:
                 accepted.append(row.attempt)
         elif isinstance(row, QuizEvent):
             quizzes[row.type] += 1
-            dropped[row.type] += int(row.outcome == "dropped")
+            if row.status == "dropped":
+                drops[row.type][row.drop_reason or "unspecified"] += 1
         elif isinstance(row, ResolverEvent):
             decisions[row.decision] += 1
     return {
@@ -82,7 +83,12 @@ def decision_metrics(events: Sequence[DecisionEvent]) -> dict[str, Any]:
             ),
         },
         "quiz": {
-            kind: {"generated": n, "dropped": dropped[kind], "dropped_rate": share(dropped[kind], n)}
+            kind: {
+                "directives": n,
+                "dropped": drops[kind].total(),
+                "dropped_rate": share(drops[kind].total(), n),
+                "drop_reasons": dict(sorted(drops[kind].items())),
+            }
             for kind, n in sorted(quizzes.items())
         },
         "resolver": decisions,

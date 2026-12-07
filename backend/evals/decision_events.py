@@ -15,10 +15,12 @@ class JudgeEvent(BaseModel):
 
 
 class QuizEvent(BaseModel):
-    event: Literal["quiz.check"]
+    event: Literal["quiz.outcome"]
     part_id: str
+    directive_ref: str
     type: str
-    outcome: str
+    status: Literal["ready", "dropped"]
+    drop_reason: str | None
 
 
 class ResolverEvent(BaseModel):
@@ -39,5 +41,5 @@ class PartSummaryEvent(BaseModel):
 
 
 type DecisionEvent = JudgeEvent | QuizEvent | ResolverEvent | PartSummaryEvent
-DECISION_EVENTS = frozenset({"judge.verdict", "quiz.check", "resolver.decision", "part.summary"})
+DECISION_EVENTS = frozenset({"judge.verdict", "quiz.outcome", "resolver.decision", "part.summary"})
 DECISION_EVENT_ADAPTER: TypeAdapter[DecisionEvent] = TypeAdapter(Annotated[DecisionEvent, Field(discriminator="event")])

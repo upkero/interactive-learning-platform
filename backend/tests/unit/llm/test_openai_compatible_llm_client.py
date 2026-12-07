@@ -339,6 +339,25 @@ async def test_structured_length_cut_raises_truncated_error() -> None:
     assert error.value.usage == TokenUsage(input_tokens=8, output_tokens=5, cache_read_input_tokens=2)
 
 
+async def test_structured_length_cut_preserves_error_with_invalid_usage() -> None:
+    captured: list[httpx2.Request] = []
+    body = _completion_response(
+        content='{"title": "unclosed',
+        finish_reason="length",
+        usage={
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15,
+            "prompt_tokens_details": {"cached_tokens": 11},
+        },
+    )
+    client, _ = _client(_replaying(httpx2.Response(200, json=body), captured))
+
+    with pytest.raises(LLMOutputTruncatedError, match="length") as error:
+        await client.complete_structured(_request(), _Draft)
+    assert error.value.usage is None
+
+
 async def test_structured_refusal_raises_generation_error() -> None:
     captured: list[httpx2.Request] = []
     body = _completion_response(content=None)

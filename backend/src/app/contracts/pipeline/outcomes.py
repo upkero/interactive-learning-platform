@@ -144,6 +144,7 @@ class QuizOutcome:
     key: str | None = None
     public: Mapping[str, JsonValue] = field(default_factory=dict)
     answer: Mapping[str, JsonValue] = field(default_factory=dict)
+    drop_reason: str | None = None
 
     def to_public(self) -> dict[str, JsonValue]:
         if self.status != "ready":
@@ -173,11 +174,12 @@ class QuizOutcome:
         )
 
     @classmethod
-    def dropped(cls, *, directive_ref: str, key: str | None = None) -> "QuizOutcome":
+    def dropped(cls, *, directive_ref: str, key: str | None = None, reason: str | None = None) -> "QuizOutcome":
         return cls(
             directive_ref=directive_ref,
             status="dropped",
             key=key,
+            drop_reason=reason,
         )
 
 

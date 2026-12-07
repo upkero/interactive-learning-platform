@@ -125,6 +125,25 @@ class DecisionLog:
             },
         )
 
+    def quiz_outcome(
+        self,
+        *,
+        directive_ref: str,
+        quiz_type: str,
+        status: Literal["ready", "dropped"],
+        drop_reason: str | None,
+    ) -> None:
+        self._logger.info(
+            "Quiz directive resolved.",
+            extra={
+                "event": "quiz.outcome",
+                "directive_ref": directive_ref,
+                "type": quiz_type,
+                "status": status,
+                "drop_reason": drop_reason,
+            },
+        )
+
     def library_merge(
         self,
         *,

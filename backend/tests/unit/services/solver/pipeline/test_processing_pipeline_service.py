@@ -10,6 +10,8 @@ from uuid import UUID
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from evals.metrics import decision_metrics
+from evals.part_eval import DecisionCapture
 from src.app.contracts.documents.statuses import DocumentErrorCode, PartStatus
 from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.contracts.pipeline.outcomes import QuizOutcome, WidgetOutcome
@@ -20,7 +22,7 @@ from src.app.contracts.progress import ProgressEventType
 from src.app.contracts.progress.event import MessageParams
 from src.app.contracts.solver.main_pass import MainPassDirective
 from src.app.core.settings.pipeline import PipelineSettings
-from src.app.exceptions.llm import LLMOutputTruncatedError
+from src.app.exceptions.llm import LLMOutputTruncatedError, LLMRateLimitError
 from src.app.interfaces.services.pipeline_stages import PageAssemblerPort, PartPublisherPort, QuizGeneratorPort
 from src.app.llm.instrumented_llm_client import InstrumentedLLMClient
 from src.app.observability.decision_log import DecisionLog
@@ -378,9 +380,18 @@ async def test_dropped_quiz_is_removed_from_the_page() -> None:
     assert answer_keys == {}
 
 
-async def test_part_publishes_and_records_usage_when_quiz_is_truncated(caplog: pytest.LogCaptureFixture) -> None:
-    usage = TokenUsage(100, 25, 4, 2)
-    fake_llm = FakeLLMClient(structured=[LLMOutputTruncatedError(usage=usage)])
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (LLMOutputTruncatedError(usage=TokenUsage(100, 25, 4, 2)), "truncated_model_response"),
+        (LLMRateLimitError(), "provider_error"),
+        (TimeoutError(), "timeout"),
+    ],
+)
+async def test_part_publishes_and_reports_dropped_quiz(
+    caplog: pytest.LogCaptureFixture, error: Exception, reason: str
+) -> None:
+    fake_llm = FakeLLMClient(structured=[error])
     llm = InstrumentedLLMClient(client=fake_llm, logger=getLogger("grasp.llm"))
     generator = QuizGeneratorAdapter(
         QuizGenerator(
@@ -397,21 +408,36 @@ async def test_part_publishes_and_records_usage_when_quiz_is_truncated(caplog: p
         assembler=PageAssembler(),
     )
 
-    with caplog.at_level("INFO", logger="grasp.decisions"):
-        await harness.pipeline.process(case.part.id)
+    logger = getLogger("grasp.decisions")
+    capture = DecisionCapture()
+    logger.addHandler(capture)
+    try:
+        with caplog.at_level("INFO", logger="grasp.decisions"):
+            await harness.pipeline.process(case.part.id)
+    finally:
+        logger.removeHandler(capture)
 
     part = await harness.parts.get(case.part.id)
     assert part is not None and part.status is PartStatus.PUBLISHED
     assert part.content is not None and part.content["quizzes"] == []
-    quiz_event = next(record for record in caplog.records if getattr(record, "event", None) == "quiz.check")
-    assert quiz_event.__dict__["outcome"] == "dropped"
-    summary = next(record for record in caplog.records if getattr(record, "event", None) == "part.summary")
-    assert summary.__dict__["usage_by_model"]["quiz_gen"][fake_llm.model_name] == {
-        "input": 100,
-        "output": 25,
-        "cache_read": 4,
-        "cache_write": 2,
+    outcomes = [record for record in caplog.records if getattr(record, "event", None) == "quiz.outcome"]
+    assert [record.__dict__["directive_ref"] for record in outcomes] == ["q1"]
+    assert decision_metrics(capture.events)["quiz"] == {
+        "single_choice": {
+            "directives": 1,
+            "dropped": 1,
+            "dropped_rate": 1.0,
+            "drop_reasons": {reason: 1},
+        },
     }
+    if isinstance(error, LLMOutputTruncatedError):
+        summary = next(record for record in caplog.records if getattr(record, "event", None) == "part.summary")
+        assert summary.__dict__["usage_by_model"]["quiz_gen"][fake_llm.model_name] == {
+            "input": 100,
+            "output": 25,
+            "cache_read": 4,
+            "cache_write": 2,
+        }
 
 
 async def test_declined_publish_reports_no_ready_event() -> None:

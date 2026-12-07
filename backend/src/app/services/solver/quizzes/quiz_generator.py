@@ -99,7 +99,7 @@ class QuizGenerator:
         Raises:
             LLMError: If the provider fails to complete the request.
         """
-        quiz_type = self._resolve_quiz_type(directive.params_hint)
+        quiz_type = resolve_quiz_type(directive.params_hint)
         try:
             result = await self._generate_and_verify(directive, context, quiz_type)
         except LLMSchemaError:
@@ -160,21 +160,11 @@ class QuizGenerator:
         check = await self._verifier.check(quiz, source_fragment=context.source_fragment, quiz_key=context.quiz_key)
         return check, check.reason
 
-    def _resolve_quiz_type(self, params_hint: str | None) -> str:
-        """Resolve quiz type from directive params_hint.
 
-        Args:
-            params_hint: The hint from the directive, may be None or invalid.
-
-        Returns:
-            One of the four valid quiz types. Defaults to "single_choice"
-            for None, empty, or unrecognized values (no exception raised).
-        """
-        if params_hint is not None:
-            hint = params_hint.strip().lower()
-            if hint in QUIZ_SCHEMAS:
-                return hint
-        return "single_choice"
+def resolve_quiz_type(params_hint: str | None) -> str:
+    """Normalize the directive hint, defaulting to a single-choice quiz."""
+    hint = (params_hint or "").strip().lower()
+    return hint if hint in QUIZ_SCHEMAS else "single_choice"
 
 
-__all__ = ["QuizGenerationResult", "QuizGenerator"]
+__all__ = ["QuizGenerationResult", "QuizGenerator", "resolve_quiz_type"]

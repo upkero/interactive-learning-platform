@@ -46,13 +46,32 @@ def test_part_metrics_count_attempts_per_synthesis() -> None:
             verdict("c", 1, False),
             verdict("c", 3, False),
             verdict("c", 4, True),
-            QuizEvent(event="quiz.check", part_id="a", type="choice", outcome="rewritten"),
-            QuizEvent(event="quiz.check", part_id="a", type="choice", outcome="dropped"),
+            QuizEvent(
+                event="quiz.outcome",
+                part_id="a",
+                directive_ref="q1",
+                type="choice",
+                status="ready",
+                drop_reason=None,
+            ),
+            QuizEvent(
+                event="quiz.outcome",
+                part_id="a",
+                directive_ref="q2",
+                type="choice",
+                status="dropped",
+                drop_reason="verification_failed",
+            ),
             ResolverEvent(event="resolver.decision", part_id="a", decision="reused"),
         ]
     )
     assert metrics["judge"] == {"syntheses_with_verdict": 3, "accepted_first": 1 / 3, "accepted_by_three": 2 / 3}
-    assert metrics["quiz"]["choice"] == {"generated": 2, "dropped": 1, "dropped_rate": 0.5}
+    assert metrics["quiz"]["choice"] == {
+        "directives": 2,
+        "dropped": 1,
+        "dropped_rate": 0.5,
+        "drop_reasons": {"verification_failed": 1},
+    }
     assert metrics["resolver"] == {"reused": 1, "configured": 0, "generated": 0, "fallback": 0}
     assert distribution([1.0, 3.0, 2.0, 4.0]) == {"n": 4, "median": 2.5, "p90": 4.0}
     assert distribution([]) == {"n": 0, "median": None, "p90": None}

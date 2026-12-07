@@ -41,6 +41,7 @@ from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
 from src.app.services.progress.generation_progress import GenerationProgressRelay
 from src.app.services.progress.progress_notifier import PipelineProgressNotifier
 from src.app.services.solver.pipeline.directive_resolver import resolve_directives
+from src.app.services.solver.quizzes.quiz_generator import resolve_quiz_type
 
 logger = logging.getLogger(__name__)
 
@@ -263,6 +264,14 @@ class ProcessingPipeline:
             )
         widgets = resolution.widgets
         quizzes = resolution.quizzes
+        for directive in directives:
+            if (quiz := quizzes.get(directive.ref)) is not None:
+                self._decisions.quiz_outcome(
+                    directive_ref=directive.ref,
+                    quiz_type=resolve_quiz_type(directive.params_hint),
+                    status=quiz.status,
+                    drop_reason=quiz.drop_reason,
+                )
 
         if not await self._set_stage(event_data, PartStatus.RESOLVING, PartStatus.ASSEMBLING, "assembling"):
             return

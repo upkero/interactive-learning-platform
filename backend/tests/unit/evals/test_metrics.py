@@ -47,13 +47,32 @@ def test_part_metrics_count_judged_widgets_and_partition_cost() -> None:
         JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", synthesis_id="s1", attempt=1, accepted=False),
         JudgeEvent(event="judge.verdict", part_id="p1", widget_ref="w1", synthesis_id="s1", attempt=2, accepted=True),
         JudgeEvent(event="judge.verdict", part_id="p2", widget_ref="w1", synthesis_id="s2", attempt=1, accepted=True),
-        QuizEvent(event="quiz.check", part_id="p1", type="single", outcome="dropped"),
-        QuizEvent(event="quiz.check", part_id="p2", type="single", outcome="rewritten"),
+        QuizEvent(
+            event="quiz.outcome",
+            part_id="p1",
+            directive_ref="q1",
+            type="single",
+            status="dropped",
+            drop_reason="verification_failed",
+        ),
+        QuizEvent(
+            event="quiz.outcome",
+            part_id="p2",
+            directive_ref="q1",
+            type="single",
+            status="ready",
+            drop_reason=None,
+        ),
         ResolverEvent(event="resolver.decision", part_id="p1", decision="generated"),
     ]
     stats = decision_metrics(events)
     assert stats["judge"] == {"syntheses_with_verdict": 2, "accepted_first": 0.5, "accepted_by_three": 1.0}
-    assert stats["quiz"]["single"] == {"generated": 2, "dropped": 1, "dropped_rate": 0.5}
+    assert stats["quiz"]["single"] == {
+        "directives": 2,
+        "dropped": 1,
+        "dropped_rate": 0.5,
+        "drop_reasons": {"verification_failed": 1},
+    }
     assert stats["resolver_share"]["generated"] == 1
     assert distribution(list(range(1, 11))) == {"n": 10, "median": 5.5, "p90": 9}
 

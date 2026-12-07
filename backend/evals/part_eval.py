@@ -331,8 +331,17 @@ def write_part_report(
             else "All pending widgets finalized."
         ),
         table(
-            ["Quiz type", "Generated", "Dropped", "Dropped rate"],
-            [[key, row["generated"], row["dropped"], row["dropped_rate"]] for key, row in results["quiz"].items()],
+            ["Quiz type", "Directives", "Dropped", "Dropped rate", "Drop reasons"],
+            [
+                [
+                    kind,
+                    row["directives"],
+                    row["dropped"],
+                    row["dropped_rate"],
+                    ", ".join(f"{reason}: {count}" for reason, count in row["drop_reasons"].items()),
+                ]
+                for kind, row in results["quiz"].items()
+            ],
         ),
         table(
             ["Resolver decision event", "Count", "Share"],
