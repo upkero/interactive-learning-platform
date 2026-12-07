@@ -21,6 +21,7 @@ class QuizEvent(BaseModel):
     type: str
     status: Literal["ready", "dropped"]
     drop_reason: str | None
+    drop_detail: str | None = None
 
 
 class ResolverEvent(BaseModel):

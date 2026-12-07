@@ -1,7 +1,11 @@
+from logging import getLogger
+
 import pytest
 
-from evals.decision_events import JudgeEvent, QuizEvent, ResolverEvent
+from evals.decision_events import DECISION_EVENT_ADAPTER, JudgeEvent, QuizEvent, ResolverEvent
 from evals.metrics import SearchOutcome, decision_metrics, distribution, search_metrics
+from src.app.observability.decision_log import DecisionLog
+from tests.support.fakes.observability.metrics_collector import RecordingMetricsCollector
 
 pytestmark = pytest.mark.unit
 
@@ -97,4 +101,28 @@ def test_pending_retry_has_its_own_synthesis_for_the_same_slot() -> None:
         "syntheses_with_verdict": 2,
         "accepted_first": 0.5,
         "accepted_by_three": 0.5,
+    }
+
+
+def test_quiz_drop_reason_groups_numeric_mismatches_and_keeps_details(caplog: pytest.LogCaptureFixture) -> None:
+    logger = getLogger("test.grasp.decisions")
+    decisions = DecisionLog(metrics=RecordingMetricsCollector(), logger=logger)
+    details = ["steps give 4, answer 5", "steps give 3, answer 6"]
+
+    with caplog.at_level("INFO", logger=logger.name):
+        for index, detail in enumerate(details):
+            decisions.quiz_outcome(
+                directive_ref=f"q{index}",
+                quiz_type="numeric",
+                status="dropped",
+                drop_reason=f"recompute_mismatch: {detail}",
+            )
+
+    events = [DECISION_EVENT_ADAPTER.validate_python({**vars(record), "part_id": "p1"}) for record in caplog.records]
+    assert [event.drop_detail for event in events if isinstance(event, QuizEvent)] == details
+    assert decision_metrics(events)["quiz"]["numeric"] == {
+        "directives": 2,
+        "dropped": 2,
+        "dropped_rate": 1.0,
+        "drop_reasons": {"recompute_mismatch": 2},
     }
