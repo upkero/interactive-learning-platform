@@ -344,6 +344,7 @@ async def test_structured_length_cut_raises_truncated_error() -> None:
     [
         pytest.param({"prompt_tokens_details": {"cached_tokens": 11}}, id="cache-exceeds-prompt"),
         pytest.param({"prompt_tokens_details": {"cached_tokens": "unknown"}}, id="cache-string"),
+        pytest.param({"prompt_tokens_details": {"cached_tokens": "0"}}, id="cache-numeric-string"),
         pytest.param({"prompt_tokens_details": {"cached_tokens": {}}}, id="cache-empty-object"),
         pytest.param({"prompt_tokens_details": {"cached_tokens": False}}, id="cache-boolean"),
         pytest.param({"prompt_tokens_details": {"cache_write_tokens": ""}}, id="cache-write-empty-string"),
