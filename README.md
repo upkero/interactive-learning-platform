@@ -28,13 +28,13 @@ The Next.js client connects to FastAPI. Celery handles parsing and generation in
 
 The detailed guides are in Russian.
 
-| Guide                                                | What it covers                                                                                                                          |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [Development and configuration](docs/development.md) | Full local stack, environment variables, model providers                                                                                |
-| [Architecture](docs/architecture.md)                 | Services, document lifecycle, solver, quotas, progress                                                                                  |
-| [Widgets and sandbox](docs/widgets.md)               | Primitive catalog, declarative programs, fallback behavior                                                                              |
-| [Testing and CI](docs/testing.md)                    | Backend and frontend checks, Playwright, generated contracts                                                                            |
-| [Deployment and operations](docs/operations.md)      | Release images, first rollout, monitoring, troubleshooting                                                                              |
-| [Solver evaluation](docs/solver-evaluation.md)       | Existing benchmarks and the end-to-end evaluation proposed in [PR #40](https://github.com/upkero/interactive-learning-platform/pull/40) |
+| Guide                                                | What it covers                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------ |
+| [Development and configuration](docs/development.md) | Full local stack, environment variables, model providers     |
+| [Architecture](docs/architecture.md)                 | Services, document lifecycle, solver, quotas, progress       |
+| [Widgets and sandbox](docs/widgets.md)               | Primitive catalog, declarative programs, fallback behavior   |
+| [Testing and CI](docs/testing.md)                    | Backend and frontend checks, Playwright, generated contracts |
+| [Deployment and operations](docs/operations.md)      | Release images, first rollout, monitoring, troubleshooting   |
+| [Solver evaluation](docs/solver-evaluation.md)       | Existing benchmarks and end-to-end evaluation                |
 
-[Documentation index](docs/README.md)
+[Documentation index](docs/README.md) · [Document lifecycle](docs/document-lifecycle.md) · [Solver internals](docs/solver.md) · [Frontend internals](docs/frontend.md)
