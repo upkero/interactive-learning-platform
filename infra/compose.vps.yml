@@ -1,0 +1,16 @@
+# Load after compose.yml and compose.prod.yml when portfolio Caddy owns HTTPS.
+services:
+  nginx:
+    ports: !reset []
+    volumes: !override
+      - ./nginx/grasp.vps.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default:
+      portfolio_edge:
+        aliases:
+          - grasp-gateway
+
+networks:
+  portfolio_edge:
+    external: true
+    name: upkero_grasp_edge

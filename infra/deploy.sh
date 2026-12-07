@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 # Deploy Grasp production stack on a VPS (see docs/adr/0009-deployment.md).
 # Usage (from the repository root):
-#   IMAGE_TAG=<commit-sha-published-by-CI> ./infra/deploy.sh
+#   IMAGE_TAG=<commit-sha-published-by-CI> ./infra/deploy.sh [--vps]
 set -euo pipefail
 
 # Script must work from the repo root regardless of where it was invoked from
 cd "$(dirname "$0")/.."
+
+compose=(docker compose --env-file backend/.env -f infra/compose.yml -f infra/compose.prod.yml)
+case "${1:-}" in
+    --vps)
+        compose+=(-f infra/compose.vps.yml)
+        shift
+        ;;
+esac
+if [ "$#" -ne 0 ]; then
+    echo "Usage: IMAGE_TAG=<commit-sha-published-by-CI> ./infra/deploy.sh [--vps]" >&2
+    exit 2
+fi
 
 # ------------------------------------------------------------------
 # IMAGE_TAG: задан явно (sha коммита из CI), чтобы деплой был
@@ -14,7 +26,7 @@ cd "$(dirname "$0")/.."
 if [ -z "${IMAGE_TAG:-}" ]; then
     echo "ERROR: IMAGE_TAG is not set." >&2
     echo "Pass the commit sha that CI published to GHCR, e.g.:" >&2
-    echo "  IMAGE_TAG=<commit-sha> ./infra/deploy.sh" >&2
+    echo "  IMAGE_TAG=<commit-sha> ./infra/deploy.sh [--vps]" >&2
     exit 1
 fi
 
@@ -49,10 +61,12 @@ if [ ! "$(stat -f -c %T "$MINIO_DATA_DIR")" = "xfs" ]; then
     exit 1
 fi
 
+"${compose[@]}" config --quiet
+
 echo "Pulling production images (tag: ${IMAGE_TAG})..."
-docker compose --env-file backend/.env -f infra/compose.yml -f infra/compose.prod.yml pull
+"${compose[@]}" pull
 
 echo "Starting services..."
-docker compose --env-file backend/.env -f infra/compose.yml -f infra/compose.prod.yml up -d --remove-orphans
+"${compose[@]}" up -d --remove-orphans
 
 echo "Deployment finished successfully."
