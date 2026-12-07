@@ -195,9 +195,7 @@ class OpenAICompatibleLLMClient(LLMClient):
         choice = self._first_choice(completion, usage)
         content = choice.message.content
         if content is None:
-            raise LLMGenerationError(
-                "LLM provider returned empty message content.", usage=self._error_usage(usage)
-            )
+            raise LLMGenerationError("LLM provider returned empty message content.", usage=self._error_usage(usage))
 
         return LLMResponse(
             content=content,
