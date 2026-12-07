@@ -1,0 +1,1755 @@
+{
+  "catalogVersion": 1,
+  "design": {
+    "checklist": [
+      {
+        "id": "DS-01",
+        "rule": "Colors, spacing, radii and durations use only var(--g-*) tokens; no hex, rgb(), or hardcoded layout values.",
+        "severity": "blocker"
+      },
+      {
+        "id": "DS-02",
+        "rule": "The widget is readable in both light and dark themes; screenshots for both themes are provided.",
+        "severity": "blocker"
+      },
+      {
+        "id": "DS-03",
+        "rule": "All visible UI text comes from labels or params; no hardcoded user-facing strings are present.",
+        "severity": "blocker"
+      },
+      {
+        "id": "DS-04",
+        "rule": "Interactive controls use @grasp/primitives/ui (Button, Slider, Toggle, StepControls) instead of local equivalents.",
+        "severity": "major"
+      },
+      {
+        "id": "DS-05",
+        "rule": "The widget fits a 320–800 px container without horizontal scrolling or clipped labels.",
+        "severity": "major"
+      },
+      {
+        "id": "DS-06",
+        "rule": "Text is at least var(--g-text-sm); elements and labels do not overlap.",
+        "severity": "major"
+      },
+      {
+        "id": "DS-07",
+        "rule": "Active or compared elements use --g-viz-active and a second non-color cue such as an outline or label.",
+        "severity": "major"
+      },
+      {
+        "id": "DS-08",
+        "rule": "Animations use var(--g-duration-*) and stop when reduced-motion durations are 0.",
+        "severity": "minor"
+      },
+      {
+        "id": "DS-09",
+        "rule": "Every SVG root has role=\"img\" and an aria-label; step captions are announced in an aria-live region.",
+        "severity": "major"
+      },
+      {
+        "id": "DS-10",
+        "rule": "The widget renders without console errors for every provided parameter set.",
+        "severity": "blocker"
+      }
+    ],
+    "tokens": [
+      "--g-color-accent",
+      "--g-color-accent-contrast",
+      "--g-color-bg",
+      "--g-color-border",
+      "--g-color-danger",
+      "--g-color-success",
+      "--g-color-success-surface",
+      "--g-color-surface",
+      "--g-color-text",
+      "--g-color-text-muted",
+      "--g-control-min-height",
+      "--g-duration-base",
+      "--g-duration-fast",
+      "--g-easing",
+      "--g-font-mono",
+      "--g-font-sans",
+      "--g-radius-lg",
+      "--g-radius-md",
+      "--g-radius-sm",
+      "--g-space-1",
+      "--g-space-2",
+      "--g-space-3",
+      "--g-space-4",
+      "--g-space-5",
+      "--g-space-6",
+      "--g-text-lg",
+      "--g-text-md",
+      "--g-text-sm",
+      "--g-toggle-height",
+      "--g-toggle-thumb-size",
+      "--g-toggle-thumb-travel",
+      "--g-toggle-width",
+      "--g-viz-1",
+      "--g-viz-2",
+      "--g-viz-3",
+      "--g-viz-4",
+      "--g-viz-5",
+      "--g-viz-6",
+      "--g-viz-active",
+      "--g-viz-done",
+      "--g-viz-muted"
+    ],
+    "uiExports": [
+      "Button",
+      "Slider",
+      "StepControls",
+      "Toggle"
+    ]
+  },
+  "primitives": [
+    {
+      "description": "Bubble, insertion and selection sorting, or binary search on a sorted input copy. Shows comparisons and swaps with stable identities. Sorting supports at most twelve integers, search sixteen. Not for general programs or arbitrary array transformations.",
+      "examples": [
+        {
+          "intent": "Show bubble sorting [6, 2, 4, 1].",
+          "mode": "watch",
+          "name": "bubble-sort",
+          "params": {
+            "operation": "bubble",
+            "values": [
+              6,
+              2,
+              4,
+              1
+            ]
+          }
+        },
+        {
+          "intent": "Explain insertion sort step by step.",
+          "mode": "steps",
+          "name": "insertion-sort",
+          "params": {
+            "operation": "insertion",
+            "values": [
+              4,
+              2,
+              3,
+              1
+            ]
+          }
+        },
+        {
+          "intent": "Predict whether a smaller element is found during selection sort.",
+          "mode": "predict",
+          "name": "selection-sort",
+          "params": {
+            "operation": "selection",
+            "values": [
+              5,
+              3,
+              4,
+              1
+            ]
+          }
+        },
+        {
+          "intent": "Find 7 by binary search in the given integers.",
+          "mode": "predict",
+          "name": "binary-search",
+          "params": {
+            "operation": "binary-search",
+            "target": 7,
+            "values": [
+              9,
+              1,
+              7,
+              3,
+              5
+            ]
+          }
+        }
+      ],
+      "id": "array-ops",
+      "labelKeys": [
+        "array-ops.target",
+        "array-ops.initial",
+        "array-ops.sorted-copy",
+        "array-ops.compare",
+        "array-ops.swap",
+        "array-ops.minimum",
+        "array-ops.sorted",
+        "array-ops.found",
+        "array-ops.not-found",
+        "array-ops.swapQuestion",
+        "array-ops.minimumQuestion",
+        "array-ops.searchQuestion",
+        "array-ops.left",
+        "array-ops.right",
+        "array-ops.found-option",
+        "primitive.option",
+        "primitive.explanation"
+      ],
+      "modes": [
+        "watch",
+        "steps",
+        "predict"
+      ],
+      "paramsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "properties": {
+              "operation": {
+                "description": "Sorting algorithm.",
+                "enum": [
+                  "bubble",
+                  "insertion",
+                  "selection"
+                ],
+                "type": "string"
+              },
+              "predictQuestions": {
+                "default": 3,
+                "description": "Maximum evenly spaced prediction questions.",
+                "maximum": 10,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "values": {
+                "description": "Input integer array. Sorting is stable by identity except selection sort.",
+                "items": {
+                  "description": "Integer value.",
+                  "maximum": 999,
+                  "minimum": -999,
+                  "type": "integer"
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "operation",
+              "values"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "operation": {
+                "const": "binary-search",
+                "description": "Binary search on a sorted copy of the input.",
+                "type": "string"
+              },
+              "predictQuestions": {
+                "default": 3,
+                "description": "Maximum evenly spaced prediction questions.",
+                "maximum": 10,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "target": {
+                "description": "Value to find.",
+                "maximum": 999,
+                "minimum": -999,
+                "type": "integer"
+              },
+              "values": {
+                "description": "Input integer array. Sorting is stable by identity except selection sort.",
+                "items": {
+                  "description": "Integer value.",
+                  "maximum": 999,
+                  "minimum": -999,
+                  "type": "integer"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "operation",
+              "values",
+              "target"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "title": "Array operations",
+      "version": "1.0.0"
+    },
+    {
+      "description": "Ordered transmissions, delivery, loss and explicit retries between up to eight participants. Two-column view for two peers and deterministic force geometry otherwise. Illustrates TCP message exchanges and routing between participants. For state transitions within one endpoint use state-machine; does not simulate a complete network stack. Prediction questions require an explicit visible channelState; unannotated schedules are visualized without guessing future messages.",
+      "examples": [
+        {
+          "intent": "Show the TCP three-way handshake.",
+          "mode": "watch",
+          "name": "tcp-handshake",
+          "params": {
+            "edges": [
+              {
+                "from": "C",
+                "to": "S"
+              }
+            ],
+            "messages": [
+              {
+                "channelState": "open",
+                "from": "C",
+                "label": "SYN",
+                "to": "S"
+              },
+              {
+                "channelState": "open",
+                "from": "S",
+                "label": "SYN-ACK",
+                "to": "C"
+              },
+              {
+                "channelState": "open",
+                "from": "C",
+                "label": "ACK",
+                "to": "S"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "C",
+                "label": "Client",
+                "role": "client"
+              },
+              {
+                "id": "S",
+                "label": "Server",
+                "role": "server"
+              }
+            ]
+          }
+        },
+        {
+          "intent": "Show a lost segment followed by an explicit retry.",
+          "mode": "predict",
+          "name": "lost-retry",
+          "params": {
+            "edges": [
+              {
+                "from": "A",
+                "to": "B"
+              }
+            ],
+            "messages": [
+              {
+                "channelState": "blocked",
+                "from": "A",
+                "label": "DATA",
+                "lost": true,
+                "to": "B"
+              },
+              {
+                "channelState": "open",
+                "from": "A",
+                "label": "DATA retry",
+                "to": "B"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "A",
+                "label": "Sender"
+              },
+              {
+                "id": "B",
+                "label": "Receiver"
+              }
+            ]
+          }
+        },
+        {
+          "intent": "Explain delivery through three routers.",
+          "mode": "steps",
+          "name": "three-routers",
+          "params": {
+            "edges": [
+              {
+                "from": "C",
+                "to": "R1"
+              },
+              {
+                "from": "R1",
+                "to": "R2"
+              },
+              {
+                "from": "R2",
+                "to": "R3"
+              },
+              {
+                "from": "R3",
+                "to": "S"
+              }
+            ],
+            "messages": [
+              {
+                "channelState": "open",
+                "from": "C",
+                "label": "DATA",
+                "to": "R1"
+              },
+              {
+                "channelState": "open",
+                "from": "R1",
+                "label": "DATA",
+                "to": "R2"
+              },
+              {
+                "channelState": "open",
+                "from": "R2",
+                "label": "DATA",
+                "to": "R3"
+              },
+              {
+                "channelState": "open",
+                "from": "R3",
+                "label": "DATA",
+                "to": "S"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "R1",
+                "label": "R1",
+                "role": "router"
+              },
+              {
+                "id": "R2",
+                "label": "R2",
+                "role": "router"
+              },
+              {
+                "id": "R3",
+                "label": "R3",
+                "role": "router"
+              },
+              {
+                "id": "C",
+                "label": "Client"
+              },
+              {
+                "id": "S",
+                "label": "Server"
+              }
+            ]
+          }
+        }
+      ],
+      "id": "graph-messages",
+      "labelKeys": [
+        "graph-messages.initial",
+        "graph-messages.participants",
+        "graph-messages.sending-open",
+        "graph-messages.sending-blocked",
+        "graph-messages.deliveryQuestion",
+        "graph-messages.sending",
+        "graph-messages.lost",
+        "graph-messages.delivered",
+        "primitive.option",
+        "primitive.explanation"
+      ],
+      "modes": [
+        "watch",
+        "steps",
+        "predict"
+      ],
+      "paramsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "edges": {
+            "description": "Undirected communication links.",
+            "items": {
+              "properties": {
+                "from": {
+                  "description": "Source node id.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "to": {
+                  "description": "Destination node id.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "type": "object"
+            },
+            "maxItems": 28,
+            "minItems": 1,
+            "type": "array"
+          },
+          "messages": {
+            "description": "Ordered transmissions; retries are explicit messages.",
+            "items": {
+              "properties": {
+                "channelState": {
+                  "description": "Optional visible channel condition. Open guarantees delivery, blocked guarantees loss; lost must agree. Omit for arbitrary outcomes that cannot be predicted from visible facts.",
+                  "enum": [
+                    "open",
+                    "blocked"
+                  ],
+                  "type": "string"
+                },
+                "from": {
+                  "description": "Sender id.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "label": {
+                  "description": "Message caption.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "lost": {
+                  "default": false,
+                  "description": "Whether this transmission is lost.",
+                  "type": "boolean"
+                },
+                "to": {
+                  "description": "Receiver id.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "nodes": {
+            "description": "Network participants.",
+            "items": {
+              "properties": {
+                "id": {
+                  "description": "Unique node id.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "label": {
+                  "description": "Node caption.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "role": {
+                  "description": "Optional network role.",
+                  "enum": [
+                    "client",
+                    "server",
+                    "router"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 2,
+            "type": "array"
+          },
+          "predictQuestions": {
+            "default": 3,
+            "description": "Maximum evenly spaced prediction questions.",
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "messages"
+        ],
+        "type": "object",
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "messages",
+              "fields": [
+                "channelState",
+                "lost"
+              ],
+              "kind": "flag",
+              "values": [
+                "blocked"
+              ]
+            },
+            {
+              "array": "nodes",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique"
+            },
+            {
+              "array": "edges",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "references",
+              "target": "nodes",
+              "targetKey": "id"
+            },
+            {
+              "array": "messages",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "references",
+              "target": "nodes",
+              "targetKey": "id"
+            },
+            {
+              "array": "edges",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "distinct"
+            },
+            {
+              "array": "messages",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "distinct"
+            },
+            {
+              "array": "messages",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "linked",
+              "target": "edges"
+            }
+          ],
+          "version": 1
+        }
+      },
+      "title": "Network messages",
+      "version": "1.0.0"
+    },
+    {
+      "description": "Single-CPU FCFS, non-preemptive SJF or Round Robin with explicit arrivals, or supplied run/wait/lock intervals for concurrent transactions. Equal scheduling priorities use input order. Not multicore scheduling or a database simulator.",
+      "examples": [
+        {
+          "intent": "Show first-come first-served scheduling.",
+          "mode": "watch",
+          "name": "fcfs",
+          "params": {
+            "algorithm": "fcfs",
+            "processes": [
+              {
+                "arrival": 0,
+                "duration": 4,
+                "id": "P1"
+              },
+              {
+                "arrival": 1,
+                "duration": 2,
+                "id": "P2"
+              }
+            ],
+            "variant": "schedule"
+          }
+        },
+        {
+          "intent": "Compare shortest-job-first after simultaneous arrivals.",
+          "mode": "steps",
+          "name": "sjf",
+          "params": {
+            "algorithm": "sjf",
+            "processes": [
+              {
+                "arrival": 0,
+                "duration": 6,
+                "id": "P1"
+              },
+              {
+                "arrival": 0,
+                "duration": 2,
+                "id": "P2"
+              }
+            ],
+            "variant": "schedule"
+          }
+        },
+        {
+          "intent": "Predict the next process under round robin with quantum 2.",
+          "mode": "predict",
+          "name": "round-robin",
+          "params": {
+            "algorithm": "rr",
+            "processes": [
+              {
+                "arrival": 0,
+                "duration": 5,
+                "id": "P1"
+              },
+              {
+                "arrival": 1,
+                "duration": 3,
+                "id": "P2"
+              }
+            ],
+            "quantum": 2,
+            "variant": "schedule"
+          }
+        },
+        {
+          "intent": "Show concurrent transactions waiting on a lock.",
+          "mode": "predict",
+          "name": "transactions",
+          "params": {
+            "intervals": [
+              {
+                "end": 3,
+                "kind": "lock",
+                "lane": "T1",
+                "start": 0
+              },
+              {
+                "end": 3,
+                "kind": "wait",
+                "lane": "T2",
+                "start": 1
+              },
+              {
+                "end": 5,
+                "kind": "run",
+                "lane": "T2",
+                "start": 3
+              }
+            ],
+            "lanes": [
+              "T1",
+              "T2"
+            ],
+            "variant": "explicit"
+          }
+        }
+      ],
+      "id": "lane-timeline",
+      "labelKeys": [
+        "lane-timeline.run",
+        "lane-timeline.wait",
+        "lane-timeline.lock",
+        "lane-timeline.caption",
+        "lane-timeline.question",
+        "lane-timeline.readQuestion",
+        "lane-timeline.policy.fcfs",
+        "lane-timeline.policy.sjf",
+        "lane-timeline.policy.rr",
+        "lane-timeline.processInput",
+        "primitive.option",
+        "primitive.explanation"
+      ],
+      "modes": [
+        "watch",
+        "steps",
+        "predict"
+      ],
+      "paramsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "properties": {
+              "algorithm": {
+                "description": "Scheduling policy; SJF is non-preemptive.",
+                "enum": [
+                  "fcfs",
+                  "sjf",
+                  "rr"
+                ],
+                "type": "string"
+              },
+              "predictQuestions": {
+                "default": 3,
+                "description": "Maximum evenly spaced prediction questions.",
+                "maximum": 10,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "processes": {
+                "description": "Processes; ties retain input order.",
+                "items": {
+                  "properties": {
+                    "arrival": {
+                      "description": "Arrival time.",
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "duration": {
+                      "description": "Required CPU time; bound guarantees every dispatch fits the frame budget.",
+                      "maximum": 20,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "Unique process id.",
+                      "maxLength": 32,
+                      "minLength": 1,
+                      "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "arrival",
+                    "duration"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
+              },
+              "quantum": {
+                "default": 2,
+                "description": "Positive round-robin quantum.",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "variant": {
+                "const": "schedule",
+                "description": "Single-CPU non-preemptive FCFS/SJF or round robin.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "variant",
+              "processes",
+              "algorithm"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "intervals": {
+                "description": "Intervals; concurrency is allowed.",
+                "items": {
+                  "properties": {
+                    "end": {
+                      "description": "End time, greater than start.",
+                      "maximum": 1000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "description": "Interval type.",
+                      "enum": [
+                        "run",
+                        "wait",
+                        "lock"
+                      ],
+                      "type": "string"
+                    },
+                    "lane": {
+                      "description": "Existing lane id.",
+                      "maxLength": 32,
+                      "minLength": 1,
+                      "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Start time.",
+                      "maximum": 1000,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "lane",
+                    "start",
+                    "end",
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 60,
+                "minItems": 1,
+                "type": "array"
+              },
+              "lanes": {
+                "description": "Lane order.",
+                "items": {
+                  "description": "Unique lane id.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
+              },
+              "predictQuestions": {
+                "default": 3,
+                "description": "Maximum evenly spaced prediction questions.",
+                "maximum": 10,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "variant": {
+                "const": "explicit",
+                "description": "Explicit intervals including concurrent transactions.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "variant",
+              "lanes",
+              "intervals"
+            ],
+            "type": "object"
+          }
+        ],
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "processes",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique",
+              "when": {
+                "equals": "schedule",
+                "field": "variant"
+              }
+            },
+            {
+              "array": "lanes",
+              "kind": "unique",
+              "when": {
+                "equals": "explicit",
+                "field": "variant"
+              }
+            },
+            {
+              "array": "intervals",
+              "fields": [
+                "lane"
+              ],
+              "kind": "references",
+              "target": "lanes",
+              "when": {
+                "equals": "explicit",
+                "field": "variant"
+              }
+            },
+            {
+              "array": "intervals",
+              "kind": "less",
+              "lower": "start",
+              "upper": "end",
+              "when": {
+                "equals": "explicit",
+                "field": "variant"
+              }
+            }
+          ],
+          "version": 1
+        }
+      },
+      "title": "Lane timeline",
+      "version": "1.0.0"
+    },
+    {
+      "description": "Compare one to four whitelisted linear, n-log-n, quadratic, exponential, saturation throughput or cache hit-rate curves. Horizontal linear/log scale, positive argument domain 1 to 20; vertical scale is linear. Watch and predict only; no executable formulas or arbitrary functions.",
+      "examples": [
+        {
+          "intent": "Compare O(n), O(n log n) and O(n squared).",
+          "mode": "predict",
+          "name": "complexity",
+          "params": {
+            "curves": [
+              {
+                "function": "linear",
+                "id": "A",
+                "label": "O(n)"
+              },
+              {
+                "function": "n-log-n",
+                "id": "B",
+                "label": "O(n log n)"
+              },
+              {
+                "function": "quadratic",
+                "id": "C",
+                "label": "O(n²)"
+              }
+            ],
+            "xMax": 10,
+            "xMin": 1
+          }
+        },
+        {
+          "intent": "Show how cache hit rate grows with capacity in a saturation model.",
+          "mode": "watch",
+          "name": "cache-hit-rate",
+          "params": {
+            "curves": [
+              {
+                "function": "hit-rate",
+                "id": "cache",
+                "label": "Cache hit rate",
+                "scale": 4
+              }
+            ],
+            "points": [
+              {
+                "label": "10",
+                "x": 10
+              }
+            ],
+            "xMax": 20,
+            "xMin": 1
+          }
+        }
+      ],
+      "id": "param-plot",
+      "labelKeys": [
+        "param-plot.caption",
+        "param-plot.question",
+        "param-plot.tie",
+        "param-plot.legend",
+        "param-plot.points",
+        "primitive.option",
+        "primitive.explanation"
+      ],
+      "modes": [
+        "watch",
+        "predict"
+      ],
+      "paramsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "curves": {
+            "description": "One to four named curves.",
+            "items": {
+              "properties": {
+                "factor": {
+                  "default": 1,
+                  "description": "Positive multiplier.",
+                  "maximum": 10,
+                  "minimum": 0.01,
+                  "type": "number"
+                },
+                "function": {
+                  "description": "Whitelisted function; no executable expressions.",
+                  "enum": [
+                    "linear",
+                    "n-log-n",
+                    "quadratic",
+                    "exponential",
+                    "throughput",
+                    "hit-rate"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Unique curve identifier.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "label": {
+                  "description": "Displayed legend label.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "scale": {
+                  "default": 4,
+                  "description": "Saturation scale for throughput or hit rate.",
+                  "maximum": 100,
+                  "minimum": 0.1,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "function"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          },
+          "points": {
+            "default": [],
+            "description": "Annotated argument positions.",
+            "items": {
+              "properties": {
+                "label": {
+                  "description": "Marked point caption.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "x": {
+                  "description": "Marked argument within the domain.",
+                  "maximum": 20,
+                  "minimum": 1,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 0,
+            "type": "array"
+          },
+          "predictQuestions": {
+            "default": 3,
+            "description": "Maximum evenly spaced prediction questions.",
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "samples": {
+            "default": 30,
+            "description": "Number of animation samples.",
+            "maximum": 80,
+            "minimum": 10,
+            "type": "integer"
+          },
+          "scale": {
+            "default": "linear",
+            "description": "Horizontal axis scale; vertical axis is linear.",
+            "enum": [
+              "linear",
+              "log"
+            ],
+            "type": "string"
+          },
+          "xMax": {
+            "default": 10,
+            "description": "Domain end, greater than start.",
+            "maximum": 20,
+            "minimum": 2,
+            "type": "number"
+          },
+          "xMin": {
+            "default": 1,
+            "description": "Positive start of the domain.",
+            "maximum": 19,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "curves"
+        ],
+        "type": "object",
+        "x-grasp-constraints": {
+          "defaults": {
+            "xMax": 10,
+            "xMin": 1
+          },
+          "rules": [
+            {
+              "array": "curves",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique"
+            },
+            {
+              "array": "curves",
+              "fields": [
+                "id"
+              ],
+              "kind": "forbidden",
+              "values": [
+                "__equal__"
+              ]
+            },
+            {
+              "kind": "less",
+              "lower": "xMin",
+              "upper": "xMax"
+            },
+            {
+              "array": "points",
+              "fields": [
+                "x"
+              ],
+              "kind": "range",
+              "lower": "xMin",
+              "upper": "xMax"
+            }
+          ],
+          "version": 1
+        }
+      },
+      "title": "Parameterized curves",
+      "version": "1.0.0"
+    },
+    {
+      "description": "State transitions of a single protocol endpoint (for example the TCP lifecycle) or operating-system process. A deterministic automaton with up to twelve named states and explicit events; stops on missing transitions. Circular or layered layout. For transmissions between participants use graph-messages; not for probabilistic or nondeterministic transitions.",
+      "examples": [
+        {
+          "intent": "Show the state transitions of one TCP endpoint: CLOSED -> SYN-SENT -> ESTABLISHED -> FIN-WAIT -> CLOSED, triggered by open, SYN-ACK, close and ACK. Highlight the current state and the transition taken for each event.",
+          "mode": "watch",
+          "name": "tcp-lifecycle",
+          "params": {
+            "events": [
+              "open",
+              "SYN-ACK",
+              "close",
+              "ACK"
+            ],
+            "initial": "CLOSED",
+            "states": [
+              {
+                "id": "CLOSED",
+                "label": "CLOSED"
+              },
+              {
+                "id": "SYN-SENT",
+                "label": "SYN-SENT"
+              },
+              {
+                "id": "ESTABLISHED",
+                "label": "ESTABLISHED"
+              },
+              {
+                "id": "FIN-WAIT",
+                "label": "FIN-WAIT"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "open",
+                "from": "CLOSED",
+                "to": "SYN-SENT"
+              },
+              {
+                "event": "SYN-ACK",
+                "from": "SYN-SENT",
+                "to": "ESTABLISHED"
+              },
+              {
+                "event": "close",
+                "from": "ESTABLISHED",
+                "to": "FIN-WAIT"
+              },
+              {
+                "event": "ACK",
+                "from": "FIN-WAIT",
+                "to": "CLOSED"
+              }
+            ]
+          }
+        },
+        {
+          "intent": "Explain ready, running and blocked process states.",
+          "mode": "steps",
+          "name": "process-states",
+          "params": {
+            "events": [
+              "dispatch",
+              "io",
+              "done"
+            ],
+            "initial": "ready",
+            "layout": "layers",
+            "states": [
+              {
+                "id": "ready",
+                "label": "ready"
+              },
+              {
+                "id": "running",
+                "label": "running"
+              },
+              {
+                "id": "blocked",
+                "label": "blocked"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "dispatch",
+                "from": "ready",
+                "to": "running"
+              },
+              {
+                "event": "io",
+                "from": "running",
+                "to": "blocked"
+              },
+              {
+                "event": "done",
+                "from": "blocked",
+                "to": "ready"
+              }
+            ]
+          }
+        },
+        {
+          "intent": "Demonstrate an event not permitted by an automaton.",
+          "mode": "predict",
+          "name": "invalid-event",
+          "params": {
+            "events": [
+              "start",
+              "start"
+            ],
+            "initial": "off",
+            "states": [
+              {
+                "id": "off",
+                "label": "off"
+              },
+              {
+                "id": "on",
+                "label": "on"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "start",
+                "from": "off",
+                "to": "on"
+              }
+            ]
+          }
+        }
+      ],
+      "id": "state-machine",
+      "labelKeys": [
+        "state-machine.initial",
+        "state-machine.event",
+        "state-machine.transition",
+        "state-machine.error",
+        "state-machine.question",
+        "state-machine.states",
+        "state-machine.events",
+        "state-machine.route",
+        "primitive.option",
+        "primitive.explanation"
+      ],
+      "modes": [
+        "watch",
+        "steps",
+        "predict"
+      ],
+      "paramsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "events": {
+            "description": "Ordered event sequence; an invalid event produces an error frame and stops.",
+            "items": {
+              "description": "Input event.",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "type": "array"
+          },
+          "initial": {
+            "description": "Initial state id.",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+            "type": "string"
+          },
+          "layout": {
+            "default": "circle",
+            "description": "Arrangement of states.",
+            "enum": [
+              "circle",
+              "layers"
+            ],
+            "type": "string"
+          },
+          "predictQuestions": {
+            "default": 3,
+            "description": "Maximum evenly spaced prediction questions.",
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "states": {
+            "description": "Finite set of states.",
+            "items": {
+              "properties": {
+                "id": {
+                  "description": "Unique state identifier.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "label": {
+                  "description": "State caption.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 2,
+            "type": "array"
+          },
+          "transitions": {
+            "description": "Deterministic transitions; each state/event pair must be unique.",
+            "items": {
+              "properties": {
+                "event": {
+                  "description": "Triggering event.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "from": {
+                  "description": "Source state.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "to": {
+                  "description": "Destination state.",
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[\\s\\S]{1,32}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "event"
+              ],
+              "type": "object"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "states",
+          "transitions",
+          "initial",
+          "events"
+        ],
+        "type": "object",
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "states",
+              "fields": [
+                "id"
+              ],
+              "kind": "unique"
+            },
+            {
+              "array": "transitions",
+              "fields": [
+                "from",
+                "event"
+              ],
+              "kind": "unique"
+            },
+            {
+              "fields": [
+                "initial"
+              ],
+              "kind": "references",
+              "target": "states",
+              "targetKey": "id"
+            },
+            {
+              "array": "transitions",
+              "fields": [
+                "from",
+                "to"
+              ],
+              "kind": "references",
+              "target": "states",
+              "targetKey": "id"
+            }
+          ],
+          "version": 1
+        }
+      },
+      "title": "Finite state machine",
+      "version": "1.0.0"
+    },
+    {
+      "description": "Insert/delete unique integer keys in a BST, AVL, min heap or B-tree of order 3 to 5 (maximum children). Duplicate insertions and absent deletions are no-ops. Initial keys at most fifteen, operations at most six. Shows each rotation, sift, split and repair on the actual structure, including explicitly marked transient imbalance; completed operations satisfy the structure invariants.",
+      "examples": [
+        {
+          "intent": "Explain deleting a BST root with two children.",
+          "mode": "watch",
+          "name": "bst-delete",
+          "params": {
+            "keys": [
+              5,
+              3,
+              7,
+              2,
+              4,
+              6,
+              8
+            ],
+            "kind": "bst",
+            "operations": [
+              {
+                "key": 5,
+                "type": "delete"
+              }
+            ]
+          }
+        },
+        {
+          "intent": "Predict whether inserting 1 changes the root of this AVL tree.",
+          "mode": "predict",
+          "name": "avl-rotation",
+          "params": {
+            "keys": [
+              3,
+              2
+            ],
+            "kind": "avl",
+            "operations": [
+              {
+                "key": 1,
+                "type": "insert"
+              }
+            ]
+          }
+        },
+        {
+          "intent": "Explain min-heap insertion and deletion.",
+          "mode": "steps",
+          "name": "min-heap",
+          "params": {
+            "keys": [
+              3,
+              8,
+              5
+            ],
+            "kind": "heap",
+            "operations": [
+              {
+                "key": 1,
+                "type": "insert"
+              },
+              {
+                "key": 3,
+                "type": "delete"
+              }
+            ]
+          }
+        },
+        {
+          "intent": "Show a B-tree split and deletion for order 3.",
+          "mode": "predict",
+          "name": "btree-split",
+          "params": {
+            "keys": [
+              1,
+              2
+            ],
+            "kind": "btree",
+            "operations": [
+              {
+                "key": 3,
+                "type": "insert"
+              },
+              {
+                "key": 4,
+                "type": "insert"
+              },
+              {
+                "key": 1,
+                "type": "delete"
+              }
+            ],
+            "order": 3
+          }
+        }
+      ],
+      "id": "tree-ops",
+      "labelKeys": [
+        "tree-ops.replace",
+        "tree-ops.collapse",
+        "tree-ops.transient",
+        "tree-ops.phase.initial",
+        "tree-ops.phase.compare",
+        "tree-ops.phase.before",
+        "tree-ops.phase.after",
+        "tree-ops.phase.result",
+        "tree-ops.initial",
+        "tree-ops.compare",
+        "tree-ops.insert",
+        "tree-ops.delete",
+        "tree-ops.result",
+        "tree-ops.question",
+        "tree-ops.empty",
+        "tree-ops.rotate-left",
+        "tree-ops.rotate-right",
+        "tree-ops.sift-up",
+        "tree-ops.sift-down",
+        "tree-ops.split",
+        "tree-ops.borrow",
+        "tree-ops.merge",
+        "primitive.option",
+        "primitive.explanation"
+      ],
+      "modes": [
+        "watch",
+        "steps",
+        "predict"
+      ],
+      "paramsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "keys": {
+            "description": "Unique initial keys.",
+            "items": {
+              "description": "Integer value.",
+              "maximum": 999,
+              "minimum": -999,
+              "type": "integer"
+            },
+            "maxItems": 15,
+            "minItems": 0,
+            "type": "array"
+          },
+          "kind": {
+            "description": "BST, AVL, min heap, or B-tree. Keys are unique; duplicate insertion and absent deletion are no-ops.",
+            "enum": [
+              "bst",
+              "avl",
+              "heap",
+              "btree"
+            ],
+            "type": "string"
+          },
+          "operations": {
+            "description": "Ordered operations.",
+            "items": {
+              "properties": {
+                "key": {
+                  "description": "Key to insert or delete.",
+                  "maximum": 999,
+                  "minimum": -999,
+                  "type": "integer"
+                },
+                "type": {
+                  "description": "Set operation.",
+                  "enum": [
+                    "insert",
+                    "delete"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "key"
+              ],
+              "type": "object"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array"
+          },
+          "order": {
+            "default": 3,
+            "description": "B-tree maximum children per node; minimum non-root keys is ceil(order/2)-1.",
+            "maximum": 5,
+            "minimum": 3,
+            "type": "integer"
+          },
+          "predictQuestions": {
+            "default": 3,
+            "description": "Maximum evenly spaced prediction questions.",
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "keys",
+          "operations"
+        ],
+        "type": "object",
+        "x-grasp-constraints": {
+          "rules": [
+            {
+              "array": "keys",
+              "kind": "unique"
+            }
+          ],
+          "version": 1
+        }
+      },
+      "title": "Tree operations",
+      "version": "1.0.0"
+    }
+  ]
+}

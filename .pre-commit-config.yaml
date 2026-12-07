@@ -1,0 +1,40 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        # --unsafe: allows custom Docker Compose YAML tags (!reset / !override)
+        # while still validating the YAML syntax
+        args: [--unsafe]
+      - id: check-added-large-files
+        args: ["--maxkb=2000"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-prettier
+    rev: v4.0.0-alpha.8
+    hooks:
+      - id: prettier
+        types_or: [yaml, markdown, json]
+
+  - repo: local
+    hooks:
+      - id: primitives-typescript-quality
+        name: primitives TypeScript lint
+        entry: pnpm --filter @grasp/primitives lint:code
+        language: system
+        pass_filenames: false
+        files: ^primitives/.*\.(ts|tsx)$
+      - id: primitives-typescript-format
+        name: primitives TypeScript formatting
+        entry: pnpm --filter @grasp/primitives format:check
+        language: system
+        pass_filenames: false
+        files: ^primitives/.*\.(ts|tsx)$

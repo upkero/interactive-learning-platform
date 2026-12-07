@@ -1,0 +1,64 @@
+/* Shared by the application, primitives, widget host, and Storybook. */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --g-color-bg: light-dark(#fcf7f9, #191418);
+  --g-color-surface: light-dark(#f7eef2, #241d22);
+  --g-color-border: light-dark(#8d737f, #82717c);
+  --g-color-text: light-dark(#2b2127, #f5e9ef);
+  --g-color-text-muted: light-dark(#66565f, #b9aab3);
+  --g-color-accent: light-dark(#a43260, #f0b8cb);
+  --g-color-accent-contrast: light-dark(#ffffff, #402633);
+  --g-color-success: light-dark(#277044, #75c39b);
+  --g-color-success-surface: light-dark(#e2ebe4, #2c4035);
+  --g-color-danger: light-dark(#ae284b, #f28fa5);
+
+  --g-viz-1: light-dark(#a43260, #f0b8cb);
+  --g-viz-2: light-dark(#965d20, #f4c18e);
+  --g-viz-3: light-dark(#337352, #8fcaae);
+  --g-viz-4: light-dark(#765094, #d6b7f3);
+  --g-viz-5: light-dark(#a93972, #f1a8c2);
+  --g-viz-6: light-dark(#745b67, #bfa7b1);
+  --g-viz-active: light-dark(#f3c98c, #f7d29c);
+  --g-viz-done: light-dark(#c7e0cf, #507960);
+  --g-viz-muted: light-dark(#f0e3e9, #30272c);
+
+  --g-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --g-font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --g-text-sm: 0.8125rem;
+  --g-text-md: 0.9375rem;
+  --g-text-lg: 1.125rem;
+  --g-space-1: 4px;
+  --g-space-2: 8px;
+  --g-space-3: 12px;
+  --g-space-4: 16px;
+  --g-space-5: 24px;
+  --g-space-6: 32px;
+  --g-radius-sm: 4px;
+  --g-radius-md: 8px;
+  --g-radius-lg: 12px;
+  --g-control-min-height: 2.5rem;
+  --g-toggle-width: 2.75rem;
+  --g-toggle-height: 1.5rem;
+  --g-toggle-thumb-size: 1rem;
+  --g-toggle-thumb-travel: 1.25rem;
+  --g-duration-fast: 120ms;
+  --g-duration-base: 280ms;
+  --g-easing: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-theme="system"] {
+  color-scheme: light dark;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root, [data-theme] {
+    --g-duration-fast: 0ms;
+    --g-duration-base: 0ms;
+  }
+}

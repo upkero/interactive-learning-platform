@@ -1,0 +1,368 @@
+.markdownContainer {
+  line-height: var(--g-line-height-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.markdownContainer h1,
+.markdownContainer h2,
+.markdownContainer h3,
+.markdownContainer h4,
+.markdownContainer h5,
+.markdownContainer h6 {
+  margin-top: var(--g-space-6);
+  margin-bottom: var(--g-space-3);
+  font-weight: var(--g-font-weight-semibold);
+  line-height: var(--g-line-height-tight);
+  color: var(--g-color-on-surface);
+  scroll-margin-block-start: calc(var(--g-header-height) + var(--g-space-8));
+}
+
+.markdownContainer h1 {
+  font-size: var(--g-text-3xl);
+}
+.markdownContainer h2 {
+  font-size: var(--g-text-2xl);
+}
+.markdownContainer h3 {
+  font-size: var(--g-text-xl);
+}
+.markdownContainer h4 {
+  font-size: var(--g-text-lg);
+}
+
+.markdownContainer p {
+  margin-top: var(--g-space-3);
+  margin-bottom: var(--g-space-3);
+  color: var(--g-color-on-surface);
+}
+
+.markdownContainer a {
+  color: var(--g-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.markdownContainer a:hover {
+  color: var(--g-color-primary-hover);
+}
+
+.markdownContainer ul,
+.markdownContainer ol {
+  margin-top: var(--g-space-3);
+  margin-bottom: var(--g-space-3);
+  padding-left: var(--g-space-6);
+}
+
+.markdownContainer li {
+  margin-top: var(--g-space-1);
+  margin-bottom: var(--g-space-1);
+}
+
+.markdownContainer code {
+  font-family: var(--g-font-mono);
+  font-size: 0.9em;
+  padding: 0.125em 0.375em;
+  background-color: var(--g-color-surface-variant);
+  border-radius: var(--g-radius-sm);
+  color: var(--g-color-on-surface-variant);
+}
+
+.markdownContainer pre {
+  margin-top: var(--g-space-4);
+  margin-bottom: var(--g-space-4);
+  padding: var(--g-space-4);
+  background-color: var(--g-color-surface-variant);
+  border-radius: var(--g-radius-lg);
+  overflow-x: auto;
+}
+
+.markdownContainer pre code {
+  padding: 0;
+  background-color: transparent;
+  font-size: var(--g-text-sm);
+  line-height: var(--g-line-height-normal);
+}
+
+.markdownContainer blockquote {
+  margin: var(--g-space-4) 0;
+  padding: var(--g-space-3) var(--g-space-4);
+  border-left: 4px solid var(--g-color-primary);
+  background-color: var(--g-color-surface-variant);
+  border-radius: 0 var(--g-radius-lg) var(--g-radius-lg) 0;
+  color: var(--g-color-on-surface-variant);
+}
+
+.markdownContainer hr {
+  margin: var(--g-space-6) 0;
+  border: none;
+  border-top: 1px solid var(--g-color-outline-variant);
+}
+
+.tableScroll {
+  margin: var(--g-space-4) 0;
+  overflow-x: auto;
+}
+
+.markdownContainer table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.markdownContainer th,
+.markdownContainer td {
+  padding: var(--g-space-2) var(--g-space-3);
+  border: 1px solid var(--g-color-outline-variant);
+  text-align: left;
+}
+
+.markdownContainer th {
+  background-color: var(--g-color-surface-variant);
+  font-weight: var(--g-font-weight-medium);
+}
+
+.missingWidget,
+.missingImage {
+  padding: var(--g-space-4);
+  background-color: var(--g-color-error-container);
+  color: var(--g-color-on-error-container);
+  border-radius: var(--g-radius-lg);
+  font-size: var(--g-text-sm);
+}
+
+.quizPlaceholder {
+  padding: var(--g-space-4);
+  background-color: var(--g-color-secondary-container);
+  color: var(--g-color-on-secondary-container);
+  border-radius: var(--g-radius-lg);
+  font-size: var(--g-text-sm);
+  text-align: center;
+}
+
+.sourceLink {
+  display: inline-block;
+  margin-bottom: var(--g-space-3);
+  color: var(--g-color-primary);
+  font-size: var(--g-text-sm);
+}
+
+.markdownContainer :global(.katex) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  font-size: 1em;
+}
+
+.markdownContainer :global(.katex-display) {
+  max-width: 100%;
+  margin: var(--g-space-4) 0;
+  padding-bottom: var(--g-space-2);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* Center short formulas without clipping the start of a long one. */
+.markdownContainer :global(.katex-display) > :global(.katex) {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  overflow: visible;
+}
+
+.markdownContainer pre:has(> :global(.hljs)) {
+  background-color: var(--g-color-surface);
+}
+
+.markdownContainer pre > code:global(.hljs) {
+  display: block;
+  color: var(--g-color-text);
+  line-height: var(--g-leading-normal);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-keyword),
+.markdownContainer :global(.hljs) :global(.hljs-selector-tag),
+.markdownContainer :global(.hljs) :global(.hljs-meta) {
+  color: var(--g-color-accent);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-string),
+.markdownContainer :global(.hljs) :global(.hljs-regexp),
+.markdownContainer :global(.hljs) :global(.hljs-addition) {
+  color: var(--g-color-success);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-comment),
+.markdownContainer :global(.hljs) :global(.hljs-quote) {
+  color: var(--g-color-text-muted);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-number),
+.markdownContainer :global(.hljs) :global(.hljs-literal),
+.markdownContainer :global(.hljs) :global(.hljs-symbol) {
+  color: var(--g-viz-2);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-title),
+.markdownContainer :global(.hljs) :global(.hljs-type),
+.markdownContainer :global(.hljs) :global(.hljs-built_in),
+.markdownContainer :global(.hljs) :global(.hljs-attr),
+.markdownContainer :global(.hljs) :global(.hljs-selector-class) {
+  color: var(--g-viz-4);
+}
+
+.markdownContainer :global(.hljs) :global(.hljs-deletion) {
+  color: var(--g-color-danger);
+}
+
+.markdownContainer pre > code:global(.hljs)::before {
+  display: block;
+  margin-bottom: var(--g-space-1);
+  color: var(--g-color-text-muted);
+  font-size: var(--g-text-xs);
+  text-align: right;
+  pointer-events: none;
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-typescript),
+    :global(.language-ts),
+    :global(.language-tsx)
+  )::before {
+  content: "TypeScript";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-javascript),
+    :global(.language-js),
+    :global(.language-jsx)
+  )::before {
+  content: "JavaScript";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-python),
+    :global(.language-py)
+  )::before {
+  content: "Python";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-rust),
+    :global(.language-rs)
+  )::before {
+  content: "Rust";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-go)::before {
+  content: "Go";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-java),
+    :global(.language-jsp)
+  )::before {
+  content: "Java";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(:global(.language-c), :global(.language-h))::before {
+  content: "C";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-cpp),
+    :global(.language-cxx),
+    :global(.language-cc),
+    :global(.language-hpp),
+    :global(.language-hxx),
+    :global(.language-hh),
+    [class~="language-c++"],
+    [class~="language-h++"]
+  )::before {
+  content: "C++";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-css)::before {
+  content: "CSS";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-html),
+    :global(.language-xml)
+  )::before {
+  content: "HTML";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-json)::before {
+  content: "JSON";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-bash),
+    :global(.language-sh),
+    :global(.language-zsh)
+  )::before {
+  content: "Bash";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-shell),
+    :global(.language-console),
+    :global(.language-shellsession)
+  )::before {
+  content: "Shell";
+}
+
+.markdownContainer pre > code:global(.hljs):global(.language-sql)::before {
+  content: "SQL";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-markdown),
+    :global(.language-md),
+    :global(.language-mkdown),
+    :global(.language-mkd)
+  )::before {
+  content: "Markdown";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-yaml),
+    :global(.language-yml)
+  )::before {
+  content: "YAML";
+}
+
+.markdownContainer
+  pre
+  > code:global(.hljs):is(
+    :global(.language-dockerfile),
+    :global(.language-docker)
+  )::before {
+  content: "Dockerfile";
+}

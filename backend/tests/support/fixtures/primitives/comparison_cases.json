@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "id": "references-distinguishes-boolean",
+      "rule": { "kind": "references", "fields": ["item"], "target": "allowed" },
+      "params": { "item": 1, "allowed": [true] },
+      "issues": ["params.0.item: unknown reference"]
+    },
+    {
+      "id": "references-compares-numbers",
+      "rule": { "kind": "references", "fields": ["item"], "target": "allowed", "targetKey": "id" },
+      "params": { "item": 1, "allowed": [{ "id": 1.0 }] },
+      "issues": []
+    },
+    {
+      "id": "distinct-distinguishes-boolean",
+      "rule": { "kind": "distinct", "fields": ["a", "b"] },
+      "params": { "a": true, "b": 1 },
+      "issues": []
+    },
+    {
+      "id": "distinct-compares-numbers",
+      "rule": { "kind": "distinct", "fields": ["a", "b"] },
+      "params": { "a": 1, "b": 1.0 },
+      "issues": ["params.0: endpoints must differ"]
+    },
+    {
+      "id": "linked-distinguishes-boolean",
+      "rule": { "kind": "linked", "fields": ["a", "b"], "target": "links" },
+      "params": { "a": true, "b": 0, "links": [{ "a": 1, "b": 0 }] },
+      "issues": ["params.0: message needs a link"]
+    },
+    {
+      "id": "linked-compares-unordered-mixed-types",
+      "rule": { "kind": "linked", "fields": ["a", "b"], "target": "links" },
+      "params": { "a": "1", "b": 1, "links": [{ "a": 1.0, "b": "1" }] },
+      "issues": []
+    },
+    {
+      "id": "distinct-uses-javascript-number-precision",
+      "rule": { "kind": "distinct", "fields": ["a", "b"] },
+      "params": { "a": 9007199254740992, "b": 9007199254740993 },
+      "issues": ["params.0: endpoints must differ"]
+    },
+    {
+      "id": "distinct-rejects-nonscalar",
+      "rule": { "kind": "distinct", "fields": ["a", "b"] },
+      "params": { "a": [], "b": false },
+      "issues": ["x-grasp-constraints.rules.0: incompatible parameter shape"]
+    },
+    {
+      "id": "less-rejects-boolean",
+      "rule": { "kind": "less", "lower": "a", "upper": "b" },
+      "params": { "a": false, "b": 1 },
+      "issues": ["params.0: a must be less than b"]
+    },
+    {
+      "id": "range-rejects-boolean",
+      "rule": { "kind": "range", "fields": ["x"], "lower": "a", "upper": "b" },
+      "params": { "a": false, "b": 1, "x": 0 },
+      "issues": ["params.0: point is outside the domain"]
+    },
+    {
+      "id": "flag-distinguishes-boolean",
+      "rule": { "kind": "flag", "fields": ["condition", "result"], "values": ["open"] },
+      "params": { "condition": "open", "result": 1 },
+      "issues": ["params.0: outcome contradicts the stated condition"]
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "index": 0,
+  "title": "From neurons to layers",
+  "topic_ids": [
+    "topic-neurons"
+  ],
+  "source_markdown": "## From neurons to layers\n\nA neuron computes a weighted sum of its inputs and applies a\nnon-linear activation. Layers stack neurons so that each one\ntransforms the representation of the previous layer.\n",
+  "token_count": 121,
+  "profile": {
+    "difficulty": "beginner"
+  },
+  "content": {
+    "schema_version": 1,
+    "title": "From neurons to layers",
+    "markdown": "## From neurons to layers\n\nA neuron computes a weighted sum of its inputs and applies a\nnon-linear activation. Layers stack neurons so that each one\ntransforms the representation of the previous layer.\n\n::quiz{ref=\"q1\"}\n",
+    "key_terms": [
+      "neuron",
+      "activation"
+    ],
+    "widgets": {},
+    "images": {},
+    "quizzes": [
+      {
+        "key": "87752c30dc7d",
+        "ref": "q1",
+        "type": "single_choice",
+        "prompt": "Which operation does a neuron apply after the weighted sum?",
+        "options": [
+          {
+            "id": "a",
+            "text": "Activation"
+          },
+          {
+            "id": "b",
+            "text": "Pooling"
+          },
+          {
+            "id": "c",
+            "text": "Normalization"
+          }
+        ]
+      }
+    ],
+    "answer_keys": {
+      "87752c30dc7d": {
+        "correct_id": "a",
+        "explanation": "A neuron applies an activation.",
+        "why_wrong": {
+          "b": "Pooling is a different operation.",
+          "c": "Normalization is a different operation."
+        }
+      }
+    },
+    "sources": {},
+    "sections": [
+      {
+        "title": "From neurons to layers",
+        "anchor": "from-neurons-to-layers",
+        "topic_id": null,
+        "source_span": null,
+        "page": null
+      }
+    ]
+  }
+}

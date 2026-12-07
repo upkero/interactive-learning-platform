@@ -1,0 +1,147 @@
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  z-index: var(--g-z-modal);
+  max-width: none;
+  max-height: none;
+}
+
+.dialog[open] {
+  display: flex;
+}
+
+.dialog::backdrop {
+  background: var(--g-color-dialog-backdrop);
+  backdrop-filter: blur(2px);
+  animation: fadeIn var(--g-duration-fast) var(--g-easing);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.content {
+  width: 100%;
+  max-width: min(calc(100% - var(--g-space-8)), 32.5rem);
+  background: var(--g-color-surface);
+  border: var(--g-hairline) solid var(--g-color-border);
+  border-radius: var(--g-radius-lg);
+  box-shadow: var(--g-shadow-lg);
+  animation: slideUp var(--g-duration-base) var(--g-easing);
+  max-height: calc(100% - var(--g-space-8));
+  display: flex;
+  flex-direction: column;
+}
+
+.center .content {
+  margin: auto;
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(var(--g-space-5));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sm .content {
+  max-width: min(calc(100% - var(--g-space-8)), 22.5rem);
+}
+
+.lg .content {
+  max-width: min(calc(100% - var(--g-space-8)), 45rem);
+}
+
+.end .content {
+  max-width: min(100%, 28rem);
+  max-height: none;
+  height: 100%;
+  margin: 0;
+  margin-inline-start: auto;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  animation-name: slideFromEnd;
+}
+
+@keyframes slideFromEnd {
+  from {
+    opacity: 0;
+    transform: translateX(var(--g-space-5));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog::backdrop,
+  .content {
+    animation: none;
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--g-space-4) var(--g-space-5);
+  border-bottom: var(--g-hairline) solid var(--g-color-border);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--g-text-lg);
+  font-weight: var(--g-font-weight-bold);
+  color: var(--g-color-text);
+}
+
+.closeButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--g-touch-target-size);
+  height: var(--g-touch-target-size);
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--g-radius-md);
+  background: transparent;
+  color: var(--g-color-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--g-duration-fast) var(--g-easing),
+    color var(--g-duration-fast) var(--g-easing);
+}
+
+.closeButton:hover {
+  background: var(--g-color-bg-alt);
+  color: var(--g-color-text);
+}
+
+.closeButton:focus-visible {
+  outline: 2px solid var(--g-focus-color);
+  outline-offset: 2px;
+}
+
+.body {
+  padding: var(--g-space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+}

@@ -1,0 +1,1170 @@
+{
+  "cases": [
+    {
+      "id": "array-ops-valid-example",
+      "primitive_id": "array-ops",
+      "params": {
+        "operation": "bubble",
+        "values": [
+          6,
+          2,
+          4,
+          1
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "graph-messages-valid-example",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S"
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "lane-timeline-valid-example",
+      "primitive_id": "lane-timeline",
+      "params": {
+        "algorithm": "fcfs",
+        "processes": [
+          {
+            "arrival": 0,
+            "duration": 4,
+            "id": "P1"
+          },
+          {
+            "arrival": 1,
+            "duration": 2,
+            "id": "P2"
+          }
+        ],
+        "variant": "schedule"
+      },
+      "valid": true
+    },
+    {
+      "id": "param-plot-valid-example",
+      "primitive_id": "param-plot",
+      "params": {
+        "curves": [
+          {
+            "function": "linear",
+            "id": "A",
+            "label": "O(n)"
+          },
+          {
+            "function": "n-log-n",
+            "id": "B",
+            "label": "O(n log n)"
+          },
+          {
+            "function": "quadratic",
+            "id": "C",
+            "label": "O(n²)"
+          }
+        ],
+        "xMax": 10,
+        "xMin": 1
+      },
+      "valid": true
+    },
+    {
+      "id": "state-machine-valid-example",
+      "primitive_id": "state-machine",
+      "params": {
+        "events": [
+          "open",
+          "SYN-ACK",
+          "close",
+          "ACK"
+        ],
+        "initial": "CLOSED",
+        "states": [
+          {
+            "id": "CLOSED",
+            "label": "CLOSED"
+          },
+          {
+            "id": "SYN-SENT",
+            "label": "SYN-SENT"
+          },
+          {
+            "id": "ESTABLISHED",
+            "label": "ESTABLISHED"
+          },
+          {
+            "id": "FIN-WAIT",
+            "label": "FIN-WAIT"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "SYN-SENT"
+          },
+          {
+            "event": "SYN-ACK",
+            "from": "SYN-SENT",
+            "to": "ESTABLISHED"
+          },
+          {
+            "event": "close",
+            "from": "ESTABLISHED",
+            "to": "FIN-WAIT"
+          },
+          {
+            "event": "ACK",
+            "from": "FIN-WAIT",
+            "to": "CLOSED"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "tree-ops-valid-example",
+      "primitive_id": "tree-ops",
+      "params": {
+        "keys": [
+          5,
+          3,
+          7,
+          2,
+          4,
+          6,
+          8
+        ],
+        "kind": "bst",
+        "operations": [
+          {
+            "key": 5,
+            "type": "delete"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "graph-duplicate-id",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S"
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "A",
+            "label": "A"
+          },
+          {
+            "id": "A",
+            "label": "A"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-unknown-edge",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "missing"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S"
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-unknown-sender",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "missing",
+            "to": "S",
+            "label": "data"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-self-link",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "C"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S"
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-self-message",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "to": "C",
+            "label": "data"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-missing-link",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "A",
+            "to": "B"
+          }
+        ],
+        "messages": [
+          {
+            "from": "A",
+            "to": "X",
+            "label": "data"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "A",
+            "label": "A"
+          },
+          {
+            "id": "B",
+            "label": "B"
+          },
+          {
+            "id": "X",
+            "label": "X"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "state-unknown-initial",
+      "primitive_id": "state-machine",
+      "params": {
+        "events": [
+          "open",
+          "SYN-ACK",
+          "close",
+          "ACK"
+        ],
+        "initial": "missing",
+        "states": [
+          {
+            "id": "CLOSED",
+            "label": "CLOSED"
+          },
+          {
+            "id": "SYN-SENT",
+            "label": "SYN-SENT"
+          },
+          {
+            "id": "ESTABLISHED",
+            "label": "ESTABLISHED"
+          },
+          {
+            "id": "FIN-WAIT",
+            "label": "FIN-WAIT"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "SYN-SENT"
+          },
+          {
+            "event": "SYN-ACK",
+            "from": "SYN-SENT",
+            "to": "ESTABLISHED"
+          },
+          {
+            "event": "close",
+            "from": "ESTABLISHED",
+            "to": "FIN-WAIT"
+          },
+          {
+            "event": "ACK",
+            "from": "FIN-WAIT",
+            "to": "CLOSED"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "state-duplicate-id",
+      "primitive_id": "state-machine",
+      "params": {
+        "events": [
+          "open",
+          "SYN-ACK",
+          "close",
+          "ACK"
+        ],
+        "initial": "CLOSED",
+        "states": [
+          {
+            "id": "a",
+            "label": "A"
+          },
+          {
+            "id": "a",
+            "label": "A again"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "SYN-SENT"
+          },
+          {
+            "event": "SYN-ACK",
+            "from": "SYN-SENT",
+            "to": "ESTABLISHED"
+          },
+          {
+            "event": "close",
+            "from": "ESTABLISHED",
+            "to": "FIN-WAIT"
+          },
+          {
+            "event": "ACK",
+            "from": "FIN-WAIT",
+            "to": "CLOSED"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "state-ambiguous-transition",
+      "primitive_id": "state-machine",
+      "params": {
+        "events": [
+          "open",
+          "SYN-ACK",
+          "close",
+          "ACK"
+        ],
+        "initial": "CLOSED",
+        "states": [
+          {
+            "id": "CLOSED",
+            "label": "CLOSED"
+          },
+          {
+            "id": "SYN-SENT",
+            "label": "SYN-SENT"
+          },
+          {
+            "id": "ESTABLISHED",
+            "label": "ESTABLISHED"
+          },
+          {
+            "id": "FIN-WAIT",
+            "label": "FIN-WAIT"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "SYN-SENT"
+          },
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "FIN-WAIT"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "state-missing-transition-end",
+      "primitive_id": "state-machine",
+      "params": {
+        "events": [
+          "open",
+          "SYN-ACK",
+          "close",
+          "ACK"
+        ],
+        "initial": "CLOSED",
+        "states": [
+          {
+            "id": "CLOSED",
+            "label": "CLOSED"
+          },
+          {
+            "id": "SYN-SENT",
+            "label": "SYN-SENT"
+          },
+          {
+            "id": "ESTABLISHED",
+            "label": "ESTABLISHED"
+          },
+          {
+            "id": "FIN-WAIT",
+            "label": "FIN-WAIT"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "missing"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "state-invalid-event-is-explicit-error",
+      "primitive_id": "state-machine",
+      "params": {
+        "events": [
+          "unexpected"
+        ],
+        "initial": "CLOSED",
+        "states": [
+          {
+            "id": "CLOSED",
+            "label": "CLOSED"
+          },
+          {
+            "id": "SYN-SENT",
+            "label": "SYN-SENT"
+          },
+          {
+            "id": "ESTABLISHED",
+            "label": "ESTABLISHED"
+          },
+          {
+            "id": "FIN-WAIT",
+            "label": "FIN-WAIT"
+          }
+        ],
+        "transitions": [
+          {
+            "event": "open",
+            "from": "CLOSED",
+            "to": "SYN-SENT"
+          },
+          {
+            "event": "SYN-ACK",
+            "from": "SYN-SENT",
+            "to": "ESTABLISHED"
+          },
+          {
+            "event": "close",
+            "from": "ESTABLISHED",
+            "to": "FIN-WAIT"
+          },
+          {
+            "event": "ACK",
+            "from": "FIN-WAIT",
+            "to": "CLOSED"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "tree-duplicate-keys",
+      "primitive_id": "tree-ops",
+      "params": {
+        "keys": [
+          1,
+          1
+        ],
+        "kind": "bst",
+        "operations": [
+          {
+            "key": 5,
+            "type": "delete"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "timeline-duplicate-jobs",
+      "primitive_id": "lane-timeline",
+      "params": {
+        "algorithm": "fcfs",
+        "processes": [
+          {
+            "id": "a",
+            "arrival": 0,
+            "duration": 1
+          },
+          {
+            "id": "a",
+            "arrival": 1,
+            "duration": 2
+          }
+        ],
+        "variant": "schedule"
+      },
+      "valid": false
+    },
+    {
+      "id": "timeline-duplicate-lanes",
+      "primitive_id": "lane-timeline",
+      "params": {
+        "intervals": [
+          {
+            "end": 3,
+            "kind": "lock",
+            "lane": "T1",
+            "start": 0
+          },
+          {
+            "end": 3,
+            "kind": "wait",
+            "lane": "T2",
+            "start": 1
+          },
+          {
+            "end": 5,
+            "kind": "run",
+            "lane": "T2",
+            "start": 3
+          }
+        ],
+        "lanes": [
+          "T1",
+          "T1"
+        ],
+        "variant": "explicit"
+      },
+      "valid": false
+    },
+    {
+      "id": "timeline-missing-lane",
+      "primitive_id": "lane-timeline",
+      "params": {
+        "intervals": [
+          {
+            "lane": "missing",
+            "start": 0,
+            "end": 2,
+            "kind": "run"
+          }
+        ],
+        "lanes": [
+          "T1",
+          "T2"
+        ],
+        "variant": "explicit"
+      },
+      "valid": false
+    },
+    {
+      "id": "timeline-reversed-interval",
+      "primitive_id": "lane-timeline",
+      "params": {
+        "intervals": [
+          {
+            "lane": "T1",
+            "start": 4,
+            "end": 2,
+            "kind": "run"
+          }
+        ],
+        "lanes": [
+          "T1",
+          "T2"
+        ],
+        "variant": "explicit"
+      },
+      "valid": false
+    },
+    {
+      "id": "timeline-zero-interval",
+      "primitive_id": "lane-timeline",
+      "params": {
+        "intervals": [
+          {
+            "lane": "T1",
+            "start": 2,
+            "end": 2,
+            "kind": "run"
+          }
+        ],
+        "lanes": [
+          "T1",
+          "T2"
+        ],
+        "variant": "explicit"
+      },
+      "valid": false
+    },
+    {
+      "id": "plot-reversed-domain",
+      "primitive_id": "param-plot",
+      "params": {
+        "curves": [
+          {
+            "function": "linear",
+            "id": "A",
+            "label": "O(n)"
+          },
+          {
+            "function": "n-log-n",
+            "id": "B",
+            "label": "O(n log n)"
+          },
+          {
+            "function": "quadratic",
+            "id": "C",
+            "label": "O(n²)"
+          }
+        ],
+        "xMax": 3,
+        "xMin": 10
+      },
+      "valid": false
+    },
+    {
+      "id": "plot-outside-point",
+      "primitive_id": "param-plot",
+      "params": {
+        "curves": [
+          {
+            "function": "linear",
+            "id": "A",
+            "label": "O(n)"
+          },
+          {
+            "function": "n-log-n",
+            "id": "B",
+            "label": "O(n log n)"
+          },
+          {
+            "function": "quadratic",
+            "id": "C",
+            "label": "O(n²)"
+          }
+        ],
+        "xMax": 10,
+        "xMin": 1,
+        "points": [
+          {
+            "x": 20,
+            "label": "outside"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "plot-duplicate-curve",
+      "primitive_id": "param-plot",
+      "params": {
+        "curves": [
+          {
+            "function": "linear",
+            "id": "A",
+            "label": "O(n)"
+          },
+          {
+            "function": "linear",
+            "id": "A",
+            "label": "O(n)"
+          }
+        ],
+        "xMax": 10,
+        "xMin": 1
+      },
+      "valid": false
+    },
+    {
+      "id": "plot-reserved-tie-id",
+      "primitive_id": "param-plot",
+      "params": {
+        "curves": [
+          {
+            "function": "linear",
+            "id": "__equal__",
+            "label": "O(n)"
+          }
+        ],
+        "xMax": 10,
+        "xMin": 1
+      },
+      "valid": false
+    },
+    {
+      "id": "plot-implicit-domain-end",
+      "primitive_id": "param-plot",
+      "params": {
+        "curves": [
+          {
+            "function": "linear",
+            "id": "A",
+            "label": "O(n)"
+          },
+          {
+            "function": "n-log-n",
+            "id": "B",
+            "label": "O(n log n)"
+          },
+          {
+            "function": "quadratic",
+            "id": "C",
+            "label": "O(n²)"
+          }
+        ],
+        "xMin": 11
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-unicode-codepoint-label",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S"
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "tree-numeric-equivalent-keys",
+      "primitive_id": "tree-ops",
+      "params": {
+        "keys": [
+          1,
+          1.0
+        ],
+        "kind": "bst",
+        "operations": [
+          {
+            "key": 5,
+            "type": "delete"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-channel-open-lost-False",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S",
+            "channelState": "open",
+            "lost": false
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "graph-channel-blocked-lost-True",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S",
+            "channelState": "blocked",
+            "lost": true
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "graph-channel-open-lost-True",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S",
+            "channelState": "open",
+            "lost": true
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-channel-blocked-lost-False",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S",
+            "channelState": "blocked",
+            "lost": false
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "id": "graph-channel-default-loss",
+      "primitive_id": "graph-messages",
+      "params": {
+        "edges": [
+          {
+            "from": "C",
+            "to": "S"
+          }
+        ],
+        "messages": [
+          {
+            "from": "C",
+            "label": "SYN",
+            "to": "S",
+            "channelState": "open"
+          },
+          {
+            "from": "S",
+            "label": "SYN-ACK",
+            "to": "C"
+          },
+          {
+            "from": "C",
+            "label": "ACK",
+            "to": "S"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "C",
+            "label": "Client",
+            "role": "client"
+          },
+          {
+            "id": "S",
+            "label": "Server",
+            "role": "server"
+          }
+        ]
+      },
+      "valid": true
+    }
+  ]
+}

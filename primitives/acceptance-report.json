@@ -1,0 +1,114 @@
+{
+  "schema_version": 3,
+  "story": "SCRUM-129",
+  "date": "2026-12-03",
+  "status": "implementation_checks_passed_corpus_acceptance_pending",
+  "measurements_commit": "45cdc0c03b3169d542182fc7d874d1087d2a2ca1",
+  "remote_ci": {
+    "status": "success",
+    "run_number": 316,
+    "run_url": "https://github.com/upkero/interactive-learning-platform/actions/runs/47110957766"
+  },
+  "unit_suite": {
+    "status": "passed",
+    "tests": 221,
+    "files": 18,
+    "shared_semantic_cases": 35,
+    "shared_constraint_format_cases": 37
+  },
+  "coverage": {
+    "scope": "Every frame builder and extracted tree algorithm/trace/layout module",
+    "per_file_threshold_pct": 90,
+    "minimum_lines_pct": 100,
+    "minimum_functions_pct": 100,
+    "minimum_statements_pct": 100,
+    "minimum_branches_pct": 97.56,
+    "artifact": "primitive-algorithm-coverage"
+  },
+  "backend": {
+    "status": "passed",
+    "tests": 2482,
+    "skipped": 1,
+    "repeated_quota_checks": 160,
+    "constraint_and_corpus_unit_selection_tests": 117,
+    "published_catalog_clean_and_demo_database": "passed"
+  },
+  "static_checks": {
+    "typescript": "passed",
+    "eslint": "passed",
+    "stylelint": "passed",
+    "prettier": "passed",
+    "contrast": "passed",
+    "catalog_sync": "passed",
+    "ruff": "passed",
+    "mypy": "passed",
+    "openapi_snapshot": "passed",
+    "migrations": "passed",
+    "package_builds": "passed"
+  },
+  "browser": {
+    "status": "passed",
+    "tests": 130,
+    "critical_visual_references": 10,
+    "locales": [
+      "ru",
+      "en"
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "widths": [
+      320,
+      800
+    ],
+    "artifacts": [
+      "storybook-test-report",
+      "design-system-screenshots",
+      "design-system-storybook"
+    ]
+  },
+  "performance": {
+    "status": "passed",
+    "metric": "React Profiler actualDuration: subtree render time in milliseconds",
+    "budget_ms": 16,
+    "commit_phase_duration_measured": false,
+    "scope": "Every transition in maximum-size array and graph scenarios, including most populated frames",
+    "devtools_export_version": 5,
+    "profile_attachments": [
+      "array-ops-react-devtools-profile.json",
+      "graph-messages-react-devtools-profile.json"
+    ],
+    "measurement_attachments": [
+      "array-ops-react-render-actualDuration.json",
+      "graph-messages-react-render-actualDuration.json"
+    ]
+  },
+  "live_authored_smoke": {
+    "status": "passed",
+    "cases": 18,
+    "duration_seconds": 82.45,
+    "evidence": "Developer-provided pytest terminal output",
+    "command": "cd backend && RUN_PRIMITIVES_LIVE=1 uv run pytest -m live tests/live/test_primitives_live.py -v",
+    "scope": "Authored scenarios validated against published schemas and cross-field constraints.",
+    "measurements_commit": "0e0dfc98233733637bf21e8f4d239ef5ac7114dc"
+  },
+  "corpus_acceptance": {
+    "status": "pending_separate_acceptance_after_merge",
+    "approved_in_review": true,
+    "criterion": "Three reviewed real research 3.1 MainPass intents per primitive",
+    "dependency": "SCRUM-116 export and reviewed full-fit labels",
+    "offline_format_compatibility": "passed",
+    "runner": "evals.primitives_corpus + PRIMITIVES_CORPUS_CASES live suite"
+  },
+  "images": {
+    "backend": "passed",
+    "frontend": "passed",
+    "sandbox": "passed",
+    "widget-host": "passed"
+  },
+  "e2e": {
+    "status": "workflow_placeholder_passed",
+    "full_end_to_end_suite": false
+  }
+}

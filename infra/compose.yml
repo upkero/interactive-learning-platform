@@ -1,0 +1,283 @@
+name: grasp
+
+# Единая Redis-топология backend: разные логические базы не пересекаются.
+# DB 0 — Celery, DB 1 — progress, DB 2 — rate limit, DB 3 — embedding cache.
+x-backend-environment: &backend-environment
+  LOG_FORMAT: json
+  RATE_LIMIT_STORAGE_URI: "${RATE_LIMIT_STORAGE_URI:-redis://redis:6379/2}"
+  EMBEDDINGS_CACHE_REDIS_URL: "${EMBEDDINGS_CACHE_REDIS_URL:-redis://redis:6379/3}"
+
+# Базовый якорь конфигурации для сервисов на Python
+x-backend: &backend
+  build:
+    context: ../backend
+    target: runtime
+  image: grasp-backend:dev
+  env_file: ../backend/.env
+  environment: *backend-environment
+
+# Условие: сервисы стартуют только после готовности БД, Redis, MinIO и выполнения миграций
+x-backend-deps: &backend-deps
+  db: { condition: service_healthy }
+  redis: { condition: service_healthy }
+  minio-init: { condition: service_completed_successfully }
+  migrate: { condition: service_completed_successfully }
+  primitive-catalog: { condition: service_completed_successfully }
+
+services:
+  # 1. База данных PostgreSQL 17 с расширением pgvector
+  db:
+    image: pgvector/pgvector:pg17
+    env_file: ../backend/.env
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      retries: 10
+
+  # 2. Redis (очередь Celery, стримы прогресса, кэш)
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+  # 3. MinIO — S3-совместимое объектное хранилище
+  # AIStor-образ не стартует без лицензии: файл кладётся в infra/license/minio.license
+  # (не коммитится, см. .gitignore; reference — docker-compose.yml faq-assistant).
+  minio:
+    # Наша приватная копия AIStor-образа MinIO в GHCR (пакет aistor-minio,
+    # публикуется воркфлоу publish-minio-copy), закреплённая по digest:
+    # quay удаляет устаревшие daily-сборки через несколько дней. Обновление
+    # образа = новый SOURCE/TARGET в publish-minio-copy.yml и новый digest
+    # здесь и в ci.yml одним PR.
+    image: ghcr.io/upkero/interactive-learning-platform/aistor-minio@sha256:03f71816a1761e6b46228e2bdb856c43285f031cfcd02f922e7781841826f838
+    command: server /data --console-address ":9001" --license /minio.license
+    env_file: ../backend/.env
+    ports: ["9000:9000", "9001:9001"]
+    # Диск данных обязан быть XFS: свежие сборки AIStor отказываются
+    # форматировать ext4-тома и остаются офлайн; путь задаёт MINIO_DATA_DIR
+    # из backend/.env (разовая настройка диска — docs/minio-xfs.md).
+    volumes:
+      - ${MINIO_DATA_DIR:?MINIO_DATA_DIR must point to an XFS directory, see docs/minio-xfs.md}:/data
+      - ./license/minio.license:/minio.license:ro
+    healthcheck:
+      # Современные образы MinIO не содержат curl; в них есть mc с алиасом local
+      test:
+        [
+          "CMD-SHELL",
+          "mc ready local || curl -f http://localhost:9000/minio/health/live || exit 1",
+        ]
+      interval: 10s
+      retries: 10
+
+  # 4. Инициализация бакетов документов и картинок в MinIO
+  minio-init:
+    # Отдельный образ mc больше не публикуется (quay, Docker Hub), поэтому
+    # job использует mc из того же AIStor-образа; entrypoint полностью
+    # заменяет дефолт, так что сервер MinIO здесь не стартует.
+    image: ghcr.io/upkero/interactive-learning-platform/aistor-minio@sha256:03f71816a1761e6b46228e2bdb856c43285f031cfcd02f922e7781841826f838
+    depends_on:
+      minio: { condition: service_healthy }
+    env_file: ../backend/.env
+    entrypoint: >
+      /bin/sh -c "mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
+      mc mb --ignore-existing local/$$S3_BUCKET_DOCUMENTS local/$$S3_BUCKET_IMAGES"
+    restart: "no"
+
+  # 5. Одноразовый запуск миграций базы данных
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db: { condition: service_healthy }
+    # В миграциях нет веб-сервера — HTTP-healthcheck из Dockerfile неуместен
+    healthcheck: { disable: true }
+    restart: "no"
+
+  # Import the published definitions after migrations, before any resolver reader.
+  primitive-catalog:
+    <<: *backend
+    command: ["python", "-m", "src.cli", "seed-primitives"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck: { disable: true }
+    restart: "no"
+
+  # 6. Основной API бэкенда (FastAPI)
+  api:
+    <<: *backend
+    ports: ["8000:8000"]
+    depends_on: *backend-deps
+
+  # Клиент в общей сети: server-side rewrites обращаются к API по имени сервиса.
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        API_INTERNAL_URL: http://api:8000
+    ports: ["3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  widget-host:
+    build:
+      context: ..
+      dockerfile: widget-host/Dockerfile
+    ports: ["127.0.0.1:8081:80"]
+    environment:
+      APP_ORIGIN: ${WIDGET_APP_ORIGIN:-http://localhost:3000}
+      VITE_PARENT_ORIGINS: ${WIDGET_PARENT_ORIGINS:-http://localhost:3000}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/host.html"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # 7. Воркер фоновых задач Celery
+  worker:
+    <<: *backend
+    expose: ["9101"]
+    command:
+      ["sh", "-c", "rm -rf /tmp/prom/* && exec celery -A src.worker worker -Q maintenance,parts.high,parts --concurrency=2 --loglevel=INFO"]
+    environment:
+      <<: *backend-environment
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prom
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "0"
+    tmpfs:
+      - /tmp/prom:uid=1001,gid=1001,mode=0700
+    depends_on:
+      <<: *backend-deps
+      sandbox: { condition: service_healthy }
+    networks:
+      - default
+      - sandbox_net
+    volumes:
+      # Local embedding weights survive container restarts and image updates.
+      - huggingface:/models
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A src.worker inspect ping || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  # 8. Планировщик периодических задач Celery Beat
+  beat:
+    <<: *backend
+    command:
+      [
+        "celery",
+        "-A",
+        "src.worker",
+        "beat",
+        "--schedule",
+        "/tmp/celerybeat-schedule",
+      ]
+    depends_on: *backend-deps
+    # В beat нет веб-сервера — HTTP-healthcheck из Dockerfile неуместен
+    healthcheck: { disable: true }
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  loki:
+    image: grafana/loki:3.3.2
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    ports: ["127.0.0.1:3100:3100"]
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - lokidata:/loki
+
+  promtail:
+    image: grafana/promtail:3.3.2
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes:
+      - ./observability/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-local-only-change-me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+
+  # 9. Изолированная песочница для безопасного рендера виджетов
+  sandbox:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 512
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    environment:
+      HOME: /tmp
+      SANDBOX_ORIGIN: http://127.0.0.1:3001
+    # Playwright's default Docker seccomp blocks unprivileged user namespaces.
+    # Use their versioned profile; never launch Chromium with --no-sandbox.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./playwright-seccomp.json
+    init: true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sandbox_net
+
+  # 10. Локальная LLM Ollama (для работы без платного ключа)
+  ollama:
+    image: ollama/ollama:0.5.7
+    profiles: ["local-llm"]
+    ports: ["11434:11434"]
+    volumes:
+      - ollamadata:/root/.ollama
+
+  # 11. Deterministic demo seed (runs and exits); enabled with --profile seed
+  seed:
+    <<: *backend
+    profiles: ["seed"]
+    command: ["python", "-m", "src.cli", "seed-dev", "--fake-embeddings"]
+    depends_on: *backend-deps
+    volumes:
+      # JSON fixtures of the seed data (source of the demo documents/widgets)
+      - ../backend/tests/support/fixtures/seed:/app/tests/support/fixtures/seed:ro
+    restart: "no"
+
+networks:
+  sandbox_net:
+    internal: true
+
+volumes:
+  pgdata: {}
+  redisdata: {}
+  ollamadata: {}
+  lokidata: {}
+  huggingface: {}

@@ -1,0 +1,17 @@
+html, body { margin: 0; padding: 0; }
+#root { display: flow-root; }
+
+.program-row, .program-column { display: flex; gap: var(--g-space-2); }
+.program-row { flex-wrap: wrap; align-items: center; }
+.program-column { flex-direction: column; align-items: flex-start; }
+.program-column [data-tone="muted"] { color: var(--g-color-text-muted); }
+.program-column [data-tone="accent"] { color: var(--g-color-accent); }
+.program-column svg { display: block; max-width: 100%; fill: currentColor; }
+.program-column figure { margin: 0; max-width: 100%; }
+
+#root > .program-column {
+  background: var(--g-color-bg);
+  color: var(--g-color-text);
+  color-scheme: light;
+}
+[data-theme="dark"] #root > .program-column { color-scheme: dark; }

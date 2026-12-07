@@ -1,0 +1,171 @@
+[project]
+name = "grasp-backend"
+version = "0.1.0"
+description = "Grasp learning platform backend"
+requires-python = ">=3.12"
+dependencies = [
+    # Веб-фреймворк и сервер
+    "fastapi[standard]>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "pydantic-settings>=2.7.0",
+
+    # База данных PostgreSQL и векторы
+    "sqlalchemy[asyncio]>=2.1.0",
+    "asyncpg>=0.30.0",
+    "alembic>=1.14.0",
+    "pgvector>=0.3.6",
+
+    # Очереди и кэш
+    "celery[redis]>=5.4.0",
+    # OrderedRedisTransport depends on Kombu 5.6's Redis channel internals.
+    "kombu>=5.6,<5.7",
+    "redis>=5.2.0",
+
+    # Хранилище файлов MinIO (S3)
+    "boto3>=1.35.0",
+    "httpx>=0.28.0",  # health-probe MinIO в /health/ready
+
+    # Безопасность и авторизация
+    "pwdlib[argon2]>=0.2.0",
+    "pyjwt>=2.10.0",
+    "slowapi>=0.1.9",
+
+    # Потоки событий и метрики
+    "sse-starlette>=2.2.1",
+    "prometheus-client>=0.21.0",
+
+    # Email notifications and templates
+    "aiosmtplib>=3.0.2",
+    "jinja2>=3.1.0",
+
+    # Нейросети и парсинг
+    "anthropic>=0.40.0",
+    "anyio>=4.0.0",
+    "openai>=1.60.0",
+    "pypdf>=5.1.0",
+    "tiktoken>=0.8.0",
+    "Pillow>=11.0.0",
+    "docling>=2.152.0",
+    "torch",
+    "torchvision",
+    "numpy>=2.0",
+    "markdown-it-py>=4,<5",
+    "scikit-learn>=1.5.0",
+    "langdetect>=1.0.9,<2",
+
+    # Validation for production codegen (story 2.5)
+    "jsonschema>=4.23.0",
+    "referencing>=0.35.0",
+]
+
+[project.optional-dependencies]
+# The default provider (bge_m3) needs torch; voyage is a small API client.
+# Docker installs both. For a local install, pass the extra for your provider.
+embeddings-local = ["sentence-transformers>=3.3.0"]
+embeddings-voyage = ["voyageai>=0.3.0"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.9.0",
+    "mypy>=1.14.0",
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.25.0",
+    "pytest-cov>=6.0.0",
+    "pytest-repeat>=0.9.3",
+    "pytest-timeout>=2.3.1",
+    "httpx>=0.28.0",
+    "types-jsonschema>=4.26.0.20261006",
+    "pyyaml>=6.0.3",
+    "types-pyyaml>=6.0.12.20261122",
+    "hypothesis>=6.170.17",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# -----------------------------------------------------------------------------
+# Линтер и форматтер Ruff
+# -----------------------------------------------------------------------------
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# Binary/text fixture files are not Python; the invalid-UTF-8 fixture
+# must survive ruff format untouched
+extend-exclude = ["tests/support/fixtures/files"]
+
+[tool.ruff.lint]
+# E, F - базовые ошибки Python
+# I - сортировка импортов
+# UP - проверка на современный синтаксис Python 3.12
+# B, SIM - защита от частых багов и упрощение кода
+# ASYNC - запрет синхронных блокировок в async функциях
+# TID - строгий контроль импортов (запрещенные библиотеки)
+# RUF - встроенные правила Ruff
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "TID", "RUF"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"anthropic".msg = "Import provider SDKs only in src/app/llm/."
+"openai".msg = "Import provider SDKs only in src/app/llm/."
+"boto3".msg = "Import boto3 only in src/app/storage/ and bootstrap/."
+"sentence_transformers".msg = "Import embedding models only in src/app/embeddings/."
+"voyageai".msg = "Import embedding models only in src/app/embeddings/."
+"botocore".msg = "Import botocore only in src/app/storage/."
+"requests".msg = "Use httpx.AsyncClient."
+
+[tool.ruff.lint.per-file-ignores]
+# Разрешаем импортировать SDK только в предназначенных для этого пакетах
+"src/app/llm/**" = ["TID251"]
+"src/app/storage/**" = ["TID251"]
+"src/app/embeddings/**" = ["TID251"]
+"src/app/bootstrap/**" = ["TID251"]
+# Юнит-тесты S3-фасада сами собирают duck-typed botocore-клиент (пинг-тест V5)
+"tests/unit/storage/**" = ["TID251"]
+# Тесты llm - создают настоящие клиенты SDK поверх MockTransport
+"tests/unit/llm/**" = ["TID251"]
+
+# -----------------------------------------------------------------------------
+# Проверка типов Mypy
+# -----------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "."
+explicit_package_bases = true
+
+# -----------------------------------------------------------------------------
+# Настройки тестов Pytest
+# -----------------------------------------------------------------------------
+[tool.pytest.ini_options]
+pythonpath = [".", "src"]
+asyncio_mode = "auto"
+addopts = "--strict-markers -m 'not live'"
+timeout = 60
+markers = [
+    "unit: fast isolated tests, no network, no database",
+    "integration: tests against real Postgres/Redis/MinIO from compose",
+    "live: tests that call external paid APIs (Anthropic, Voyage)",
+]
+
+[[tool.mypy.overrides]]
+module = [
+    "celery",
+    "celery.*",
+    "kombu",
+    "kombu.*",
+    "boto3",
+    "boto3.*",
+    "botocore",
+    "botocore.*",
+    "sentence_transformers",
+    "sentence_transformers.*",
+    "voyageai",
+    "voyageai.*",
+]
+ignore_missing_imports = true
