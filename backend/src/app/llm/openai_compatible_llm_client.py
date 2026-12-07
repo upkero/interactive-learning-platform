@@ -22,6 +22,7 @@ from openai.types.chat import (
     CompletionCreateParams,
 )
 from openai.types.chat.chat_completion import Choice
+from openai.types.completion_usage import PromptTokensDetails
 from pydantic import BaseModel, ValidationError
 
 from src.app.contracts.llm.image_part import ImagePart
@@ -221,25 +222,40 @@ class OpenAICompatibleLLMClient(LLMClient):
         except LLMGenerationError:
             return None
 
-    @staticmethod
-    def _token_usage(usage: CompletionUsage | None) -> TokenUsage | None:
+    @classmethod
+    def _token_usage(cls, usage: CompletionUsage | None) -> TokenUsage | None:
         if usage is None:
             return None
-        details = usage.prompt_tokens_details
+
+        # The SDK may construct response models without validating each field.
+        if not isinstance(usage, CompletionUsage):
+            raise LLMGenerationError("LLM provider returned invalid token usage.")
+        prompt = cls._checked_tokens(getattr(usage, "prompt_tokens", None))
+        output = cls._checked_tokens(getattr(usage, "completion_tokens", None))
+        details = getattr(usage, "prompt_tokens_details", None)
+        if details is not None and not isinstance(details, PromptTokensDetails):
+            raise LLMGenerationError("LLM provider returned invalid cache usage.")
+
         # OpenRouter includes both cached and cache-write tokens in prompt_tokens.
         # The SDK preserves the OpenRouter-specific cache_write_tokens as an extra.
-        read = (details.cached_tokens if details is not None else 0) or 0
-        write = getattr(details, "cache_write_tokens", 0) or 0
-        if not isinstance(write, int) or isinstance(write, bool) or min(read, write) < 0:
-            raise LLMGenerationError("LLM provider returned invalid cache usage.")
-        if read + write > usage.prompt_tokens:
+        read_value = getattr(details, "cached_tokens", None)
+        write_value = getattr(details, "cache_write_tokens", None)
+        read = 0 if read_value is None else cls._checked_tokens(read_value)
+        write = 0 if write_value is None else cls._checked_tokens(write_value)
+        if read + write > prompt:
             raise LLMGenerationError("LLM provider returned inconsistent cache usage.")
         return TokenUsage(
-            input_tokens=usage.prompt_tokens - read - write,
-            output_tokens=usage.completion_tokens,
+            input_tokens=prompt - read - write,
+            output_tokens=output,
             cache_read_input_tokens=read,
             cache_creation_input_tokens=write,
         )
+
+    @staticmethod
+    def _checked_tokens(value: object) -> int:
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise LLMGenerationError("LLM provider returned invalid token usage.")
+        return value
 
     @staticmethod
     def _metadata(completion: ChatCompletion) -> dict[str, object]:

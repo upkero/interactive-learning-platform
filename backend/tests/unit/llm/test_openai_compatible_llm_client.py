@@ -339,7 +339,20 @@ async def test_structured_length_cut_raises_truncated_error() -> None:
     assert error.value.usage == TokenUsage(input_tokens=8, output_tokens=5, cache_read_input_tokens=2)
 
 
-async def test_structured_length_cut_preserves_error_with_invalid_usage() -> None:
+@pytest.mark.parametrize(
+    "usage_overrides",
+    [
+        pytest.param({"prompt_tokens_details": {"cached_tokens": 11}}, id="cache-exceeds-prompt"),
+        pytest.param({"prompt_tokens_details": {"cached_tokens": "unknown"}}, id="cache-string"),
+        pytest.param({"prompt_tokens_details": {"cached_tokens": {}}}, id="cache-empty-object"),
+        pytest.param({"prompt_tokens_details": {"cached_tokens": False}}, id="cache-boolean"),
+        pytest.param({"prompt_tokens_details": {"cache_write_tokens": ""}}, id="cache-write-empty-string"),
+        pytest.param({"prompt_tokens_details": {"cached_tokens": -1}}, id="cache-negative"),
+        pytest.param({"prompt_tokens": "unknown"}, id="prompt-string"),
+        pytest.param({"completion_tokens": -1}, id="completion-negative"),
+    ],
+)
+async def test_structured_length_cut_preserves_error_with_invalid_usage(usage_overrides: dict[str, Any]) -> None:
     captured: list[httpx2.Request] = []
     body = _completion_response(
         content='{"title": "unclosed',
@@ -348,7 +361,7 @@ async def test_structured_length_cut_preserves_error_with_invalid_usage() -> Non
             "prompt_tokens": 10,
             "completion_tokens": 5,
             "total_tokens": 15,
-            "prompt_tokens_details": {"cached_tokens": 11},
+            **usage_overrides,
         },
     )
     client, _ = _client(_replaying(httpx2.Response(200, json=body), captured))
