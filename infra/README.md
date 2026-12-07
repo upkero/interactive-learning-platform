@@ -1,6 +1,52 @@
-# Production widget host
+# Production deployment
 
-## Preparing production configuration
+## Shared VPS with portfolio Caddy
+
+The portfolio stack owns ports 80 and 443 and provides the private Docker
+network `upkero_grasp_edge`. Point `ilp.upkero.com`, `files.ilp.upkero.com` and
+`widgets.ilp.upkero.com` at that VPS. Caddy terminates HTTPS and forwards these
+names to the Grasp Nginx gateway at `grasp-gateway:80`. Grafana stays on the
+Grasp network.
+
+Prepare GHCR access, the MinIO license and its [XFS data directory](../docs/minio-xfs.md).
+Use these domain settings in the existing `backend/.env`:
+
+```dotenv
+PUBLIC_APP_URL=https://ilp.upkero.com
+AUTH_COOKIE_SECURE=true
+S3_PUBLIC_ENDPOINT_URL=https://files.ilp.upkero.com
+WIDGET_APP_ORIGIN=https://ilp.upkero.com
+WIDGET_PARENT_ORIGINS=https://ilp.upkero.com
+GF_SERVER_ROOT_URL=http://grafana:3000/
+```
+
+Confirm the portfolio network exists and choose the SHA of the four images
+published by CI. From the repository root, run:
+
+```bash
+docker network inspect upkero_grasp_edge >/dev/null
+export IMAGE_TAG='<commit-sha>'
+./infra/deploy.sh --vps
+```
+
+Use the same three files for follow-up Compose commands. Recreate Nginx to
+load an updated bind-mounted gateway config.
+
+```bash
+compose=(docker compose --env-file backend/.env -f infra/compose.yml -f infra/compose.prod.yml -f infra/compose.vps.yml)
+"${compose[@]}" up -d --no-deps --force-recreate nginx
+"${compose[@]}" ps
+"${compose[@]}" exec -T api python -c 'from urllib.request import urlopen; print(urlopen("http://127.0.0.1:8000/health/ready", timeout=5).read().decode())'
+curl -fsS -o /dev/null https://ilp.upkero.com/en/login
+curl -fsS -o /dev/null https://widgets.ilp.upkero.com/host.html
+```
+
+Verify a real document upload and follow one signed file URL on
+`files.ilp.upkero.com`. For the staged JSON v2 rollout below, keep using these
+three files, set `WIDGET_HOST_ORIGIN=https://widgets.ilp.upkero.com`, and update
+the app's `frame-src` in `infra/nginx/grasp.vps.conf`.
+
+## Preparing standalone production configuration
 
 1. Add both settings to the VPS's existing `backend/.env` before running
    `infra/deploy.sh`. Replace `app.grasp.example` with the HTTPS app origin
