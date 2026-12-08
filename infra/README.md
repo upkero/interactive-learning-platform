@@ -67,8 +67,9 @@ curl -fsS -o /dev/null https://widgets.ilp.upkero.com/host.html
 
 Verify a real document upload and follow one signed file URL on
 `files.ilp.upkero.com`. For the staged JSON v2 rollout below, keep using these
-three files, set `WIDGET_HOST_ORIGIN=https://widgets.ilp.upkero.com`, and update
-the app's `frame-src` in `infra/nginx/grasp.vps.conf`.
+three files and set `WIDGET_HOST_ORIGIN=https://widgets.ilp.upkero.com`. The VPS
+gateway already permits this exact origin in `frame-src`. After the browser
+smoke test, set `SOLVER_SYNTH_ENABLED=true` before restarting the worker.
 
 ## Preparing standalone production configuration
 
