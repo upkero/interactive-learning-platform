@@ -217,7 +217,10 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
 
     await startGeneration.click();
     await expect(page).toHaveURL(/\/en\/documents\/[^/]+\/progress(?:\?|$)/);
-    const open = page.getByRole("link", { name: "Open material", exact: true });
+    const open = page.getByRole("link", {
+      name: "Open study guide",
+      exact: true,
+    });
     await expect(open).toBeVisible({ timeout: 90_000 });
     await expect(
       page.getByRole("heading", { name: "Generation complete" })
@@ -275,7 +278,8 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
   if (isMobile) {
     await test.step("E6 · Close the mobile table of contents with Escape", async () => {
       const trigger = page.getByRole("button", {
-        name: "Open table of contents",
+        name: "Table of contents",
+        exact: true,
       });
       await trigger.press("Enter");
       const drawer = page.getByRole("dialog", { name: "Table of contents" });
@@ -321,14 +325,15 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
   if (isMobile) {
     await test.step("E1 · Audit My Materials with a generated document", async () => {
       await page
-        .getByRole("navigation", { name: "Mobile navigation" })
-        .getByRole("link", { name: "My Materials" })
+        .getByRole("banner")
+        .getByRole("link", { name: "Grasp", exact: true })
         .click();
       await expect(page).toHaveURL(/\/en\/materials$/);
-      const row = page.getByRole("row").filter({
-        has: page.getByRole("button", { name: "mathematics", exact: true }),
+      const card = page.getByRole("article", {
+        name: "mathematics",
+        exact: true,
       });
-      await expect(row.getByText("Ready", { exact: true })).toBeVisible();
+      await expect(card.getByText("Ready", { exact: true })).toBeVisible();
       await audit("E1-materials-ready");
     });
   }

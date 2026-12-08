@@ -8,6 +8,8 @@ import remarkDirective from "remark-directive";
 import rehypeSlug from "rehype-slug";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
+import { visit } from "unist-util-visit";
+import type { Root } from "hast";
 import {
   remarkGraspDirectives,
   type DirectiveReferences,
@@ -98,9 +100,23 @@ const components = {
   h4: sourceHeading("h4"),
   h5: sourceHeading("h5"),
   h6: sourceHeading("h6"),
-  table: function MarkdownTable({ children }) {
+  pre: function MarkdownCodeBlock({ children }) {
+    const t = useTranslations("viewer");
     return (
-      <div className={styles.tableScroll}>
+      <pre tabIndex={0} aria-label={t("codeBlock")}>
+        {children}
+      </pre>
+    );
+  },
+  table: function MarkdownTable({ children }) {
+    const t = useTranslations("viewer");
+    return (
+      <div
+        className={styles.tableScroll}
+        tabIndex={0}
+        role="region"
+        aria-label={t("table")}
+      >
         <table>{children}</table>
       </div>
     );
@@ -109,12 +125,14 @@ const components = {
     const { widgets, images, renderWidgetActions, partId } = usePartMarkdown();
     const widget = Object.hasOwn(widgets, key) ? widgets[key] : undefined;
     return widget ? (
-      <WidgetBlock
-        widget={widget}
-        images={images}
-        renderActions={renderWidgetActions}
-        partId={partId}
-      />
+      <div className={styles.widgetInsert}>
+        <WidgetBlock
+          widget={widget}
+          images={images}
+          renderActions={renderWidgetActions}
+          partId={partId}
+        />
+      </div>
     ) : null;
   },
   "grasp-image": function MarkdownImage({ "data-key": key }: DirectiveProps) {
@@ -145,8 +163,21 @@ function headingTitle(heading: HTMLHeadingElement) {
   return copy.textContent;
 }
 
+function rehypeFormulaFocus(label: string) {
+  return (tree: Root) => {
+    visit(tree, "element", (node) => {
+      const classes = node.properties.className;
+      if (!Array.isArray(classes) || !classes.includes("katex-display")) return;
+      node.properties.tabIndex = 0;
+      node.properties.role = "group";
+      node.properties.ariaLabel = label;
+    });
+  };
+}
+
 export function PartMarkdown(props: PartMarkdownProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const t = useTranslations("viewer");
   const { markdown, onHeadings, widgets, images, quizzes } = props;
   const references: DirectiveReferences = {
     widget: (key) => Object.hasOwn(widgets, key),
@@ -180,6 +211,7 @@ export function PartMarkdown(props: PartMarkdownProps) {
             rehypeSlug,
             [rehypePublishedHeadings, references],
             [rehypeKatex, { trust: false }],
+            [rehypeFormulaFocus, t("formula")],
             [rehypeHighlight, { plainText: ["plaintext", "text", "txt"] }],
           ]}
           components={components}

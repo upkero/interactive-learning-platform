@@ -1,0 +1,107 @@
+.page {
+  display: grid;
+  gap: var(--g-space-8);
+  min-width: 0;
+  font-family: var(--g-materials-sans);
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: var(--g-materials-hero);
+  border-radius: var(--g-space-5);
+  background: var(--g-materials-hero-shadow);
+  color: var(--g-materials-hero-text);
+}
+
+.copy {
+  position: relative;
+  padding: var(--g-space-10) var(--g-materials-hero-inset);
+  pointer-events: none;
+  animation: enter var(--g-materials-enter) var(--g-easing) both;
+}
+
+.copy h1 {
+  margin: var(--g-space-5) 0 var(--g-space-3);
+  font: normal var(--g-materials-title)/1 var(--g-materials-serif);
+  letter-spacing: var(--g-materials-title-tracking);
+}
+
+.copy p {
+  margin: 0 0 var(--g-space-7);
+  color: var(--g-materials-hero-muted);
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-3);
+  font: var(--g-materials-eyebrow)/1.2 var(--g-materials-mono);
+  letter-spacing: var(--g-materials-tracking);
+  text-transform: uppercase;
+}
+
+.eyebrow::before {
+  content: "";
+  width: var(--g-space-2);
+  height: var(--g-space-2);
+  border-radius: var(--g-radius-full);
+  background: var(--g-materials-lime);
+}
+
+.upload {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-2);
+  min-height: var(--g-touch-target-size);
+  padding: var(--g-space-3) var(--g-space-5);
+  border-radius: var(--g-radius-md);
+  background: var(--g-materials-lime);
+  color: var(--g-materials-lime-ink);
+  font-weight: var(--g-font-semibold);
+  pointer-events: auto;
+  text-decoration: none;
+}
+
+.upload:hover {
+  background: var(--g-materials-lime-hover);
+}
+.upload:focus-visible {
+  outline: 2px solid var(--g-materials-focus);
+  outline-offset: var(--g-space-1);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--g-materials-rise));
+  }
+}
+
+@media (width <= 600px) {
+  .page {
+    gap: var(--g-space-5);
+  }
+  .hero {
+    min-height: var(--g-materials-hero-mobile);
+    align-items: flex-start;
+    border-radius: var(--g-radius-xl);
+  }
+  .copy {
+    padding: var(--g-space-5);
+  }
+  .copy h1 {
+    font-size: var(--g-materials-title-mobile);
+    margin-bottom: var(--g-space-2);
+  }
+  .copy p,
+  .upload {
+    font-size: var(--g-text-sm);
+  }
+  .copy p {
+    margin-bottom: var(--g-space-4);
+  }
+}

@@ -13,6 +13,7 @@ export interface DialogProps {
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   size?: "sm" | "md" | "lg";
   placement?: "center" | "end";
+  appearance?: "paper";
   closeOnOverlayClick?: boolean;
   closeOnEscape?: boolean;
 }
@@ -26,6 +27,7 @@ export function Dialog({
   initialFocusRef,
   size = "md",
   placement = "center",
+  appearance,
   closeOnOverlayClick = true,
   closeOnEscape = true,
 }: DialogProps) {
@@ -52,7 +54,7 @@ export function Dialog({
   return (
     <dialog
       ref={dialogRef}
-      className={`${styles.dialog} ${styles[size]} ${styles[placement]}`}
+      className={`${styles.dialog} ${styles[size]} ${styles[placement]}${appearance === "paper" ? ` ${styles.paper}` : ""}`}
       aria-modal="true"
       aria-labelledby={titleId}
       onCancel={(event) => {

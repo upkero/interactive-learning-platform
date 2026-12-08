@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useDocument } from "@/entities/document";
 import { useShareMaterial, type SharedWithOut } from "../api";
@@ -25,6 +25,7 @@ export function ShareDialog({
   const tCommon = useTranslations("common");
 
   const [email, setEmail] = useState("");
+  const [sharedEmail, setSharedEmail] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
 
   const documentQuery = useDocument(isOpen ? documentId : null);
@@ -43,8 +44,13 @@ export function ShareDialog({
   const sharedUsers =
     document && isOwner && document.shared_with ? document.shared_with : [];
 
+  useEffect(() => {
+    if (isOpen && isOwner && !documentQuery.isError) emailRef.current?.focus();
+  }, [documentQuery.isError, isOpen, isOwner]);
+
   const handleClose = useCallback(() => {
     setEmail("");
+    setSharedEmail(null);
     setEmailError(null);
     setSubmitError(null);
     onClose();
@@ -56,6 +62,7 @@ export function ShareDialog({
       if (inFlight.current || !isOwner) return;
       setEmailError(null);
       setSubmitError(null);
+      setSharedEmail(null);
       const recipient = email.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
         setEmailError(t("invalidEmail"));
@@ -67,6 +74,7 @@ export function ShareDialog({
       try {
         await shareMutation.mutateAsync({ documentId, email: recipient });
         setEmail("");
+        setSharedEmail(recipient);
       } catch (error) {
         setSubmitError(error);
       } finally {
@@ -84,113 +92,124 @@ export function ShareDialog({
       isOpen={isOpen}
       onClose={handleClose}
       title={t("title")}
+      appearance="paper"
       triggerRef={triggerRef}
       initialFocusRef={emailRef}
     >
-      {document ? (
-      <div className={styles.container}>
-        <div className={styles.documentInfo}>
-          <h3 className={styles.documentTitle}>{document.title}</h3>
-          <p className={styles.partsCount}>
-            {t("partsCount", { count: document.parts.length })}
-          </p>
-        </div>
-
-        <p className={styles.warning} role="note">
-          {t("recipientNote")}
-        </p>
-
-        <form
-          noValidate
-          onSubmit={(e) => {
-            void handleShare(e);
-          }}
-          className={styles.form}
-        >
-          <div className={styles.inputGroup}>
-            <label htmlFor={emailId} className={styles.label}>
-              {t("emailLabel")}
-            </label>
-            <input
-              type="email"
-              id={emailId}
-              ref={emailRef}
-              className={`${styles.emailInput} ${inputError ? styles.error : ""}`}
-              placeholder={t("emailPlaceholder")}
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                setEmailError(null);
-                setSubmitError(null);
-              }}
-              disabled={shareMutation.isPending}
-              aria-describedby={inputError ? errorId : undefined}
-              aria-invalid={!!inputError}
-            />
-            {inputError && (
-              <p id={errorId} className={styles.inputError} role="alert">
-                {inputError}
-              </p>
-            )}
-          </div>
-          <button
-            type="submit"
-            className={`${styles.actionButton} ${styles.primary}`}
-            disabled={shareMutation.isPending || !email.trim()}
-          >
-            {shareMutation.isPending ? tCommon("loading") : t("grantButton")}
-          </button>
-        </form>
-
-        <section
-          className={styles.sharedSection}
-          aria-labelledby={sharedHeadingId}
-        >
-          <h3 id={sharedHeadingId} className={styles.sectionTitle}>
-            {t("sharedWithTitle")}
-          </h3>
-          {sharedUsers.length > 0 ? (
-            <ul className={styles.sharedList} role="list">
-              {sharedUsers.map((user: SharedWithOut) => (
-                <li key={user.email} className={styles.sharedItem}>
-                  <div className={styles.sharedUserInfo}>
-                    <span className={styles.sharedUserAvatar}>
-                      <svg
-                        aria-hidden="true"
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                        <circle cx="12" cy="7" r="4" />
-                      </svg>
-                    </span>
-                    <div className={styles.sharedUserDetails}>
-                      <span className={styles.sharedUserName}>
-                        {user.display_name ?? user.email}
-                      </span>
-                      <span className={styles.sharedUserEmail}>
-                        {user.email}
-                      </span>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={styles.emptyShared}>{t("sharedWithNone")}</p>
-          )}
-        </section>
-      </div>
-      ) : documentQuery.isError ? (
-        <div>
+      {documentQuery.isError ? (
+        <div className={styles.statePanel}>
           <p role="alert">{documentError}</p>
-          <button type="button" onClick={() => void documentQuery.refetch()}>
+          <button
+            type="button"
+            className={styles.actionButton}
+            onClick={() => void documentQuery.refetch()}
+          >
             {tCommon("retry")}
           </button>
+        </div>
+      ) : document ? (
+        <div className={styles.container}>
+          <div className={styles.documentInfo}>
+            <h3 className={styles.documentTitle}>{document.title}</h3>
+            <p className={styles.partsCount}>
+              {t("partsCount", { count: document.parts.length })}
+            </p>
+          </div>
+
+          <form
+            noValidate
+            onSubmit={(e) => {
+              void handleShare(e);
+            }}
+            className={styles.form}
+          >
+            <div className={styles.inputGroup}>
+              <label htmlFor={emailId} className={styles.label}>
+                {t("emailLabel")}
+              </label>
+              <input
+                type="email"
+                id={emailId}
+                ref={emailRef}
+                className={`${styles.emailInput} ${inputError ? styles.error : ""}`}
+                placeholder={t("emailPlaceholder")}
+                autoComplete="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setSharedEmail(null);
+                  setEmailError(null);
+                  setSubmitError(null);
+                }}
+                disabled={shareMutation.isPending}
+                aria-describedby={inputError ? errorId : undefined}
+                aria-invalid={!!inputError}
+              />
+              {inputError && (
+                <p id={errorId} className={styles.inputError} role="alert">
+                  {inputError}
+                </p>
+              )}
+            </div>
+            <button
+              type="submit"
+              className={`${styles.actionButton} ${styles.primary}`}
+              disabled={shareMutation.isPending || !email.trim()}
+            >
+              {shareMutation.isPending ? tCommon("loading") : t("grantButton")}
+            </button>
+          </form>
+
+          <div className={styles.confirmation} role="status">
+            {sharedEmail && t("grantSuccess", { email: sharedEmail })}
+          </div>
+
+          <p className={styles.note}>{t("recipientNote")}</p>
+
+          <section
+            className={styles.sharedSection}
+            aria-labelledby={sharedHeadingId}
+          >
+            <h3 id={sharedHeadingId} className={styles.sectionTitle}>
+              {t("sharedWithTitle")}
+            </h3>
+            {sharedUsers.length > 0 ? (
+              <ul className={styles.sharedList} role="list">
+                {sharedUsers.map((user: SharedWithOut) => (
+                  <li key={user.email} className={styles.sharedItem}>
+                    <div className={styles.sharedUserInfo}>
+                      <span className={styles.sharedUserAvatar}>
+                        <svg
+                          aria-hidden="true"
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                      </span>
+                      <div className={styles.sharedUserDetails}>
+                        {user.display_name && (
+                          <span className={styles.sharedUserName}>
+                            {user.display_name}
+                          </span>
+                        )}
+                        <span className={styles.sharedUserEmail}>
+                          {user.email}
+                        </span>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.emptyShared}>{t("sharedWithNone")}</p>
+            )}
+          </section>
         </div>
       ) : (
         <p role="status">{tCommon("loading")}</p>

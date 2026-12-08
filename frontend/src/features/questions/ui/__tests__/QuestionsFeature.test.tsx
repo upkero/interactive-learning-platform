@@ -86,6 +86,7 @@ const messages = {
     noTopicsSelected: "No topics selected. Go back to select topics.",
     backToTopics: "Back to topics",
     costLabel: "Cost",
+    summaryTitle: "Before generation",
     remainingLabel: "Remaining generations",
     planPreviewTitle: "Study guide part structure",
     partTokens: "{tokens} tokens",
@@ -289,6 +290,8 @@ describe("QuestionsFeature", () => {
     it("should show quota warning when cost exceeds available", async () => {
       (usePlan as vi.Mock).mockReturnValue({
         data: { cost: 15, available: 10, parts: [] },
+        isSuccess: true,
+        fetchStatus: "idle",
         isLoading: false,
         isError: false,
         error: null,

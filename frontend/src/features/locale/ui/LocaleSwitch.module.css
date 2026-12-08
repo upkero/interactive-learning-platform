@@ -2,8 +2,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  max-width: 100%;
+  min-width: var(--g-touch-target-size);
   height: var(--g-control-min-height);
   padding: 0 var(--g-space-3);
   border: none;
@@ -22,7 +21,7 @@
 }
 
 .button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--g-color-bg-alt);
   color: var(--g-color-text-dark);
 }
 

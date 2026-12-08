@@ -1,11 +1,12 @@
 .stageLog {
-  max-height: 200px;
+  max-height: var(--g-progress-log-height);
   overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .emptyStage {
   margin: 0;
-  color: var(--g-color-text-secondary);
+  color: var(--g-materials-muted);
   font-size: var(--g-text-sm);
   text-align: center;
   padding: var(--g-space-4);
@@ -25,7 +26,7 @@
   align-items: flex-start;
   gap: var(--g-space-3);
   padding: var(--g-space-2) var(--g-space-3);
-  background: var(--g-color-bg-alt);
+  background: var(--g-materials-hover);
   border-radius: var(--g-radius-md);
   font-size: var(--g-text-sm);
   color: var(--g-color-text);
@@ -34,13 +35,18 @@
 
 .stageTime {
   flex-shrink: 0;
-  color: var(--g-color-text-secondary);
+  color: var(--g-materials-muted);
   font-size: var(--g-text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .stageText {
-  line-height: 1.5;
+  line-height: var(--g-leading-normal);
   flex: 1;
+}
+
+.stageLog:focus-visible {
+  outline: 2px solid var(--g-materials-focus);
+  outline-offset: var(--g-space-1);
 }

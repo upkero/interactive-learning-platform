@@ -25,8 +25,11 @@ const messages = {
     title: "Upload Material",
     fileTab: "From a file",
     dropzoneTitle: "Drag and drop a file here, or click to select",
-    dropzoneHint: "Supports PDF, DOCX, MD up to 50 MB",
+    dropPrompt: "Drop a file here",
+    dropzoneHint: "PDF and DOCX up to 50 MiB · Markdown up to 5 MiB",
     urlLabel: "Or paste a Google Docs link",
+    urlTab: "Google Docs",
+    urlHint: "Make sure anyone with the link can view the document.",
     urlPlaceholder: "https://docs.google.com/document/d/...",
     importButton: "Import",
     uploadButton: "Upload file",
@@ -154,7 +157,7 @@ describe("UploadDropzone", () => {
 
       // Switch to URL tab
       const tabs = screen.getAllByRole("tab", {
-        name: "Or paste a Google Docs link",
+        name: "Google Docs",
       });
       fireEvent.click(tabs[0]);
 
@@ -187,7 +190,7 @@ describe("UploadDropzone", () => {
 
       // Switch to URL tab
       const tabs = screen.getAllByRole("tab", {
-        name: "Or paste a Google Docs link",
+        name: "Google Docs",
       });
       fireEvent.click(tabs[0]);
 
@@ -223,7 +226,7 @@ describe("UploadDropzone", () => {
 
       // Switch to URL tab
       const tabs = screen.getAllByRole("tab", {
-        name: "Or paste a Google Docs link",
+        name: "Google Docs",
       });
       fireEvent.click(tabs[0]);
 
@@ -231,7 +234,7 @@ describe("UploadDropzone", () => {
       await waitFor(() => {
         expect(
           screen.getByRole("tab", {
-            name: "Or paste a Google Docs link",
+            name: "Google Docs",
             selected: true,
           })
         ).toBeInTheDocument();
@@ -286,7 +289,7 @@ describe("UploadDropzone", () => {
         renderComponent();
 
         const tabs = screen.getAllByRole("tab", {
-          name: "Or paste a Google Docs link",
+          name: "Google Docs",
         });
         fireEvent.click(tabs[0]);
 
@@ -360,6 +363,19 @@ describe("UploadDropzone", () => {
       expect(screen.queryByText("test.txt")).not.toBeInTheDocument();
     });
 
+    it("rejects Markdown above 5 MiB before upload", async () => {
+      renderComponent();
+
+      const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "notes.MD");
+      const input = screen.getByLabelText(
+        "Drag and drop a file here, or click to select"
+      );
+      fireEvent.change(input, { target: { files: [file] } });
+
+      expect(await screen.findByText("File too large")).toBeInTheDocument();
+      expect(screen.queryByText("notes.MD")).not.toBeInTheDocument();
+    });
+
     it("should reject file larger than 50MB", async () => {
       renderComponent();
 
@@ -400,6 +416,7 @@ describe("UploadDropzone", () => {
         await waitFor(() => {
           expect(send).toHaveBeenCalledOnce();
         });
+        expect(screen.getByRole("progressbar")).not.toHaveAttribute("value");
         const xhr = send.mock.contexts[0] as XMLHttpRequest;
         act(() => {
           xhr.upload.dispatchEvent(
@@ -411,7 +428,7 @@ describe("UploadDropzone", () => {
           );
         });
         expect(screen.getByRole("progressbar")).toHaveAttribute(
-          "aria-valuenow",
+          "value",
           "40"
         );
         expect(screen.getByText("40%")).toBeVisible();

@@ -14,7 +14,7 @@ import {
   getParentVisibleIndex,
   getFirstChildVisibleIndex,
   toggleExpandedFn,
-} from "@/features/topics/model/tree";
+} from "../model/tree";
 import styles from "./TopicTree.module.css";
 
 interface TopicTreeProps {
@@ -220,7 +220,6 @@ function TopicNodeItem({
   const selectionState = getTopicSelectionState(topic, selectedIds);
   const isSelected = selectionState === "checked";
   const isIndeterminate = selectionState === "indeterminate";
-  const isFocused = focusedId === topic.id;
 
   const handleChange = () => {
     if (disabled) return;
@@ -234,15 +233,13 @@ function TopicNodeItem({
   return (
     <li
       className={styles.item}
-      style={{ "--depth": depth } as React.CSSProperties}
+      data-root={depth === 0 || undefined}
+      data-branch={hasChildren || undefined}
       role="treeitem"
       aria-expanded={hasChildren ? isExpanded : undefined}
       data-topic-id={topic.id}
     >
-      <label
-        className={`${styles.label} ${isFocused ? styles.focused : ""}`}
-        htmlFor={checkboxId}
-      >
+      <label className={styles.label} htmlFor={checkboxId}>
         <input
           type="checkbox"
           id={checkboxId}
