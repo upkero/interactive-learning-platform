@@ -2,52 +2,42 @@
 
 import { useTranslations } from "next-intl";
 import { Link } from "@/shared/i18n/navigation";
+import { PartCover } from "@/shared/ui";
+import type { PartInfo, PartStatus } from "../model";
 import styles from "./PartCards.module.css";
 
-interface PartCardProps {
-  part: {
-    id: string;
-    index: number;
-    title: string;
-    status:
-      | "queued"
-      | "main_pass"
-      | "resolving"
-      | "assembling"
-      | "published"
-      | "failed";
-    errorCode?: string;
-  };
+const statusKeys = {
+  queued: "partStatus.queued",
+  main_pass: "partStatus.mainPass",
+  resolving: "partStatus.resolving",
+  assembling: "partStatus.assembling",
+  published: "partStatus.published",
+  failed: "partStatus.failed",
+} as const satisfies Record<PartStatus, string>;
+
+export function isActivePart(status: PartStatus) {
+  return (
+    status === "main_pass" || status === "resolving" || status === "assembling"
+  );
 }
 
-export function PartCards({ parts }: { parts: PartCardProps["part"][] }) {
+export function usePartStatusLabel() {
+  const t = useTranslations("progress");
+  return (status: PartStatus) => t(statusKeys[status]);
+}
+
+export function PartCards({
+  parts,
+  startIndex = 0,
+}: {
+  parts: PartInfo[];
+  startIndex?: number;
+}) {
   const t = useTranslations("progress");
   const tErrors = useTranslations("errors");
+  const statusLabel = usePartStatusLabel();
 
-  const statusConfig = {
-    queued: { label: t("partStatus.queued"), className: styles.statusQueued },
-    main_pass: {
-      label: t("partStatus.mainPass"),
-      className: styles.statusGenerating,
-    },
-    resolving: {
-      label: t("partStatus.resolving"),
-      className: styles.statusGenerating,
-    },
-    assembling: {
-      label: t("partStatus.assembling"),
-      className: styles.statusGenerating,
-    },
-    published: {
-      label: t("partStatus.published"),
-      className: styles.statusPublished,
-    },
-    failed: { label: t("partStatus.failed"), className: styles.statusFailed },
-  } as const;
-
-  const sortedParts = [...parts].sort((a, b) => a.index - b.index);
-
-  if (sortedParts.length === 0) {
+  if (parts.length === 0) {
     return (
       <p className={styles.emptyParts} role="status">
         {t("waitingForParts")}
@@ -56,56 +46,40 @@ export function PartCards({ parts }: { parts: PartCardProps["part"][] }) {
   }
 
   return (
-    <div className={styles.partsList} role="list">
-      {sortedParts.map((part) => (
-        <article
-          key={part.id}
-          className={`${styles.partCard} ${styles[part.status]}`}
-          role="listitem"
-        >
-          <header className={styles.partHeader}>
-            <h3 className={styles.partTitle}>{part.title}</h3>
-            <span
-              className={`${styles.partStatus} ${statusConfig[part.status].className}`}
-            >
-              {statusConfig[part.status].label}
-            </span>
-          </header>
-
-          {part.status === "main_pass" ||
-          part.status === "resolving" ||
-          part.status === "assembling" ? (
-            <div
-              className={styles.partProgress}
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={statusConfig[part.status].label}
-            >
-              <div className={styles.partProgressFill} />
+    <ul className={styles.partsList} role="list">
+      {[...parts]
+        .sort((a, b) => a.index - b.index)
+        .map((part) => (
+          <li
+            key={part.id}
+            className={styles.partCard}
+            data-status={part.status}
+            data-active={isActivePart(part.status) || undefined}
+          >
+            <div className={styles.cover}>
+              <PartCover index={part.index - startIndex} />
             </div>
-          ) : null}
-
-          {part.status === "published" && (
-            <div className={styles.partActions}>
-              <Link href={`/parts/${part.id}`} className={styles.openButton}>
-                {t("openMaterialButton")}
-              </Link>
-            </div>
-          )}
-
-          {part.status === "failed" && (
-            <div className={styles.partError} role="alert">
-              {part.errorCode && tErrors.has(part.errorCode) && (
-                <p className={styles.partErrorText}>
-                  {tErrors(part.errorCode)}
-                </p>
+            <div className={styles.partBody}>
+              <h3 className={styles.partTitle}>{part.title}</h3>
+              <span key={part.status} className={styles.partStatus}>
+                {statusLabel(part.status)}
+              </span>
+              {part.status === "failed" && (
+                <div className={styles.partError} role="alert">
+                  {part.errorCode && tErrors.has(part.errorCode) && (
+                    <p>{tErrors(part.errorCode)}</p>
+                  )}
+                  <p>{t("partFailedHint")}</p>
+                </div>
               )}
-              <p className={styles.partErrorHint}>{t("partFailedHint")}</p>
             </div>
-          )}
-        </article>
-      ))}
-    </div>
+            {part.status === "published" && (
+              <Link href={`/parts/${part.id}`} className={styles.openButton}>
+                {t("openMaterialButton")} <span aria-hidden="true">→</span>
+              </Link>
+            )}
+          </li>
+        ))}
+    </ul>
   );
 }

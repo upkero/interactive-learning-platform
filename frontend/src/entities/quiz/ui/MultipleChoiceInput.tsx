@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import type { ChoiceQuiz } from "../model";
-import styles from "./MultipleChoiceInput.module.css";
+import styles from "./ChoiceInput.module.css";
 
 interface MultipleChoiceInputProps {
   quiz: ChoiceQuiz;
@@ -51,7 +51,7 @@ export function MultipleChoiceInput({
                 if (!disabled) handleToggle(option.id);
               }}
               disabled={disabled}
-              className={styles.checkbox}
+              className={styles.control}
             />
             <span className={styles.optionText}>{option.text}</span>
           </label>

@@ -5,16 +5,18 @@ import { useTranslations } from "next-intl";
 import { useSearchParams } from "@/shared/i18n/navigation-client";
 import { useMe } from "@/entities/user";
 import { useDocumentStatusGuard } from "@/entities/document";
-import { useProgressState } from "@/features/progress/api";
-import { PartCards } from "./PartCards";
+import { useProgressState } from "../api";
+import { PartCards, isActivePart, usePartStatusLabel } from "./PartCards";
 import { StageLog } from "./StageLog";
 import { KeyTerms } from "./KeyTerms";
-import { ActionLink, PageShell, Surface } from "@/shared/ui";
+import { ActionLink, WizardColumns } from "@/shared/ui";
+import { useApiErrorMessage } from "@/shared/api";
 import styles from "./ProgressFeature.module.css";
 
 export function ProgressFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("progress");
   const tCommon = useTranslations("common");
+  const statusLabel = usePartStatusLabel();
   const tErrors = useTranslations("errors");
   const searchParams = useSearchParams();
   const me = useMe();
@@ -32,6 +34,7 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
 
   const { state, sseStatus, connectionLost, reconnect, documentQuery } =
     useProgressState(documentId);
+  const loadError = useApiErrorMessage(documentQuery.error ?? error);
   const [cachedDataUpdatedAt] = useState(documentQuery.dataUpdatedAt);
   const hasEntrySnapshot = documentQuery.dataUpdatedAt !== cachedDataUpdatedAt;
   const handleRetry = () => {
@@ -42,9 +45,9 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
   // Wait for the entry request before showing an outcome from the cache.
   if (isLoading || (!hasEntrySnapshot && documentQuery.isFetching)) {
     return (
-      <PageShell title={t("title")}>
-        <ProgressSkeleton tCommon={tCommon} />
-      </PageShell>
+      <p className={styles.panel} role="status">
+        {t("loading")}
+      </p>
     );
   }
 
@@ -53,30 +56,21 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
     (!hasEntrySnapshot && documentQuery.isError)
   ) {
     return (
-      <PageShell title={t("title")}>
-        <Surface>
-          <div className={styles.errorState} role="alert">
-            <h2 className={styles.errorTitle}>{t("documentLoadFailed")}</h2>
-            <p className={styles.errorMessage}>{t("documentLoadFailed")}</p>
-            <div className={styles.errorActions}>
-              <button
-                type="button"
-                className={`${styles.actionButton} ${styles.primary}`}
-                onClick={handleRetry}
-              >
-                {t("retryButton")}
-              </button>
-              <ActionLink
-                href="/materials"
-                variant="secondary"
-                className={styles.actionButton}
-              >
-                {tCommon("back")}
-              </ActionLink>
-            </div>
-          </div>
-        </Surface>
-      </PageShell>
+      <div className={styles.panel}>
+        <p role="alert">{loadError}</p>
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.retryButton}
+            onClick={handleRetry}
+          >
+            {t("retryButton")}
+          </button>
+          <ActionLink href="/materials" variant="secondary">
+            {tCommon("back")}
+          </ActionLink>
+        </div>
+      </div>
     );
   }
 
@@ -111,37 +105,79 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
   const notifyByEmail =
     documentQuery.data?.role === "owner" && me.data?.notify_email;
 
+  const readyCount = currentParts.filter(
+    ({ status }) => status === "published"
+  ).length;
+  const activePart = currentParts.reduce<
+    (typeof currentParts)[number] | undefined
+  >(
+    (current, part) =>
+      isActivePart(part.status) &&
+      (!current || (part.lastEventAt ?? 0) > (current.lastEventAt ?? 0))
+        ? part
+        : current,
+    undefined
+  );
+  const currentStage = activePart
+    ? statusLabel(activePart.status)
+    : state.stageLog.findLast((entry) => entry.isDocumentStage)?.text;
+
+  const hasQueuedParts = currentParts.some(({ status }) => status === "queued");
+
   return (
-    <PageShell
-      title={t("title")}
-      description={
-        finished
-          ? undefined
-          : t(notifyByEmail ? "canClosePage" : "canCloseWithoutEmail")
-      }
-    >
-      {finished && (
-        <Surface
-          title={t(outcome ? outcomeTitle[outcome] : "unknownOutcome")}
-        >
-          {refunded > 0 && (
-            <p role="status">{t("refundedParts", { count: refunded })}</p>
+    <>
+      <section className={styles.overview} aria-label={t("overviewTitle")}>
+        <div className={styles.overviewBody} role="status">
+          <p className={styles.eyebrow}>
+            {t(finished ? "overviewTitle" : "currentStage")}
+          </p>
+          <h2>
+            {finished
+              ? t(outcome ? outcomeTitle[outcome] : "unknownOutcome")
+              : (currentStage ??
+                t(hasQueuedParts ? "queuedStage" : "waitingForStages"))}
+          </h2>
+          {!finished && activePart && (
+            <p>{t("activePart", { title: activePart.title })}</p>
           )}
-          {canRetry && (
-            <ActionLink href={retryHref}>{t("retryTopics")}</ActionLink>
+          {!finished && (
+            <p>{t(notifyByEmail ? "canClosePage" : "canCloseWithoutEmail")}</p>
           )}
-        </Surface>
-      )}
+          {finished && refunded > 0 && (
+            <p>{t("refundedParts", { count: refunded })}</p>
+          )}
+        </div>
+        {currentParts.length > 0 && (
+          <div className={styles.overviewCount} role="status">
+            <span className={styles.eyebrow}>{t("readyParts")}</span>
+            <strong>
+              {t("readyPartsCount", {
+                ready: readyCount,
+                total: currentParts.length,
+              })}
+            </strong>
+            {!finished && state.eta !== null && (
+              <span>{t("etaRemaining", { seconds: state.eta })}</span>
+            )}
+          </div>
+        )}
+        {finished && canRetry && (
+          <ActionLink className={styles.retryTopics} href={retryHref}>
+            {t("retryTopics")}
+          </ActionLink>
+        )}
+      </section>
+
       {state.errorCode && (
-        <p role="alert">
+        <p className={styles.notice} role="alert">
           {tErrors.has(state.errorCode)
             ? tErrors(state.errorCode)
             : tErrors("unknown_error")}
         </p>
       )}
-      {state.eta !== null && <p>{t("etaRemaining", { seconds: state.eta })}</p>}
+
       {!finished && connectionLost && sseStatus === "closed" && (
-        <div className={styles.connectionLostBanner} role="alert">
+        <div className={styles.notice} role="alert">
           <p>{t("connectionLost")}</p>
           <button
             type="button"
@@ -154,66 +190,43 @@ export function ProgressFeature({ documentId }: { documentId: string }) {
       )}
 
       {!finished && sseStatus === "reconnecting" && (
-        <div className={styles.reconnectBanner} role="status">
+        <p className={styles.notice} role="status">
           {t("reconnecting")}
-        </div>
+        </p>
       )}
 
-      <Surface title={t("stageLogTitle")}>
-        <StageLog entries={state.stageLog} />
-      </Surface>
+      <WizardColumns
+        summary={
+          <aside className={styles.details}>
+            <section className={styles.panel}>
+              <h2>{t("stageLogTitle")}</h2>
+              <StageLog entries={state.stageLog} />
+            </section>
+            <section className={styles.panel}>
+              <h2>{t("keyTermsTitle")}</h2>
+              <KeyTerms terms={state.keyTerms} />
+            </section>
+          </aside>
+        }
+      >
+        <section className={styles.parts}>
+          <h2>{t("partsTitle")}</h2>
+          <PartCards parts={currentParts} startIndex={latest?.start_index} />
+        </section>
 
-      <Surface title={t("partsTitle")}>
-        <PartCards parts={currentParts} />
-      </Surface>
-
-      {previousParts.length > 0 && (
-        <Surface title={t("previousParts")}>
-          <PartCards parts={previousParts} />
-        </Surface>
-      )}
-
-      <Surface title={t("keyTermsTitle")} muted>
-        <KeyTerms terms={state.keyTerms} />
-      </Surface>
+        {previousParts.length > 0 && (
+          <section className={styles.parts}>
+            <h2>{t("previousParts")}</h2>
+            <PartCards parts={previousParts} />
+          </section>
+        )}
+      </WizardColumns>
 
       <div className={styles.actions}>
         <ActionLink href="/materials" variant="secondary">
           {t("backToMaterials")}
         </ActionLink>
       </div>
-    </PageShell>
-  );
-}
-
-interface ProgressSkeletonProps {
-  tCommon: ReturnType<typeof useTranslations>;
-}
-
-function ProgressSkeleton({ tCommon }: ProgressSkeletonProps) {
-  return (
-    <div
-      className={styles.skeleton}
-      role="status"
-      aria-label={tCommon("loading")}
-    >
-      <Surface>
-        <div className={styles.skeletonStageLog}>
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className={styles.skeletonStageItem} />
-          ))}
-        </div>
-      </Surface>
-      <Surface>
-        <div className={styles.skeletonParts}>
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className={styles.skeletonPartItem} />
-          ))}
-        </div>
-      </Surface>
-      <Surface>
-        <div className={styles.skeletonKeyTerms} />
-      </Surface>
-    </div>
+    </>
   );
 }

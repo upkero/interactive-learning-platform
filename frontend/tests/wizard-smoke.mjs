@@ -336,7 +336,7 @@ async function run() {
       await page.getByRole("button", { name: "Start generation" }).click();
       await expect(page).toHaveURL(/progress\?topics=a$/);
       await page.getByRole("link", { name: "Back to materials" }).click();
-      await page.getByRole("link", { name: "Another material" }).click();
+      await page.getByRole("link", { name: "Another material", exact: true }).click();
       await page.getByRole("checkbox", { name: "Topic A" }).check();
       await page.getByRole("button", { name: "Next" }).click();
       await expect(page.getByRole("radio", { name: "Advanced" })).toBeChecked();
@@ -384,7 +384,7 @@ async function run() {
       });
       try {
         await page.getByRole("link", { name: "Back to materials" }).click();
-        await page.getByRole("link", { name: "Another material" }).click();
+        await page.getByRole("link", { name: "Another material", exact: true }).click();
         await expect(page).toHaveURL(base + stepUrl("progress"));
         await expect.poll(() => state.documentCalls).toBeGreaterThan(documentCalls);
         await expect(completed).toHaveCount(0);
@@ -418,7 +418,7 @@ async function run() {
         });
         if (outcome === "failed") {
           await page.goto(base + "/en/materials");
-          await page.getByRole("link", { name: "Another material" }).click();
+          await page.getByRole("link", { name: "Another material", exact: true }).click();
           await expect(page).toHaveURL(base + stepUrl("progress"));
           await expect(page.getByText("First part", { exact: true })).toBeVisible();
         } else {
@@ -477,7 +477,7 @@ async function run() {
             await expect(retry).toHaveCount(0);
           }
           await expect(page.getByText("Parts from earlier generations", { exact: true })).toBeVisible();
-          await expect(page.getByRole("link", { name: "Open material" })).toHaveCount(
+          await expect(page.getByRole("link", { name: "Open study guide" })).toHaveCount(
             outcome === "success" ? 2 : 1
           );
         };
@@ -496,13 +496,13 @@ async function run() {
       await withPage(browser, async (page) => {
         await mockApi(page, { statuses: { [documentId]: "generating" } });
         await page.goto(base + stepUrl("progress"));
-        await expect(page.getByText(firstEvent.message)).toHaveCount(1);
+        await expect(page.getByRole("log").getByText(firstEvent.message)).toHaveCount(1);
         await stopFixture(signal);
         await spawnFixture(upstreamPort, [firstEvent, secondEvent]);
-        await expect(page.getByText(secondEvent.message)).toHaveCount(1, {
+        await expect(page.getByRole("log").getByText(secondEvent.message)).toHaveCount(1, {
           timeout: 35_000,
         });
-        await expect(page.getByText(firstEvent.message)).toHaveCount(1);
+        await expect(page.getByRole("log").getByText(firstEvent.message)).toHaveCount(1);
         assert.ok(fixture.requests.includes(firstEvent.id));
       });
     }
@@ -518,7 +518,7 @@ async function run() {
         page.getByText(/Allow access to the Google Doc/)
       ).toBeVisible();
       await page.goto(base + "/en/materials");
-      await page.getByRole("link", { name: "Another material" }).click();
+      await page.getByRole("link", { name: "Another material", exact: true }).click();
       await expect(page).toHaveURL(
         new RegExp(`upload\\?document=${otherDocument}$`)
       );
@@ -550,10 +550,24 @@ async function run() {
       await page.getByRole("button", { name: "Загрузить материал" }).click();
       await beginParsing();
       await page.clock.runFor(4500);
+      await expect(page.locator("#btnParsingNext")).toBeVisible();
+      await page.locator("#btnParsingNext").click();
       await expect(page.locator("#screen-e3")).toBeVisible();
       await page.locator(".topic-checkbox").first().check();
       await page.locator("#scenario-quota-ok").uncheck();
-      await expect(page.locator("#e3QuotaText")).toHaveText("Нужно 1 генераций, доступно 0. Не хватает 1.");
+      await expect(page.locator("#planStatus")).toHaveText("Пересчитываем план…");
+      await page.clock.runFor(350);
+      await expect(page.locator("#e3QuotaText")).toContainText("Недостаточно генераций");
+      await expect(page.locator("#btnE3Next")).toBeDisabled();
+      await page.locator("#scenario-quota-ok").check();
+      await page.locator("#scenario-race-condition").check();
+      await page.clock.runFor(350);
+      await page.locator("#btnE3Next").click();
+      await expect(page.locator("#screen-e4")).toBeVisible();
+      await page.locator("#btnE4Start").click();
+      await expect(page.locator("#screen-e3")).toBeVisible();
+      await expect(page.locator("#urlDisplay")).toContainText("?error=quota_exceeded&topics=");
+      await expect(page.locator(".topic-checkbox").first()).toBeChecked();
       await expect(page.locator("#btnE3Next")).toBeDisabled();
     });
     console.log(

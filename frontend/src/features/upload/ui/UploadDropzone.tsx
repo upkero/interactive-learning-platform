@@ -2,35 +2,33 @@
 
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ActionLink } from "@/shared/ui";
-import { useUploadDocument, useImportGdocs } from "@/features/upload/api";
+import { useUploadDocument, useImportGdocs } from "../api";
 import { useRouter } from "@/shared/i18n/navigation-client";
 import { ApiError } from "@/shared/api/errors";
+import {
+  UploadFileSize,
+  UploadStage,
+  type UploadFileDetails,
+} from "./UploadStage";
 import styles from "./UploadDropzone.module.css";
+import stage from "./UploadStage.module.css";
 
-const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".md"];
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+const MEBIBYTE = 1024 ** 2;
+// Defaults from backend/src/app/core/settings/upload.py.
+const FILE_LIMITS = new Map([
+  [".pdf", 50 * MEBIBYTE],
+  [".docx", 50 * MEBIBYTE],
+  [".md", 5 * MEBIBYTE],
+]);
 const UPLOAD_MODES = ["file", "url"] as const;
 const GOOGLE_DOCS_URL_PATTERN =
   /^https:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/(?!e\/)[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[^?\s]*)?(?:\?[^\s]*)?$/;
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes.toString()} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function validateFileExtension(file: File): string | null {
-  const name = file.name.toLowerCase();
-  const hasValidExtension = ALLOWED_EXTENSIONS.some((ext) =>
-    name.endsWith(ext)
-  );
-  if (!hasValidExtension) {
-    return "unsupported_file_type";
-  }
-  if (file.size > MAX_FILE_SIZE) {
-    return "file_too_large";
-  }
+  const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+  const limit = FILE_LIMITS.get(extension);
+  if (limit === undefined) return "unsupported_file_type";
+  if (file.size > limit) return "file_too_large";
   return null;
 }
 
@@ -43,14 +41,24 @@ function validateGoogleDocsUrl(url: string): string | null {
   return null;
 }
 
-export function UploadDropzone() {
+function toFileFormData(file: File) {
+  const data = new FormData();
+  data.append("file", file);
+  return data;
+}
+
+export function UploadDropzone({
+  onCreated,
+}: {
+  onCreated?: (documentId: string, file: UploadFileDetails | null) => void;
+}) {
   const t = useTranslations("upload");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chooseFileRef = useRef<HTMLButtonElement>(null);
-  const removeFileRef = useRef<HTMLButtonElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const restoreFileFocus = useRef(false);
   const id = useId();
   const urlErrorId = `${id}-url-error`;
@@ -61,6 +69,7 @@ export function UploadDropzone() {
   const [googleDocUrl, setGoogleDocUrl] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<"file" | "url">("file");
@@ -75,7 +84,9 @@ export function UploadDropzone() {
   useLayoutEffect(() => {
     if (!restoreFileFocus.current) return;
     restoreFileFocus.current = false;
-    const control = selectedFile ? removeFileRef.current : chooseFileRef.current;
+    const control = selectedFile
+      ? uploadButtonRef.current
+      : chooseFileRef.current;
     control?.focus();
   }, [selectedFile, fileError]);
 
@@ -98,26 +109,31 @@ export function UploadDropzone() {
     [tErrors]
   );
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.currentTarget.classList.add(styles.dragOver);
-  }, []);
+  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (isSubmitting || !event.dataTransfer.types.includes("Files")) {
+      event.dataTransfer.dropEffect = "none";
+      return;
+    }
+    event.dataTransfer.dropEffect = "copy";
+    setIsDragging(true);
+  };
 
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.currentTarget.classList.remove(styles.dragOver);
-  }, []);
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+    if (
+      event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)
+    )
+      return;
+    setIsDragging(false);
+  };
 
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      e.currentTarget.classList.remove(styles.dragOver);
-      if (isSubmitting) return;
-      const file = e.dataTransfer.files[0];
-      handleFileSelect(file);
-    },
-    [handleFileSelect, isSubmitting]
-  );
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer.files.item(0);
+    if (!isSubmitting && file) handleFileSelect(file);
+  };
 
   const handleUrlChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -144,85 +160,58 @@ export function UploadDropzone() {
     [handleFileSelect]
   );
 
-  const handleSubmit = useCallback(async () => {
-    if (activeTab === "file") {
-      if (!selectedFile) {
-        setFileError(t("noFileSelected"));
-        return;
-      }
-      setIsSubmitting(true);
-      setUploadProgress(0);
-      setFileError(null);
-      try {
-        const formData = new FormData();
-        formData.append("file", selectedFile);
-        const document = await uploadMutation.mutateAsync(formData);
-        router.replace(`/upload?document=${document.id}`);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          setFileError(
-            tErrors.has(error.code)
-              ? tErrors(error.code)
-              : tErrors("unknown_error")
-          );
-        } else {
-          setFileError(tErrors("unknown_error"));
-        }
-      } finally {
-        setIsSubmitting(false);
-        setUploadProgress(null);
-      }
-    } else {
-      const urlErrorCode = validateGoogleDocsUrl(googleDocUrl);
-      if (urlErrorCode) {
-        setUrlError(
-          urlErrorCode === "noUrlEntered"
-            ? t(urlErrorCode)
-            : tErrors(urlErrorCode)
-        );
-        return;
-      }
-      setIsSubmitting(true);
-      setUrlError(null);
-      try {
-        const document = await importGdocsMutation.mutateAsync(
-          googleDocUrl.trim()
-        );
-        router.replace(`/upload?document=${document.id}`);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          setUrlError(
-            tErrors.has(error.code)
-              ? tErrors(error.code)
-              : tErrors("unknown_error")
-          );
-        } else {
-          setUrlError(tErrors("unknown_error"));
-        }
-      } finally {
-        setIsSubmitting(false);
-      }
-    }
-  }, [
-    activeTab,
-    selectedFile,
-    googleDocUrl,
-    uploadMutation,
-    importGdocsMutation,
-    router,
-    t,
-    tErrors,
-  ]);
+  const handleSubmit = async () => {
+    if (isSubmitting) return;
 
-  const fileDescription = [
-    !selectedFile && fileHintId,
-    fileError && fileErrorId,
-  ]
-    .filter(Boolean)
-    .join(" ") || undefined;
+    const url = googleDocUrl.trim();
+    const isFile = activeTab === "file";
+    if (isFile && !selectedFile) return;
+
+    const urlErrorCode = isFile ? null : validateGoogleDocsUrl(url);
+    if (urlErrorCode) {
+      setUrlError(
+        urlErrorCode === "noUrlEntered"
+          ? t(urlErrorCode)
+          : tErrors(urlErrorCode)
+      );
+      return;
+    }
+
+    const setError = isFile ? setFileError : setUrlError;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const file = isFile ? selectedFile : null;
+      const result = await (file
+        ? uploadMutation.mutateAsync(toFileFormData(file))
+        : importGdocsMutation.mutateAsync(url));
+      onCreated?.(result.id, file && { name: file.name, size: file.size });
+      router.replace(`/upload?document=${result.id}`);
+    } catch (error) {
+      setError(
+        error instanceof ApiError && tErrors.has(error.code)
+          ? tErrors(error.code)
+          : tErrors("unknown_error")
+      );
+      setIsSubmitting(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const fileDescription =
+    [!selectedFile && fileHintId, fileError && fileErrorId]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   return (
-    <div className={styles.container}>
+    <form
+      className={styles.container}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit();
+      }}
+      noValidate
+    >
       <div className={styles.tabs} role="tablist" aria-label={t("title")}>
         {UPLOAD_MODES.map((tab) => (
           <button
@@ -233,13 +222,15 @@ export function UploadDropzone() {
             aria-selected={activeTab === tab}
             aria-controls={`${id}-${tab}-panel`}
             tabIndex={activeTab === tab ? 0 : -1}
-            className={`${styles.tab} ${activeTab === tab ? styles.active : ""}`}
+            className={styles.tab}
+            disabled={isSubmitting}
             onClick={() => {
               setActiveTab(tab);
             }}
             onKeyDown={(event) => {
               const { key } = event;
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key))
+                return;
               event.preventDefault();
               const nextTab =
                 key === "Home" || (key !== "End" && tab === "url")
@@ -249,7 +240,7 @@ export function UploadDropzone() {
               document.getElementById(`${id}-${nextTab}-tab`)?.focus();
             }}
           >
-            {t(tab === "file" ? "fileTab" : "urlLabel")}
+            {t(tab === "file" ? "fileTab" : "urlTab")}
           </button>
         ))}
       </div>
@@ -260,19 +251,22 @@ export function UploadDropzone() {
         aria-labelledby={`${id}-file-tab`}
         hidden={activeTab !== "file"}
       >
-        {activeTab === "file" && <div className={styles.fileTab}>
-          <div
+        {activeTab === "file" && (
+          <UploadStage
             data-testid="dropzone-area"
-            className={`${styles.dropzone} ${selectedFile ? styles.hasFile : ""} ${isSubmitting ? styles.submitting : ""}`}
+            className={`${styles.dropzone} ${isDragging ? styles.dragOver : ""}`}
+            state={
+              isSubmitting ? "working" : selectedFile ? "selected" : "idle"
+            }
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            onClick={handleFileInputClick}
+            onClick={selectedFile ? undefined : handleFileInputClick}
           >
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.docx,.md"
+              accept={[...FILE_LIMITS.keys()].join(",")}
               onChange={handleFileInputChange}
               onClick={(event) => {
                 event.stopPropagation();
@@ -285,70 +279,72 @@ export function UploadDropzone() {
               tabIndex={-1}
             />
             {selectedFile ? (
-              <div className={styles.fileInfo}>
-                <span className={styles.fileName}>{selectedFile.name}</span>
-                <span className={styles.fileSize}>
-                  {formatFileSize(selectedFile.size)}
-                </span>
-                <button
-                  ref={removeFileRef}
-                  type="button"
-                  className={styles.removeFile}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    restoreFileFocus.current = true;
-                    handleFileSelect(null);
-                  }}
-                  disabled={isSubmitting}
-                  aria-label={t("replaceFileButton")}
-                  aria-describedby={fileDescription}
-                >
-                  ×
-                </button>
-              </div>
+              <>
+                <h2 className={stage.heading}>{selectedFile.name}</h2>
+                <p className={stage.meta}>
+                  <UploadFileSize size={selectedFile.size} />
+                </p>
+                <div className={stage.actions}>
+                  <button
+                    ref={uploadButtonRef}
+                    type="submit"
+                    className={stage.primary}
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? t("uploadProgress") : t("uploadButton")}
+                  </button>
+                  <button
+                    type="button"
+                    className={stage.secondary}
+                    onClick={() => {
+                      restoreFileFocus.current = true;
+                      handleFileSelect(null);
+                    }}
+                    disabled={isSubmitting}
+                    aria-describedby={fileDescription}
+                  >
+                    {t("replaceFileButton")}
+                  </button>
+                </div>
+                {isSubmitting && (
+                  <div className={styles.transfer}>
+                    <progress
+                      className={styles.progress}
+                      value={uploadProgress ?? undefined}
+                      max={100}
+                      aria-label={t("uploadProgress")}
+                    />
+                    {uploadProgress !== null && <span>{uploadProgress}%</span>}
+                  </div>
+                )}
+              </>
             ) : (
               <>
+                <h2 className={stage.heading}>{t("dropPrompt")}</h2>
+                <p id={fileHintId} className={stage.meta}>
+                  {t("dropzoneHint")}
+                </p>
                 <button
                   ref={chooseFileRef}
                   type="button"
-                  className={styles.dropzoneText}
+                  className={stage.primary}
                   onClick={(event) => {
                     event.stopPropagation();
                     handleFileInputClick();
                   }}
-                  disabled={isSubmitting}
                   aria-describedby={fileDescription}
                 >
-                  {t("chooseFile")}
+                  <span aria-hidden="true">↑</span> {t("chooseFile")}
                 </button>
-                <p id={fileHintId} className={styles.dropzoneHint}>{t("dropzoneHint")}</p>
               </>
             )}
-          </div>
-          {uploadProgress !== null && (
-            <div
-              className={styles.progressWrapper}
-              role="progressbar"
-              aria-valuenow={uploadProgress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={t("uploadProgress")}
-            >
-              <div className={styles.progressBar}>
-                <div
-                  className={styles.progressFill}
-                  style={{ width: `${String(uploadProgress)}%` }}
-                />
-              </div>
-              <span className={styles.progressText}>{uploadProgress}%</span>
-            </div>
-          )}
-          {fileError && (
-            <p id={fileErrorId} className={styles.error} role="alert">
-              {fileError}
-            </p>
-          )}
-        </div>}
+            {fileError && (
+              <p id={fileErrorId} className={stage.error} role="alert">
+                {fileError}
+              </p>
+            )}
+          </UploadStage>
+        )}
       </div>
 
       <div
@@ -357,51 +353,38 @@ export function UploadDropzone() {
         aria-labelledby={`${id}-url-tab`}
         hidden={activeTab !== "url"}
       >
-        {activeTab === "url" && <div className={styles.urlTab}>
-          <div className={styles.urlInputWrapper}>
+        {activeTab === "url" && (
+          <UploadStage state={isSubmitting ? "working" : "idle"}>
+            <h2 className={stage.heading}>
+              <label htmlFor={`${id}-url`}>{t("urlLabel")}</label>
+            </h2>
+            <p className={stage.meta}>{t("urlHint")}</p>
             <input
+              id={`${id}-url`}
               type="url"
               value={googleDocUrl}
               onChange={handleUrlChange}
               placeholder={t("urlPlaceholder")}
               disabled={isSubmitting}
               className={styles.urlInput}
-              aria-label={t("urlLabel")}
-              aria-invalid={!!urlError}
+              aria-invalid={Boolean(urlError)}
               aria-describedby={urlError ? urlErrorId : undefined}
             />
-          </div>
-          {urlError && (
-            <p id={urlErrorId} className={styles.error} role="alert">
-              {urlError}
-            </p>
-          )}
-        </div>}
+            <button
+              type="submit"
+              className={stage.primary}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? tCommon("loading") : t("importButton")}
+            </button>
+            {urlError && (
+              <p id={urlErrorId} className={stage.error} role="alert">
+                {urlError}
+              </p>
+            )}
+          </UploadStage>
+        )}
       </div>
-
-      <div className={styles.actions}>
-        <ActionLink
-          href={`/materials`}
-          variant="secondary"
-          disabled={isSubmitting}
-        >
-          {tCommon("cancel")}
-        </ActionLink>
-        <button
-          type="button"
-          className={`${styles.submitButton} ${isSubmitting ? styles.submitting : ""}`}
-          onClick={() => {
-            void handleSubmit();
-          }}
-          disabled={isSubmitting}
-        >
-          {isSubmitting
-            ? tCommon("loading")
-            : activeTab === "file"
-              ? t("uploadButton")
-              : t("importButton")}
-        </button>
-      </div>
-    </div>
+    </form>
   );
 }

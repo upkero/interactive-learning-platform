@@ -49,6 +49,11 @@ const messages = {
   quiz: {
     loadError: "Failed to load the quiz",
     title: "Knowledge Check",
+    resultTitle: "Quiz result",
+    scoreSummary: "Score: {correct} of {total}",
+    reviewTitle: "Answer review",
+    retryQuiz: "Retake quiz",
+    answeredLabel: "Answered: {count}",
     questionProgress: "Question {current} of {total}",
     submitAnswer: "Check answer",
     nextQuestion: "Next question",
@@ -488,6 +493,42 @@ describe("QuizRunner", () => {
         screen.queryByRole("button", { name: "Check answer" })
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("counts checked answers for the result and starts a fresh attempt on retake", async () => {
+    const mutateAsync = vi
+      .fn()
+      .mockResolvedValueOnce({
+        is_correct: true,
+        correct_answer: "b",
+        explanation: "Two plus two makes four.",
+        option_explanations: null,
+      })
+      .mockResolvedValueOnce({
+        is_correct: false,
+        correct_answer: ["b", "d"],
+        explanation: "Two and four are even.",
+        option_explanations: null,
+      });
+    mockUseSubmitQuizAttempt.mockReturnValue(
+      createMockUseSubmitQuizAttempt({ mutateAsync })
+    );
+
+    renderComponent();
+    fireEvent.click(screen.getByRole("radio", { name: "4" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
+    await screen.findByText("Correct!");
+    fireEvent.click(screen.getByRole("button", { name: "Next question" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish quiz" }));
+
+    expect(screen.getByText("Score: 1 of 2")).toBeVisible();
+    expect(screen.getByText("Two and four are even.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Quiz result" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Retake quiz" }));
+    expect(screen.getByText("Question 1 of 2")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "4" })).not.toBeChecked();
   });
 
   describe("Navigation", () => {

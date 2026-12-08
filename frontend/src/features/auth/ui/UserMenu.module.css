@@ -1,16 +1,7 @@
 .menu {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  width: 100%;
-}
-
-@media (max-width: 639px) {
-  .menu {
-    flex-direction: row;
-    width: auto;
-  }
+  gap: var(--g-space-2);
 }
 
 .button {

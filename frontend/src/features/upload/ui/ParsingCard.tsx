@@ -2,19 +2,29 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { Link } from "@/shared/i18n/navigation";
 import { useRouter } from "@/shared/i18n/navigation-client";
 import { useDocumentStatusGuard } from "@/entities/document";
 import { useApiErrorMessage } from "@/shared/api";
 import { useParsingProgress } from "../api";
-import { ActionLink } from "@/shared/ui";
-import styles from "./ParsingCard.module.css";
+import {
+  UploadFileSize,
+  UploadStage,
+  type UploadFileDetails,
+} from "./UploadStage";
+import styles from "./UploadStage.module.css";
 
-export function ParsingCard({ documentId }: { documentId: string }) {
+export function ParsingCard({
+  documentId,
+  file,
+}: {
+  documentId: string;
+  file?: UploadFileDetails | null;
+}) {
   const t = useTranslations("upload");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
   const tProgress = useTranslations("progress");
-
   const router = useRouter();
 
   const [currentStage, setCurrentStage] = useState("");
@@ -29,114 +39,98 @@ export function ParsingCard({ documentId }: { documentId: string }) {
     documentId,
     isParsing,
     ({ event, data }) => {
-      if (event === "stage") {
-        if (typeof data.stage === "string") setCurrentStage(data.stage);
+      if (event === "stage" && typeof data.stage === "string") {
+        setCurrentStage(data.stage);
       } else if (event === "error") {
         setErrorCode(data.error_code ?? "parse_failed");
       }
     }
   );
 
-  const parseError = documentQuery.data?.error_code ?? errorCode;
   const isParsed = status === "parsed";
+  const parseError = isParsed
+    ? null
+    : (documentQuery.data?.error_code ?? errorCode);
+  const title = file?.name ?? documentQuery.data?.title;
+  const stageKey = `stages.${currentStage}`;
+  const statusText = isParsed
+    ? t("parsingComplete")
+    : status === "uploaded"
+      ? t("parsingQueued")
+      : t("parsingTitle");
+  const stageText =
+    !isLoading &&
+    status === "parsing" &&
+    currentStage !== "parsing" &&
+    t.has(stageKey)
+      ? t(stageKey)
+      : null;
 
   if (hasRedirected && !parseError) return null;
 
-  const handleReplaceFile = () => {
-    router.replace("/upload");
-  };
-
-  if (isLoading) {
-    return (
-      <div className={styles.card} role="status" aria-live="polite">
-        <div className={styles.skeleton}>
-          <div className={styles.skeletonTitle} />
-          <div className={styles.skeletonBar} />
-          <div className={styles.skeletonText} />
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className={styles.card} role="alert">
-        <div className={styles.errorState}>
-          <h2 className={styles.errorTitle}>{t("parsingFailed")}</h2>
-          <p className={styles.errorMessage}>{documentError}</p>
-          <div className={styles.errorActions}>
-            <ActionLink
-              href="/materials"
-              variant="secondary"
-              className={styles.actionButton}
-            >
-              {tCommon("back")}
-            </ActionLink>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (parseError) {
-    return (
-      <div className={styles.card} role="alert">
-        <div className={styles.errorState}>
-          <h2 className={styles.errorTitle}>{t("parsingFailed")}</h2>
-          <p className={styles.errorMessage}>
-            {tErrors.has(parseError)
-              ? tErrors(parseError)
-              : tErrors("unknown_error")}
-          </p>
-          <div className={styles.errorActions}>
-            <button
-              type="button"
-              className={`${styles.actionButton} ${styles.primary}`}
-              onClick={handleReplaceFile}
-            >
-              {t("replaceFileButton")}
-            </button>
-            <ActionLink
-              href="/materials"
-              variant="secondary"
-              className={styles.actionButton}
-            >
-              {tCommon("back")}
-            </ActionLink>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const errorMessage = error
+    ? documentError
+    : parseError &&
+      (tErrors.has(parseError)
+        ? tErrors(parseError)
+        : tErrors("unknown_error"));
 
   return (
-    <div className={styles.card} role="status" aria-live="polite">
-      <h2 className={styles.title}>{t("parsingTitle")}</h2>
-
-      <progress
-        className={styles.progressBar}
-        aria-label={t("parsingTitle")}
-        max={100}
-        value={isParsed ? 100 : undefined}
-      />
-
-      {!isParsed && currentStage && t.has(`stages.${currentStage}`) && (
-        <p className={styles.stageText}>{t(`stages.${currentStage}`)}</p>
+    <UploadStage state={errorMessage || isParsed ? "settled" : "working"}>
+      {title && <h2 className={styles.heading}>{title}</h2>}
+      {file && (
+        <p className={styles.meta}>
+          <UploadFileSize size={file.size} />
+        </p>
       )}
-
-      {isParsed && (
-        <div className={styles.errorActions}>
-          <ActionLink href={`/documents/${documentId}/topics`}>
-            {tCommon("next")}
-          </ActionLink>
+      {errorMessage ? (
+        <div role="alert">
+          <p className={styles.meta}>
+            {t(error ? "documentLoadFailed" : "parsingFailed")}
+          </p>
+          <p className={styles.error}>{errorMessage}</p>
+        </div>
+      ) : (
+        <div className={styles.status} role="status">
+          <p className={styles.meta}>
+            {isLoading ? tCommon("loading") : statusText}
+          </p>
+          {stageText && <p className={styles.meta}>{stageText}</p>}
         </div>
       )}
 
-      {sseStatus === "reconnecting" && (
-        <div className={styles.reconnectBanner} role="status">
+      {error ? (
+        <button
+          type="button"
+          className={styles.primary}
+          onClick={() => void documentQuery.refetch()}
+        >
+          {tCommon("retry")}
+        </button>
+      ) : parseError ? (
+        <button
+          type="button"
+          className={styles.primary}
+          onClick={() => {
+            router.replace("/upload");
+          }}
+        >
+          {t("replaceFileButton")}
+        </button>
+      ) : isParsed ? (
+        <Link
+          className={styles.primary}
+          href={`/documents/${documentId}/topics`}
+        >
+          {tCommon("next")} <span aria-hidden="true">→</span>
+        </Link>
+      ) : null}
+
+      {!errorMessage && isParsing && sseStatus === "reconnecting" && (
+        <p className={styles.meta} role="status">
           {tProgress("connectionLost")}
-        </div>
+        </p>
       )}
-    </div>
+    </UploadStage>
   );
 }

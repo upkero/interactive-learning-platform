@@ -1,0 +1,18 @@
+.cover {
+  display: grid;
+  place-items: center;
+  width: var(--g-space-8);
+  aspect-ratio: 4 / 5;
+  border-radius: var(--g-radius-sm);
+  background: var(--g-materials-sheet-0-1);
+  color: var(--g-materials-lime-ink);
+  font: var(--g-text-sm)/1 var(--g-materials-mono);
+}
+
+.cover[data-color="1"] {
+  background: var(--g-materials-sheet-1-1);
+}
+
+.cover[data-color="2"] {
+  background: var(--g-materials-sheet-2-1);
+}
