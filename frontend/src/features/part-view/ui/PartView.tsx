@@ -258,7 +258,7 @@ export function PartView({
   );
 
   return (
-    <section className={styles.reader} data-reading-page>
+    <section className={styles.reader}>
       <header className={styles.header}>
         {documentTitle && (
           <p className={styles.documentTitle}>{documentTitle}</p>
@@ -416,7 +416,7 @@ function ReaderState({
   children: React.ReactNode;
 }) {
   return (
-    <section className={styles.reader} data-reading-page>
+    <section className={styles.reader}>
       <header className={styles.header}>
         <h1>{title}</h1>
       </header>

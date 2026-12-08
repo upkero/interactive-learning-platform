@@ -91,7 +91,6 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   if (partQuery.isPending) {
     return (
       <div
-        data-quiz-page
         className={styles.skeleton}
         role="status"
         aria-label={tCommon("loading")}
@@ -105,7 +104,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
 
   if (partQuery.isError && (!part || isTerminalLoadError(partQuery.error))) {
     return (
-      <div data-quiz-page className={styles.errorState} role="alert">
+      <div className={styles.errorState} role="alert">
         <h2 className={styles.errorTitle}>{t("loadError")}</h2>
         <p className={styles.errorMessage}>{partQueryErrorMessage}</p>
         <button
@@ -124,7 +123,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
 
   if (!part || !currentQuiz) {
     return (
-      <div data-quiz-page className={styles.emptyState} role="status">
+      <div className={styles.emptyState} role="status">
         <p>{t("emptyQuiz")}</p>
         <Link href={`/parts/${partId}`} className={styles.backLink}>
           {t("backToMaterial")}
@@ -144,7 +143,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   );
 
   return (
-    <section className={styles.container} data-quiz-page>
+    <section className={styles.container}>
       <header className={styles.header}>
         {!showSummary && backLink}
         <p className={styles.eyebrow}>{part.title}</p>

@@ -19,7 +19,7 @@ export async function GenerationWizard({
   const currentIndex = steps.indexOf(current);
 
   return (
-    <section className={styles.wizard} data-generation-wizard>
+    <section className={styles.wizard}>
       <nav aria-label={t("stepsLabel")}>
         <ol className={styles.steps}>
           {steps.map((step, index) => (

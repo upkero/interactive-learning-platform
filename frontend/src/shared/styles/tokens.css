@@ -137,6 +137,7 @@
 :root {
   --g-wizard-title: clamp(3rem, 5vw, 4.875rem);
   --g-wizard-summary-min: 22rem;
+  --g-wizard-mobile-fields: 40dvh;
   --g-wizard-motion: 260ms;
   --g-wizard-radio-size: 1.125rem;
   --g-wizard-choice-shift: 0.125rem;

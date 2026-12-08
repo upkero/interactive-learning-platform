@@ -13,7 +13,7 @@ export default async function MaterialsPage({
   const t = await getTranslations({ locale, namespace: "materials" });
 
   return (
-    <section className={styles.page} data-materials-page>
+    <section className={styles.page}>
       <section className={styles.hero} aria-labelledby="materials-title">
         <MaterialsHero />
         <div className={styles.copy}>

@@ -38,8 +38,8 @@ export function WizardSummary({
           </div>
         ))}
       </dl>
-      {children}
       <div className={styles.actions}>{actions}</div>
+      {children}
     </aside>
   );
 }

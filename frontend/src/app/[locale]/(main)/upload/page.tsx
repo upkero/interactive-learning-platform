@@ -14,7 +14,7 @@ export default async function UploadPage({
   const tCommon = await getTranslations({ locale, namespace: "common" });
 
   return (
-    <section className={styles.page} data-upload-page>
+    <section className={styles.page}>
       <Link href="/materials" className={styles.back}>
         <span aria-hidden="true">←</span> {tCommon("back")}
       </Link>
