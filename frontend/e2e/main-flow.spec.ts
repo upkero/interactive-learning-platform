@@ -278,7 +278,8 @@ test("register, publish a Markdown study guide, and answer its quiz", async ({
   if (isMobile) {
     await test.step("E6 · Close the mobile table of contents with Escape", async () => {
       const trigger = page.getByRole("button", {
-        name: "Open table of contents",
+        name: "Table of contents",
+        exact: true,
       });
       await trigger.press("Enter");
       const drawer = page.getByRole("dialog", { name: "Table of contents" });
