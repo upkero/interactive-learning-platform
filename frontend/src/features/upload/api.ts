@@ -1,13 +1,18 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, unwrap, ApiError } from "@/shared/api";
 import type { components } from "@/shared/api/schema";
 import {
   useEventStream,
   type SseEventMessage,
 } from "@/shared/lib/sse/useEventStream";
-import { parseSseEvent, useDocument, type SseEvent } from "@/entities/document";
+import {
+  MATERIALS_QUERY_KEY,
+  parseSseEvent,
+  useDocument,
+  type SseEvent,
+} from "@/entities/document";
 import { apiOrigin } from "@/shared/config/env";
 import { localeFromPath } from "@/shared/i18n/config";
 
@@ -38,8 +43,14 @@ export function useUploadDocument(
   options: UseUploadDocumentOptions = {}
 ): UseUploadDocumentResult {
   const { onProgress } = options;
+  const queryClient = useQueryClient();
 
   return useMutation({
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: MATERIALS_QUERY_KEY("mine"),
+      });
+    },
     mutationFn: async (
       formData: FormData
     ): Promise<components["schemas"]["DocumentCreatedOut"]> => {
@@ -53,7 +64,7 @@ export function useUploadDocument(
         );
 
         xhr.upload.onprogress = (event) => {
-          if (event.lengthComputable && onProgress) {
+          if (event.lengthComputable && event.total > 0 && onProgress) {
             const percent = Math.round((event.loaded / event.total) * 100);
             onProgress(percent);
           }
@@ -123,7 +134,14 @@ export function useUploadDocument(
  * POST /api/v1/documents/import with JSON { url }
  */
 export function useImportGdocs() {
+  const queryClient = useQueryClient();
+
   return useMutation({
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: MATERIALS_QUERY_KEY("mine"),
+      });
+    },
     mutationFn: async (
       url: string
     ): Promise<components["schemas"]["DocumentCreatedOut"]> => {

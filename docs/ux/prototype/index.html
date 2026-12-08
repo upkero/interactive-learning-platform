@@ -232,6 +232,18 @@ a:hover { text-decoration: underline; }
 /* Navigation */
 .screen-nav { display: flex; justify-content: space-between; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--g-border); flex-wrap: wrap; gap: 12px; }
 
+/* Shared topics and options layout */
+.wizard-steps { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 16px; list-style: none; font-size: .85rem; }
+.wizard-steps li + li::before { content: "→"; margin-right: 8px; color: var(--g-text-muted); }
+.wizard-steps [aria-current="step"] { font-weight: 700; color: var(--g-primary); }
+.wizard-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, .8fr); gap: 20px; align-items: start; }
+.wizard-summary .cost-summary { display: grid; gap: 8px; margin-top: 0; }
+.wizard-summary .screen-nav { margin-top: 12px; }
+#btnParsingNext[hidden] { display: none; }
+@media (max-width: 760px) {
+  .wizard-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Responsive */
 @media (max-width: 640px) {
   .main { padding: 16px; }
@@ -342,9 +354,10 @@ a:hover { text-decoration: underline; }
           <div class="parsing-header">
             <div class="parsing-status">
               <span class="spinner" aria-hidden="true"></span>
-              <span>Разбираем структуру документа…</span>
+              <span id="parsingStatusText">Разбираем структуру документа…</span>
             </div>
             <button class="btn btn-secondary btn-sm" id="btnCancelParsing">Отменить</button>
+            <button class="btn btn-primary btn-sm" id="btnParsingNext" hidden>Далее</button>
           </div>
           <div class="parsing-steps" id="parsingSteps">
             <div class="parsing-step active" data-step="uploaded">
@@ -388,46 +401,31 @@ a:hover { text-decoration: underline; }
     <!-- Screen E3: Topics -->
     <section class="screen" id="screen-e3" role="region" aria-label="Экран выбора тем (Э3)">
       <div class="card">
+        <ol class="wizard-steps" aria-label="Шаги генерации"><li>Загрузка</li><li aria-current="step">Темы</li><li>Параметры</li><li>Генерация</li></ol>
         <div class="card-header">
-          <div>
-            <h1 class="card-title">Выбор тем для конспекта</h1>
-            <p class="card-subtitle">Э3 — отметьте темы, которые хотите включить в материал</p>
-          </div>
-          <span class="screen-badge e3">Э3</span>
+          <h1 class="card-title">Выбор тем для конспекта</h1>
         </div>
-
-        <div id="e3-quota-warning" class="alert alert-warning" style="display:none;" role="alert">
-          <span class="alert-icon">⚠</span>
-          <div class="alert-content">
-            <div class="alert-title">Недостаточно генераций</div>
-            <div class="alert-text" id="e3QuotaText"></div>
-            <div class="form-hint" style="margin-top:8px;">Снимите выделение с некоторых тем, чтобы стоимость не превышала доступный лимит.</div>
-          </div>
-        </div>
-
-        <div class="topic-tree" id="topicTree" role="listbox" aria-label="Список тем">
-          <!-- Topics rendered by JS -->
-        </div>
-
-        <div class="cost-summary" id="costSummary">
-          <div class="cost-info">
-            <div class="cost-label">Будет использовано <span id="usedCount">0</span> из <span id="totalCount">5</span> генераций</div>
-            <div class="cost-value" id="costValue">0</div>
-            <div class="form-hint">Генерация вернётся, если обработка сорвётся по вине системы</div>
-          </div>
-          <div>
-            <div class="cost-quota" id="quotaDisplay">Остаток: 10 генераций</div>
-          </div>
-        </div>
-
-        <div class="plan-preview" id="planPreview">
-          <div class="plan-title">Структура частей конспекта (превью)</div>
-          <div class="plan-parts" id="planParts"></div>
-        </div>
-
-        <div class="screen-nav">
-          <button class="btn btn-secondary" id="btnE3Back">← Назад к загрузке</button>
-          <button class="btn btn-primary" id="btnE3Next" disabled>Далее →</button>
+        <div class="wizard-columns">
+          <div class="topic-tree" id="topicTree" role="group" aria-label="Список тем"></div>
+          <aside class="wizard-summary" aria-label="Сводка выбора">
+            <div class="cost-summary">
+              <div>Выбрано тем <strong id="usedCount">0</strong></div>
+              <div>Стоимость <strong id="costValue">—</strong></div>
+              <div>Осталось генераций <strong id="quotaDisplay">10</strong></div>
+            </div>
+            <div id="e3-quota-warning" class="alert alert-warning" style="display:none;" role="alert">
+              <div id="e3QuotaText"></div>
+            </div>
+            <p id="planStatus" role="status"></p>
+            <div class="plan-preview" id="planPreview" hidden>
+              <div class="plan-title">Структура частей конспекта</div>
+              <div class="plan-parts" id="planParts"></div>
+            </div>
+            <div class="screen-nav">
+              <button class="btn btn-secondary" id="btnE3Back">← Назад к загрузке</button>
+              <button class="btn btn-primary" id="btnE3Next" disabled>Далее →</button>
+            </div>
+          </aside>
         </div>
       </div>
     </section>
@@ -435,66 +433,54 @@ a:hover { text-decoration: underline; }
     <!-- Screen E4: Questions -->
     <section class="screen" id="screen-e4" role="region" aria-label="Экран параметров генерации (Э4)">
       <div class="card">
+
+        <ol class="wizard-steps" aria-label="Шаги генерации"><li>Загрузка</li><li>Темы</li><li aria-current="step">Параметры</li><li>Генерация</li></ol>
         <div class="card-header">
+          <h1 class="card-title">Параметры генерации</h1>
+        </div>
+        <div class="wizard-columns">
           <div>
-            <h1 class="card-title">Параметры генерации</h1>
-            <p class="card-subtitle">Э4 — укажите уровень, глубину и цель обучения</p>
-          </div>
-          <span class="screen-badge e4">Э4</span>
-        </div>
-
-        <div id="e4-race-warning" class="alert alert-warning" style="display:none;" role="alert">
-          <span class="alert-icon">⚠</span>
-          <div class="alert-content">
-            <div class="alert-title">Квота исчерпана (гонка вкладок)</div>
-            <div class="alert-text">Во время заполнения формы квота изменилась. Освободите генерации или подождите следующего периода.</div>
-            <div class="alert-actions">
-              <button class="btn btn-secondary" id="btnE4BackFromRace">← Вернуться к темам</button>
+            <div class="question-card">
+              <div class="question-title">1. Уровень подготовки <span class="question-required">*</span></div>
+              <div class="question-hint">Обязательный вопрос — без ответа генерация не запустится</div>
+              <div class="radio-group" id="levelOptions" role="radiogroup" aria-label="Уровень подготовки">
+                <label class="radio-item"><input type="radio" name="level" id="level-novice" value="novice"><span>Новичок</span></label>
+                <label class="radio-item"><input type="radio" name="level" id="level-intermediate" value="intermediate" checked><span>Средний</span></label>
+                <label class="radio-item"><input type="radio" name="level" id="level-advanced" value="advanced"><span>Продвинутый</span></label>
+              </div>
             </div>
+
+            <div class="question-card">
+              <div class="question-title">2. Глубина изложения</div>
+              <div class="radio-group" id="depthOptions" role="radiogroup" aria-label="Глубина изложения">
+                <label class="radio-item"><input type="radio" name="depth" id="depth-overview" value="overview"><span>Обзорно</span></label>
+                <label class="radio-item"><input type="radio" name="depth" id="depth-standard" value="standard" checked><span>Стандартно</span></label>
+                <label class="radio-item"><input type="radio" name="depth" id="depth-deep" value="deep"><span>Глубоко</span></label>
+              </div>
+            </div>
+
+            <div class="question-card">
+              <div class="question-title">3. Цель изучения</div>
+              <div class="radio-group" id="goalOptions" role="radiogroup" aria-label="Цель изучения">
+                <label class="radio-item"><input type="radio" name="goal" id="goal-refresh" value="refresh"><span>Освежить память</span></label>
+                <label class="radio-item"><input type="radio" name="goal" id="goal-exam" value="exam" checked><span>Подготовка к экзамену</span></label>
+                <label class="radio-item"><input type="radio" name="goal" id="goal-understand" value="understand"><span>Понять тему</span></label>
+              </div>
+            </div>
+
           </div>
-        </div>
-
-        <div class="question-card">
-          <div class="question-title">1. Уровень подготовки <span class="question-required">*</span></div>
-          <div class="question-hint">Обязательный вопрос — без ответа генерация не запустится</div>
-          <div class="radio-group" id="levelOptions" role="radiogroup" aria-label="Уровень подготовки">
-            <div class="radio-item"><input type="radio" name="level" id="level-novice" value="novice"><span>Новичок</span><span class="radio-desc">Базовые знания, первый раз вижу тему</span></div>
-            <div class="radio-item"><input type="radio" name="level" id="level-intermediate" value="intermediate" checked><span>Средний</span><span class="radio-desc">Есть базовые знания, хочу систематизировать</span></div>
-            <div class="radio-item"><input type="radio" name="level" id="level-advanced" value="advanced"><span>Продвинутый</span><span class="radio-desc">Хорошо знаю тему, нужны детали и нюансы</span></div>
-          </div>
-          <div class="question-source">Источник: GET /api/v1/me → last_answers.level</div>
-        </div>
-
-        <div class="question-card">
-          <div class="question-title">2. Глубина изложения</div>
-          <div class="radio-group" id="depthOptions" role="radiogroup" aria-label="Глубина изложения">
-            <div class="radio-item"><input type="radio" name="depth" id="depth-overview" value="overview"><span>Обзорно</span><span class="radio-desc">Краткое введение, ключевые идеи</span></div>
-            <div class="radio-item"><input type="radio" name="depth" id="depth-standard" value="standard" checked><span>Стандартно</span><span class="radio-desc">Полное изложение с примерами</span></div>
-            <div class="radio-item"><input type="radio" name="depth" id="depth-deep" value="deep"><span>Глубоко</span><span class="radio-desc">Детальный разбор всех аспектов</span></div>
-          </div>
-          <div class="question-source">Источник: GET /api/v1/me → last_answers.depth</div>
-        </div>
-
-        <div class="question-card">
-          <div class="question-title">3. Цель изучения</div>
-          <div class="radio-group" id="goalOptions" role="radiogroup" aria-label="Цель изучения">
-            <div class="radio-item"><input type="radio" name="goal" id="goal-refresh" value="refresh"><span>Освежить память</span><span class="radio-desc">Быстро повторить основное</span></div>
-            <div class="radio-item"><input type="radio" name="goal" id="goal-exam" value="exam" checked><span>Подготовка к экзамену</span><span class="radio-desc">Глубокое понимание для сдачи</span></div>
-            <div class="radio-item"><input type="radio" name="goal" id="goal-practice" value="practice"><span>Применение на практике</span><span class="radio-desc">Акцент на примерах и кейсах</span></div>
-          </div>
-          <div class="question-source">Источник: GET /api/v1/me → last_answers.goal</div>
-        </div>
-
-        <div class="confirm-spend" id="confirmSpend">
-          <div class="confirm-spend-title">Подтверждение списания</div>
-          <div class="confirm-spend-row"><span>К списанию:</span><span id="spendCost">3</span></div>
-          <div class="confirm-spend-row"><span>Остаток после запуска:</span><span id="spendRemaining">7</span></div>
-          <div class="confirm-spend-row total"><span>Всего доступно:</span><span id="spendTotal">10</span></div>
-        </div>
-
-        <div class="screen-nav">
-          <button class="btn btn-secondary" id="btnE4Back">← Назад к темам</button>
-          <button class="btn btn-primary" id="btnE4Start">Запустить генерацию</button>
+          <aside class="wizard-summary" aria-label="Перед запуском">
+            <div class="confirm-spend" id="confirmSpend">
+              <div class="confirm-spend-title">Перед запуском</div>
+              <div class="confirm-spend-row"><span>К списанию</span><span id="spendCost"></span></div>
+              <div class="confirm-spend-row"><span>Осталось генераций</span><span id="spendTotal"></span></div>
+              <p id="e4QuotaWarning" role="alert" hidden>Недостаточно генераций для выбранных тем.</p>
+            </div>
+            <div class="screen-nav">
+              <button class="btn btn-secondary" id="btnE4Back">← Назад к темам</button>
+              <button class="btn btn-primary" id="btnE4Start">Запустить генерацию</button>
+            </div>
+          </aside>
         </div>
       </div>
     </section>
@@ -590,6 +576,7 @@ const state = {
   answers: { level: 'intermediate', depth: 'standard', goal: 'exam' },
   parts: [],
   parsingStage: 0,
+  quotaConflict: false,
   generationStage: 0,
   scenarios: {
     quotaOk: true,
@@ -608,7 +595,6 @@ const topics = [
 ];
 
 const totalGenerations = 10;
-const totalTopics = topics.length;
 
 // ==================== DOM ELEMENTS ====================
 const urlDisplay = document.getElementById('urlDisplay');
@@ -633,6 +619,8 @@ const e2Parsing = document.getElementById('e2-parsing');
 const e2GdocsError = document.getElementById('e2-gdocs-error');
 const parsingSteps = document.getElementById('parsingSteps');
 const btnCancelParsing = document.getElementById('btnCancelParsing');
+const btnParsingNext = document.getElementById('btnParsingNext');
+const parsingStatusText = document.getElementById('parsingStatusText');
 const btnRetryGdocs = document.getElementById('btnRetryGdocs');
 const btnBackToUpload = document.getElementById('btnBackToUpload');
 
@@ -640,7 +628,8 @@ const btnBackToUpload = document.getElementById('btnBackToUpload');
 const topicTree = document.getElementById('topicTree');
 const costValue = document.getElementById('costValue');
 const usedCount = document.getElementById('usedCount');
-const totalCount = document.getElementById('totalCount');
+const planStatus = document.getElementById('planStatus');
+const planPreview = document.getElementById('planPreview');
 const quotaDisplay = document.getElementById('quotaDisplay');
 const planParts = document.getElementById('planParts');
 const e3QuotaWarning = document.getElementById('e3-quota-warning');
@@ -653,12 +642,10 @@ const levelOptions = document.getElementById('levelOptions');
 const depthOptions = document.getElementById('depthOptions');
 const goalOptions = document.getElementById('goalOptions');
 const spendCost = document.getElementById('spendCost');
-const spendRemaining = document.getElementById('spendRemaining');
 const spendTotal = document.getElementById('spendTotal');
-const e4RaceWarning = document.getElementById('e4-race-warning');
+const e4QuotaWarning = document.getElementById('e4QuotaWarning');
 const btnE4Back = document.getElementById('btnE4Back');
 const btnE4Start = document.getElementById('btnE4Start');
-const btnE4BackFromRace = document.getElementById('btnE4BackFromRace');
 
 // E5 elements
 const progressParts = document.getElementById('progressParts');
@@ -688,9 +675,9 @@ const scenarioPartFailed = document.getElementById('scenario-part-failed');
 function updateUrlBar() {
   const routes = {
     e2: `/upload?document=${state.documentId}`,
-    e3: `/documents/${state.documentId}/topics${state.selectedTopics.size ? '?topics=' + Array.from(state.selectedTopics).join(',') : ''}`,
+    e3: `/documents/${state.documentId}/topics${state.selectedTopics.size ? '?' + (state.quotaConflict ? 'error=quota_exceeded&' : '') + 'topics=' + Array.from(state.selectedTopics).join(',') : ''}`,
     e4: `/documents/${state.documentId}/questions?topics=${Array.from(state.selectedTopics).join(',')}`,
-    e5: `/documents/${state.documentId}/progress`,
+    e5: `/documents/${state.documentId}/progress?topics=${Array.from(state.selectedTopics).join(',')}`,
     e6: `/parts/part-uuid-${Math.random().toString(36).slice(2, 8)}`
   };
   const badges = { e2: 'e2', e3: 'e3', e4: 'e4', e5: 'e5', e6: 'e6' };
@@ -709,6 +696,8 @@ function cancelParsingTimers() {
 
 function showScreen(screenKey) {
   if (state.currentScreen === 'e2' && screenKey !== 'e2') cancelParsingTimers();
+  if (screenKey === 'e3') updateE3UI();
+  if (screenKey === 'e4') updateE4UI();
   Object.values(screens).forEach(s => s.classList.remove('active'));
   if (screens[screenKey]) screens[screenKey].classList.add('active');
   state.currentScreen = screenKey;
@@ -725,61 +714,53 @@ function calcCost() {
   return cost;
 }
 
-function availableGenerations(step) {
-  return state.scenarios.quotaOk && !(step === 'e4' && state.scenarios.raceCondition)
-    ? totalGenerations
-    : 0;
+function availableGenerations() {
+  return state.scenarios.quotaOk && !state.quotaConflict ? totalGenerations : 0;
 }
 
+let planTimer;
 function updateE3UI() {
-  const cost = calcCost();
-  const used = state.selectedTopics.size;
-  const available = availableGenerations('e3');
-  const remaining = available - cost;
-  
-  costValue.textContent = cost;
-  costValue.className = 'cost-value' + (cost > available ? ' warning' : cost > 0 ? ' success' : '');
-  usedCount.textContent = used;
-  quotaDisplay.textContent = `Остаток: ${Math.max(0, remaining)} генераций`;
-  quotaDisplay.className = 'cost-quota' + (remaining < 0 ? ' warning' : '');
-  
-  // Plan preview
-  planParts.innerHTML = '';
-  const selectedTopicsArr = topics.filter(t => state.selectedTopics.has(t.id));
-  let partIndex = 1;
-  selectedTopicsArr.forEach(t => {
-    t.parts.forEach(p => {
-      const div = document.createElement('div');
-      div.className = 'plan-part';
-      div.innerHTML = `
-        <span class="plan-part-index">${partIndex}</span>
-        <span class="plan-part-title">${p}</span>
-        <span class="plan-part-tokens">~${Math.round(t.tokens / t.parts.length)} токенов</span>
-      `;
-      planParts.appendChild(div);
-      partIndex++;
+  clearTimeout(planTimer);
+  const selected = topics.filter(topic => state.selectedTopics.has(topic.id));
+  const available = availableGenerations();
+  usedCount.textContent = selected.length;
+  quotaDisplay.textContent = available;
+  costValue.textContent = '—';
+  btnE3Next.disabled = true;
+  planPreview.hidden = true;
+  e3QuotaWarning.style.display = 'none';
+  planStatus.textContent = selected.length ? 'Пересчитываем план…' : 'Выберите темы, чтобы увидеть будущие части конспекта.';
+  if (!selected.length) return;
+
+  planTimer = setTimeout(() => {
+    const cost = calcCost();
+    costValue.textContent = cost;
+    planStatus.textContent = '';
+    planParts.replaceChildren();
+    selected.flatMap(topic => topic.parts).forEach((title, index) => {
+      const row = document.createElement('div');
+      row.className = 'plan-part';
+      row.textContent = `${index + 1}. ${title}`;
+      planParts.appendChild(row);
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        row.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 260);
+      }
     });
-  });
-  if (partIndex === 1) {
-    planParts.innerHTML = '<div class="plan-part" style="color:var(--g-text-muted); justify-content:center;">Выберите темы для превью структуры</div>';
-  }
-  
-  const hasQuota = cost <= available;
-  e3QuotaWarning.style.display = hasQuota ? 'none' : 'flex';
-  if (!hasQuota) {
-    e3QuotaText.textContent = `Нужно ${cost} генераций, доступно ${available}. Не хватает ${cost - available}.`;
-  }
-  btnE3Next.disabled = used === 0 || !hasQuota;
+    planPreview.hidden = false;
+    const overQuota = cost > available;
+    btnE3Next.disabled = overQuota;
+    e3QuotaWarning.style.display = overQuota ? 'flex' : 'none';
+    e3QuotaText.textContent = 'Недостаточно генераций для выбранных тем. Снимите часть тем.';
+  }, 300);
 }
 
 function updateE4UI() {
   const cost = calcCost();
-  const available = availableGenerations('e4');
+  const available = availableGenerations();
   spendCost.textContent = cost;
-  spendRemaining.textContent = Math.max(0, available - cost);
   spendTotal.textContent = available;
-  e4RaceWarning.style.display = cost > available ? 'flex' : 'none';
-  btnE4Start.disabled = state.selectedTopics.size === 0 || cost > available;
+  e4QuotaWarning.hidden = cost <= available;
+  btnE4Start.disabled = state.selectedTopics.size === 0 || !state.answers.level || cost > available;
 }
 
 function renderTopics() {
@@ -787,15 +768,13 @@ function renderTopics() {
   topics.forEach(t => {
     const div = document.createElement('div');
     div.className = 'topic-item' + (state.selectedTopics.has(t.id) ? ' selected' : '');
-    div.setAttribute('role', 'option');
-    div.setAttribute('aria-selected', state.selectedTopics.has(t.id));
     div.innerHTML = `
-      <input type="checkbox" class="topic-checkbox" ${state.selectedTopics.has(t.id) ? 'checked' : ''} data-topic="${t.id}">
+      <input type="checkbox" class="topic-checkbox" ${state.selectedTopics.has(t.id) ? 'checked' : ''} data-topic="${t.id}" aria-label="${t.title}">
       <div class="topic-info">
         <div class="topic-title">${t.title}</div>
-        <div class="topic-meta">${t.parts.length} частей · ~${t.tokens} токенов</div>
+        <div class="topic-meta">${t.tokens} токенов</div>
       </div>
-      <span class="topic-cost">${t.cost} генераций</span>
+
     `;
     topicTree.appendChild(div);
   });
@@ -805,7 +784,8 @@ function renderTopics() {
       const id = e.target.dataset.topic;
       if (e.target.checked) state.selectedTopics.add(id);
       else state.selectedTopics.delete(id);
-      renderTopics();
+      cb.closest(".topic-item").classList.toggle("selected", e.target.checked);
+      updateUrlBar();
       updateE3UI();
     });
   });
@@ -891,6 +871,8 @@ function showE6Preview(part) {
 [scenarioQuotaOk, scenarioRaceCondition, scenarioGdocsError, scenarioPartFailed].forEach(cb => {
   cb.addEventListener('change', () => {
     state.scenarios.quotaOk = scenarioQuotaOk.checked;
+    if (cb === scenarioQuotaOk || cb === scenarioRaceCondition) state.quotaConflict = false;
+    updateUrlBar();
     state.scenarios.raceCondition = scenarioRaceCondition.checked;
     state.scenarios.gdocsError = scenarioGdocsError.checked;
     state.scenarios.partFailed = scenarioPartFailed.checked;
@@ -917,13 +899,14 @@ fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFileSel
 gdocsUrl.addEventListener('input', () => { btnImport.disabled = !gdocsUrl.value.trim(); });
 
 function handleFileSelect(file) {
-  if (file.size > 50 * 1024 * 1024) {
-    alert('Файл слишком большой (макс. 50 МБ)');
-    return;
-  }
   const ext = file.name.split('.').pop().toLowerCase();
   if (!['pdf', 'docx', 'md'].includes(ext)) {
     alert('Неподдерживаемый формат. Используйте PDF, DOCX или MD');
+    return;
+  }
+  const limit = ext === 'md' ? 5 : 50;
+  if (file.size > limit * 1024 * 1024) {
+    alert(`Файл слишком большой (макс. ${limit} МиБ)`);
     return;
   }
   startParsing('file');
@@ -939,6 +922,9 @@ function startParsing(type) {
   e2Parsing.classList.add('active');
   e2GdocsError.style.display = 'none';
   state.parsingStage = 0;
+  btnParsingNext.hidden = true;
+  btnCancelParsing.style.display = '';
+  parsingStatusText.textContent = 'Разбираем структуру документа…';
   updateParsingUI();
   
   [800, 2300, 3500].forEach((delay, index) => {
@@ -954,10 +940,9 @@ function startParsing(type) {
       e2GdocsError.style.display = 'flex';
       return;
     }
-    state.selectedTopics.clear();
-    renderTopics();
-    updateE3UI();
-    showScreen('e3');
+    btnParsingNext.hidden = false;
+    btnCancelParsing.style.display = 'none';
+    parsingStatusText.textContent = 'Документ разобран. Можно выбрать темы.';
   }, 4000));
 }
 
@@ -970,6 +955,13 @@ function updateParsingUI() {
     else step.classList.add('pending');
   });
 }
+
+btnParsingNext.addEventListener('click', () => {
+  state.selectedTopics.clear();
+  state.quotaConflict = false;
+  renderTopics();
+  showScreen('e3');
+});
 
 btnCancelParsing.addEventListener('click', () => {
   cancelParsingTimers();
@@ -1025,6 +1017,7 @@ function updateAnswerUI() {
     if (e.target.type === 'radio') {
       state.answers[e.target.name] = e.target.value;
       updateAnswerUI();
+      updateE4UI();
     }
   });
 });
@@ -1032,6 +1025,11 @@ function updateAnswerUI() {
 btnE4Back.addEventListener('click', () => showScreen('e3'));
 
 btnE4Start.addEventListener('click', () => {
+  if (state.scenarios.raceCondition) {
+    state.quotaConflict = true;
+    showScreen('e3');
+    return;
+  }
   // Simulate POST /documents/{id}/generate -> 202
   state.parts = topics
     .filter(t => state.selectedTopics.has(t.id))
@@ -1049,7 +1047,6 @@ btnE4Start.addEventListener('click', () => {
   startGenerationSimulation();
 });
 
-btnE4BackFromRace.addEventListener('click', () => showScreen('e3'));
 
 // E5
 function startGenerationSimulation() {
@@ -1125,6 +1122,7 @@ function resetWizard() {
   state.selectedTopics.clear();
   state.answers = { level: 'intermediate', depth: 'standard', goal: 'exam' };
   state.parts = [];
+  state.quotaConflict = false;
   state.parsingStage = 0;
   state.generationStage = 0;
   e2UploadForm.style.display = 'block';

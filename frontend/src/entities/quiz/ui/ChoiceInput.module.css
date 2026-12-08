@@ -1,5 +1,6 @@
 .fieldset {
   margin: 0;
+  min-width: 0;
   padding: 0;
   border: none;
 }
@@ -10,9 +11,9 @@
 
 .legend {
   margin: 0 0 var(--g-space-3);
-  font-size: var(--g-text-md);
-  font-weight: var(--g-font-weight-semibold);
-  color: var(--g-color-text);
+  font: normal var(--g-materials-card-title)/1.14 var(--g-materials-serif);
+  letter-spacing: var(--g-materials-heading-tracking);
+  color: var(--g-materials-ink);
 }
 
 .options {
@@ -26,9 +27,10 @@
   align-items: center;
   gap: var(--g-space-3);
   padding: var(--g-space-3);
-  border: var(--g-hairline) solid var(--g-color-border);
+  min-height: var(--g-touch-target-size);
+  border: var(--g-hairline) solid var(--g-materials-line);
   border-radius: var(--g-radius-md);
-  background: var(--g-color-surface);
+  background: var(--g-materials-card);
   cursor: pointer;
   transition:
     background-color var(--g-duration-fast) var(--g-easing),
@@ -36,30 +38,41 @@
 }
 
 .option:hover:not(:has(input:disabled)) {
-  background: var(--g-color-bg-alt);
+  background: var(--g-materials-hover);
 }
 
 .option:has(input:focus-visible) {
-  outline: 2px solid var(--g-focus-color);
+  outline: 2px solid var(--g-materials-focus);
   outline-offset: 2px;
 }
 
 .option.selected {
-  border-color: var(--g-color-accent);
-  background: var(--g-color-primary-light);
+  border-color: var(--g-materials-lilac-ink);
+  background: var(--g-materials-lilac);
 }
 
-.radio {
-  width: 1.125rem;
-  height: 1.125rem;
-  accent-color: var(--g-color-accent);
+.option.selected .optionText {
+  font-weight: var(--g-font-semibold);
+}
+
+.option:has(input:disabled) {
+  cursor: default;
+}
+
+.control {
+  margin: 0;
+  width: var(--g-wizard-radio-size);
+  height: var(--g-wizard-radio-size);
+  accent-color: var(--g-materials-lilac-ink);
   flex-shrink: 0;
 }
 
 .optionText {
   font-size: var(--g-text-md);
-  color: var(--g-color-text);
+  color: var(--g-materials-ink);
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .error {

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import type { ChoiceQuiz } from "../model";
-import styles from "./SingleChoiceInput.module.css";
+import styles from "./ChoiceInput.module.css";
 
 interface SingleChoiceInputProps {
   quiz: ChoiceQuiz;
@@ -48,7 +48,7 @@ export function SingleChoiceInput({
                 handleChange(option.id);
               }}
               disabled={disabled}
-              className={styles.radio}
+              className={styles.control}
             />
             <span className={styles.optionText}>{option.text}</span>
           </label>

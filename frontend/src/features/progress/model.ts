@@ -33,6 +33,7 @@ export interface StageLogEntry {
   eventId: string;
   timestamp: number;
   text: string;
+  isDocumentStage?: boolean;
 }
 
 /**
@@ -88,7 +89,12 @@ type ProgressAction =
     }
   | {
       type: "STAGE_EVENT";
-      payload: { eventId: string; timestamp: number; stage: string };
+      payload: {
+        eventId: string;
+        timestamp: number;
+        stage: string;
+        isDocumentStage?: boolean;
+      };
     }
   | {
       type: "PART_STATUS";
@@ -202,14 +208,16 @@ export function progressReducer(
         const previousTime = previous?.statusChangedAt;
         if (
           previous &&
-          ((previousTime !== undefined && statusChangedAt !== undefined &&
+          ((previousTime !== undefined &&
+            statusChangedAt !== undefined &&
             previousTime > statusChangedAt) ||
             (partStatusOrder[previous.status] === 4 &&
               partStatusOrder[part.status] < 4))
         ) {
           return previous;
         }
-        const requeued = part.status === "queued" && previous?.status !== "queued";
+        const requeued =
+          part.status === "queued" && previous?.status !== "queued";
         return {
           ...previous,
           id: part.id,
@@ -245,6 +253,7 @@ export function progressReducer(
         eventId: action.payload.eventId,
         timestamp: action.payload.timestamp,
         text: action.payload.stage,
+        isDocumentStage: action.payload.isDocumentStage,
       };
 
       // Add new entry at the end (newest last), trim to MAX_STAGE_LOG_ENTRIES
@@ -283,14 +292,16 @@ export function progressReducer(
         partStatusOrder[existing.lastEventStatus] >=
           partStatusOrder[existing.status];
       const previousTime = existing?.statusChangedAt;
-      const olderThanSnapshot = previousTime !== undefined && timestamp < previousTime;
+      const olderThanSnapshot =
+        previousTime !== undefined && timestamp < previousTime;
       // Preserve the visible snapshot during replay, while accepting a fresh retry
       // even when the stream has not yet sent the stage shown in the snapshot.
       const applyRequeue =
         requeued &&
         existing &&
         partStatusOrder[existing.status] < 4 &&
-        (streamCaughtUp || (previousTime !== undefined && timestamp > previousTime));
+        (streamCaughtUp ||
+          (previousTime !== undefined && timestamp > previousTime));
       const status =
         existing &&
         (olderThanSnapshot ||
@@ -388,9 +399,14 @@ export const progressActions = {
     type: "HYDRATE" as const,
     payload: { document },
   }),
-  stageEvent: (eventId: string, timestamp: number, stage: string) => ({
+  stageEvent: (
+    eventId: string,
+    timestamp: number,
+    stage: string,
+    isDocumentStage?: boolean
+  ) => ({
     type: "STAGE_EVENT" as const,
-    payload: { eventId, timestamp, stage },
+    payload: { eventId, timestamp, stage, isDocumentStage },
   }),
   partStatus: (
     eventId: string,

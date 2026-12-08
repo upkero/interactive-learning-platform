@@ -1,131 +1,79 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import type { PlannedPartOut } from "@/features/topics/api";
+import { PlanPreview, WizardSummary } from "@/shared/ui";
+import type { PlanResponse } from "../api";
 import styles from "./TopicSummary.module.css";
-
-interface TopicSummaryProps {
-  /** Plan data from the API */
-  plan: {
-    cost: number;
-    available: number;
-    parts: PlannedPartOut[];
-  } | null;
-  /** Whether the plan is loading */
-  planLoading: boolean;
-  /** Whether there was an error loading the plan */
-  planError: string | null;
-  selectedCount: number;
-  onRetry: () => void;
-}
 
 export function TopicSummary({
   plan,
   planLoading,
   planError,
   selectedCount,
+  quotaAvailable,
+  quotaReset,
+  quotaConflict,
   onRetry,
-}: TopicSummaryProps) {
+  actions,
+}: {
+  plan?: PlanResponse;
+  planLoading: boolean;
+  planError: string | null;
+  selectedCount: number;
+  quotaAvailable?: number;
+  quotaReset: string | null;
+  quotaConflict: boolean;
+  onRetry: () => void;
+  actions: ReactNode;
+}) {
   const t = useTranslations("topics");
   const tCommon = useTranslations("common");
-
-  const cost = plan?.cost ?? 0;
-  const available = plan?.available ?? 0;
-  const parts = plan?.parts ?? [];
-  const isOverQuota = cost > available;
-
-  const partsCount = parts.length;
-
-  if (planLoading) {
-    return (
-      <div className={styles.summary} aria-busy="true">
-        <div className={styles.row}>
-          <span className={styles.label}>{t("selectedLabel")}</span>
-          <span className={styles.value}>{tCommon("loading")}</span>
-        </div>
-        <div className={styles.row}>
-          <span className={styles.label}>{t("costLabel", { cost: 0 })}</span>
-          <span className={styles.value}>{tCommon("loading")}</span>
-        </div>
-        <div className={styles.quotaRow}>
-          <span className={styles.label}>{t("quotaLabel")}</span>
-          <span className={styles.value}>{tCommon("loading")}</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (planError) {
-    return (
-      <div className={styles.summary} role="alert">
-        <div className={styles.row}>
-          <span className={styles.label}>{t("selectedLabel")}</span>
-          <span className={styles.value}>{selectedCount}</span>
-        </div>
-        <div className={styles.row}>
-          <span className={styles.label}>{t("costLabel", { cost: 0 })}</span>
-          <span className={styles.value}>{tCommon("loading")}</span>
-        </div>
-        <div className={`${styles.quotaRow} ${styles.error}`}>
-          <span className={styles.label}>{t("quotaLabel")}</span>
-          <span className={styles.value}>{planError}</span>
-        </div>
-        <button type="button" onClick={onRetry}>
-          {tCommon("retry")}
-        </button>
-      </div>
-    );
-  }
+  const tErrors = useTranslations("errors");
+  const isOverQuota = !!plan && plan.cost > plan.available;
+  const quotaMessage = isOverQuota
+    ? t("quotaWarning")
+    : quotaConflict
+      ? tErrors("quota_exceeded")
+      : null;
 
   return (
-    <div className={styles.summary}>
-      <div className={styles.row}>
-        <span className={styles.label}>{t("selectedLabel")}</span>
-        <span className={styles.value}>
-          {t("selectedSummary", {
-            topics: selectedCount,
-            parts: partsCount,
-          })}
-        </span>
+    <WizardSummary
+      title={t("summaryTitle")}
+      metrics={[
+        { label: t("selectedLabel"), value: selectedCount },
+        { label: t("costLabel"), value: plan?.cost ?? "—" },
+        {
+          label: t("quotaLabel"),
+          value: plan?.available ?? quotaAvailable ?? "—",
+        },
+      ]}
+      actions={actions}
+    >
+      {quotaMessage && (
+        <p className={styles.error} role="alert">
+          {quotaMessage}
+        </p>
+      )}
+      {quotaReset && <p className={styles.status}>{quotaReset}</p>}
+      <div role="status" className={styles.status}>
+        {planLoading
+          ? t("planUpdating")
+          : selectedCount === 0
+            ? t("selectForPreview")
+            : null}
       </div>
-      <div className={styles.row}>
-        <span className={styles.label}>{t("costLabel", { cost })}</span>
-        <span
-          className={`${styles.value} ${styles.cost} ${isOverQuota ? styles.overQuota : ""}`}
-        >
-          {t("costSummary", { cost })}
-        </span>
-      </div>
-      <div
-        className={`${styles.quotaRow} ${isOverQuota ? styles.overQuota : ""}`}
-      >
-        <span className={styles.label}>{t("quotaLabel")}</span>
-        <span className={styles.value}>
-          {tCommon("generationsCount", { count: available })}
-        </span>
-      </div>
-      {isOverQuota && (
-        <div className={styles.warning} role="alert">
-          {t("quotaWarning")}
+      {planError && (
+        <div className={styles.errorState}>
+          <p className={styles.error} role="alert">
+            {planError}
+          </p>
+          <button type="button" className={styles.retry} onClick={onRetry}>
+            {tCommon("retry")}
+          </button>
         </div>
       )}
-      {/* Parts preview */}
-      {parts.length > 0 && (
-        <div className={styles.partsPreview}>
-          <div className={styles.partsTitle}>{t("planPreviewTitle")}</div>
-          <ul className={styles.partsList}>
-            {parts.map((part) => (
-              <li key={part.index} className={styles.partItem}>
-                <span className={styles.partIndex}>#{part.index}</span>
-                <span className={styles.partTitle}>{part.title}</span>
-                <span className={styles.partTokens}>
-                  {tCommon("generationsCount", { count: 1 })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
+      <PlanPreview title={t("planPreviewTitle")} parts={plan?.parts} />
+    </WizardSummary>
   );
 }

@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { getTranslations } from "next-intl/server";
-import { PageShell, ActionLink } from "@/shared/ui";
 import { UploadFeature } from "@/features/upload";
+import { Link } from "@/shared/i18n/navigation";
+import styles from "./page.module.css";
 
 export default async function UploadPage({
   params,
@@ -13,23 +14,14 @@ export default async function UploadPage({
   const tCommon = await getTranslations({ locale, namespace: "common" });
 
   return (
-    <PageShell
-      title={t("title")}
-      actions={
-        <ActionLink href="/materials" variant="secondary">
-          {tCommon("back")}
-        </ActionLink>
-      }
-    >
-      <Suspense
-        fallback={
-          <div className="loading" aria-live="polite">
-            {tCommon("loading")}
-          </div>
-        }
-      >
+    <section className={styles.page} data-upload-page>
+      <Link href="/materials" className={styles.back}>
+        <span aria-hidden="true">←</span> {tCommon("back")}
+      </Link>
+      <h1 className={styles.title}>{t("title")}</h1>
+      <Suspense fallback={<p role="status">{tCommon("loading")}</p>}>
         <UploadFeature />
       </Suspense>
-    </PageShell>
+    </section>
   );
 }

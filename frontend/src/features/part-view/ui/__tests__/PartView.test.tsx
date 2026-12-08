@@ -15,7 +15,10 @@ vi.mock("@/entities/part", async (importOriginal) => ({
   usePart,
 }));
 
-vi.mock("@/entities/document", () => ({ useDocument }));
+vi.mock("@/entities/document", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/entities/document")>()),
+  useDocument,
+}));
 
 afterEach(() => vi.clearAllMocks());
 
@@ -35,7 +38,7 @@ function renderPart(error: ApiError) {
     refetch,
   });
   useDocument.mockReturnValue({
-    data: { id: "doc-1", role: "owner", parts: [] },
+    data: { id: "doc-1", role: "owner", status: "done", parts: [] },
     isPending: false,
     isError: false,
   });
@@ -64,3 +67,46 @@ it("hides stale content when the part is no longer available", () => {
     messages.errors.part_not_found
   );
 });
+
+it.each([
+  ["shared", "generating", true],
+  ["shared", "done", true],
+  ["owner", "failed", true],
+  ["owner", "parsed", false],
+])(
+  "uses the progress route for a %s reader when the document is %s",
+  (role, status, hasProgress) => {
+    usePart.mockReturnValue({
+      data: {
+        id: "part-1",
+        document_id: "doc-1",
+        title: "Test part",
+        status: "published",
+        content: { markdown: "Text already loaded." },
+      },
+    });
+    useDocument.mockReturnValue({
+      data: { id: "doc-1", role, status, parts: [] },
+    });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <PartView
+          partId="part-1"
+          renderShareAction={() => <button>Share test</button>}
+        />
+      </NextIntlClientProvider>
+    );
+
+    const progress = screen.queryByRole("link", {
+      name: messages.viewer.backToProgress,
+    });
+    if (hasProgress) {
+      expect(progress).toHaveAttribute("href", "/en/documents/doc-1/progress");
+    } else {
+      expect(progress).toBeNull();
+    }
+    expect(Boolean(screen.queryByRole("button", { name: "Share test" }))).toBe(
+      role === "owner"
+    );
+  }
+);

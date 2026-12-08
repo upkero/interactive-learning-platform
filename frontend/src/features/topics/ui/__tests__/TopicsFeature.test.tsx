@@ -61,7 +61,11 @@ const messages = {
     empty: "No topics found in this document.",
     emptyBlocked:
       "Generation is impossible: no topics were extracted from this document. Please upload a different material or contact support.",
-    costLabel: "Cost: {cost}",
+    costLabel: "Cost",
+    treeTitle: "Document topics",
+    summaryTitle: "Selection summary",
+    planUpdating: "Recalculating the plan…",
+    selectForPreview: "Select topics to see the parts in your study guide.",
     selectedLabel: "Selected",
     quotaLabel: "Remaining generations",
     quotaUnknown: "Unknown",
@@ -357,8 +361,8 @@ describe("TopicsFeature", () => {
       "topic-1-1",
       "topic-1-2",
     ]);
-    expect(screen.getAllByText("Cost: 2").length).toBeGreaterThan(0);
-    expect(screen.getByText("Selected: 2 (2)")).toBeInTheDocument();
+    expect(screen.getByText("Cost").nextElementSibling).toHaveTextContent("2");
+    expect(screen.getByText("Selected").nextElementSibling).toHaveTextContent("2");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(mockRouter.push).toHaveBeenCalledWith(
       "/documents/doc-123/questions?topics=topic-1-1%2Ctopic-1-2"
@@ -401,8 +405,8 @@ describe("TopicsFeature", () => {
 
     const selectAll = screen.getByRole("button", { name: "Select all" });
     const deselectAll = screen.getByRole("button", { name: "Deselect all" });
-    expect(screen.getByText("Selected: 1 (2)")).toBeInTheDocument();
-    expect(screen.getAllByText("Cost: 2")).not.toHaveLength(0);
+    expect(screen.getByText("Selected").nextElementSibling).toHaveTextContent("1");
+    expect(screen.getByText("Cost").nextElementSibling).toHaveTextContent("2");
     expect(selectAll).toBeEnabled();
     expect(deselectAll).toBeEnabled();
 
@@ -413,12 +417,12 @@ describe("TopicsFeature", () => {
       "topic-1-1,topic-1-2,topic-2"
     );
     await advanceTime(300);
-    expect(screen.getByText("Selected: 3 (2)")).toBeInTheDocument();
+    expect(screen.getByText("Selected").nextElementSibling).toHaveTextContent("3");
 
     fireEvent.click(deselectAll);
     expect(selectAll).toBeEnabled();
     expect(deselectAll).toBeDisabled();
-    expect(screen.getByText("Selected: 0 (0)")).toBeInTheDocument();
+    expect(screen.getByText("Selected").nextElementSibling).toHaveTextContent("0");
   });
 
   describe("Empty topics", () => {

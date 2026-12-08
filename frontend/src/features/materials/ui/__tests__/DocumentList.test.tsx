@@ -97,8 +97,8 @@ describe("DocumentList", () => {
       </button>
     ));
 
-    const ownerRow = await screen.findByRole("row", { name: /Owned material/ });
-    const recipientRow = await screen.findByRole("row", {
+    const ownerRow = await screen.findByRole("article", { name: /Owned material/ });
+    const recipientRow = await screen.findByRole("article", {
       name: /Received material/,
     });
 

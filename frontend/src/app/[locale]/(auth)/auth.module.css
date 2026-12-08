@@ -4,7 +4,7 @@
 
 .loading {
   margin: 0;
-  color: var(--g-color-text-dark-secondary);
+  color: var(--g-materials-muted);
   font-size: var(--g-text-sm);
   text-align: center;
   padding: var(--g-space-4);

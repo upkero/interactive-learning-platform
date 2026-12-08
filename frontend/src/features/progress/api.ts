@@ -147,7 +147,14 @@ export function useProgressState(documentId: string) {
         }
       }
       if (message)
-        dispatch(progressActions.stageEvent(eventId, timestamp, message));
+        dispatch(
+          progressActions.stageEvent(
+            eventId,
+            timestamp,
+            message,
+            event === "stage" && !part_id
+          )
+        );
     },
   });
   return {

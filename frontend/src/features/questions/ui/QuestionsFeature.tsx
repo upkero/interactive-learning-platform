@@ -4,22 +4,24 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "@/shared/i18n/navigation-client";
 import { useTranslations } from "next-intl";
-import { useStartGeneration, usePlan } from "@/features/questions/api";
+import { useStartGeneration, usePlan } from "../api";
 import { useMe, useUpdatePreferences } from "@/entities/user";
 import { getRouteForStep, useDocumentStatusGuard } from "@/entities/document";
 import { ApiError, qk, useApiErrorMessage } from "@/shared/api";
-import { ActionLink, PageShell, Surface } from "@/shared/ui";
+import {
+  ActionLink,
+  PlanPreview,
+  WizardColumns,
+  WizardSummary,
+} from "@/shared/ui";
+import type { components } from "@/shared/api/schema";
 import styles from "./QuestionsFeature.module.css";
 
-type Level = "novice" | "intermediate" | "advanced";
-type Depth = "overview" | "standard" | "deep";
-type Goal = "refresh" | "exam" | "understand";
-
-interface FormData {
-  level: Level | null;
-  depth: Depth;
-  goal: Goal;
-}
+type Answers = components["schemas"]["GenerationAnswersIn"];
+type Level = Answers["level"];
+type Depth = Answers["depth"];
+type Goal = Answers["goal"];
+type FormData = Omit<Answers, "level"> & { level: Level | null };
 
 const LEVELS: { value: Level; labelKey: string }[] = [
   { value: "novice", labelKey: "levelNovice" },
@@ -61,7 +63,6 @@ function getDocumentRecoveryStep(error: unknown): "upload" | "progress" | null {
 
 export function QuestionsFeature({ documentId }: { documentId: string }) {
   const t = useTranslations("questions");
-  const tTopics = useTranslations("topics");
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
 
@@ -131,7 +132,8 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   const [submitError, setSubmitError] = useState<unknown>(null);
   const notifyErrorId = useId();
   const inFlightRef = useRef(false);
-  const plan = planQuery.data;
+  const planUpdating = planQuery.fetchStatus !== "idle";
+  const plan = planUpdating ? undefined : planQuery.data;
   const isOverQuota = !!plan && plan.cost > plan.available;
   const canSubmit =
     !isSubmitting &&
@@ -144,6 +146,7 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
   const submitErrorMessage = useApiErrorMessage(submitError);
   const notifyError = useApiErrorMessage(updatePreferencesMutation.error);
   const preferenceError = useApiErrorMessage(meQuery.error);
+  const documentError = useApiErrorMessage(error);
 
   const handleChange = <K extends keyof FormData>(
     field: K,
@@ -184,6 +187,15 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
         recoverDocument(step);
         return;
       }
+      if (error instanceof ApiError && error.code === "queue_unavailable") {
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: qk.document(documentId),
+            exact: true,
+          }),
+          queryClient.invalidateQueries({ queryKey: qk.quota, exact: true }),
+        ]);
+      }
       setSubmitError(error ?? new Error());
       inFlightRef.current = false;
       setIsSubmitting(false);
@@ -192,134 +204,141 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
 
   if (guardRedirected || planRecoveryStep) return null;
 
-  // Loading state
-  if (isLoading) {
+  if (isLoading || planQuery.isLoading || meQuery.isLoading) {
     return (
-      <PageShell title={t("title")}>
-        <QuestionsSkeleton tCommon={tCommon} />
-      </PageShell>
+      <p className={styles.statePanel} role="status">
+        {tCommon("loading")}
+      </p>
     );
   }
 
-  // Error state for guard
   if (error) {
     return (
-      <PageShell title={t("title")}>
-        <Surface>
-          <div className={styles.errorState} role="alert">
-            <p className={styles.errorMessage}>
-              {tErrors("document_not_found")}
-            </p>
-            <ActionLink
-              href="/materials"
-              variant="secondary"
-              className={styles.actionButton}
-            >
-              {tCommon("back")}
-            </ActionLink>
-          </div>
-        </Surface>
-      </PageShell>
+      <div className={styles.statePanel}>
+        <p role="alert">{documentError}</p>
+        <ActionLink href="/materials" variant="secondary">
+          {tCommon("back")}
+        </ActionLink>
+      </div>
     );
   }
 
-  // If no topics selected, show warning and redirect option
   if (selectedTopicIds.length === 0) {
     return (
-      <PageShell title={t("title")}>
-        <Surface>
-          <div className={styles.emptyState} role="alert">
-            <p className={styles.emptyMessage}>{t("noTopicsSelected")}</p>
-            <ActionLink href={topicsHref} variant="primary">
-              {t("backToTopics")}
-            </ActionLink>
-          </div>
-        </Surface>
-      </PageShell>
+      <div className={styles.statePanel}>
+        <p role="alert">{t("noTopicsSelected")}</p>
+        <ActionLink href={topicsHref}>{t("backToTopics")}</ActionLink>
+      </div>
     );
   }
 
-  if (planQuery.isLoading || meQuery.isLoading) {
-    return (
-      <PageShell title={t("title")}>
-        <QuestionsSkeleton tCommon={tCommon} />
-      </PageShell>
-    );
-  }
-
+  const backHref = `${topicsHref}?${selectionParam}`;
   if (planQuery.isError || meQuery.isError) {
     const failedQuery = planQuery.isError ? planQuery : meQuery;
     return (
-      <PageShell title={t("title")}>
-        <Surface>
-          <div className={styles.errorState} role="alert">
-            <p className={styles.errorMessage}>
-              {planQuery.isError ? planError : preferenceError}
-            </p>
-            <button
-              type="button"
-              className={styles.retryButton}
-              onClick={() => {
-                void failedQuery.refetch();
-              }}
-            >
-              {tCommon("retry")}
-            </button>
-            <ActionLink
-              href={`${topicsHref}?${selectionParam}`}
-              variant="secondary"
-            >
-              {tCommon("back")}
-            </ActionLink>
-          </div>
-        </Surface>
-      </PageShell>
+      <div className={styles.statePanel}>
+        <p role="alert">{planQuery.isError ? planError : preferenceError}</p>
+        <div className={styles.stateActions}>
+          <ActionLink href={backHref} variant="secondary">
+            {tCommon("back")}
+          </ActionLink>
+          <button
+            type="button"
+            className={styles.retry}
+            disabled={failedQuery.isFetching}
+            onClick={() => {
+              void failedQuery.refetch();
+            }}
+          >
+            {tCommon("retry")}
+          </button>
+        </div>
+      </div>
     );
   }
 
   return (
-    <PageShell title={t("title")}>
-      <Surface title={t("levelLabel")}>
-        <RadioGroup
-          name="level"
-          label={t("levelLabel")}
-          required
-          options={LEVELS}
-          value={formData.level}
-          onChange={(v) => {
-            handleChange("level", v);
-          }}
-          disabled={isSubmitting}
-        />
-      </Surface>
+    <WizardColumns
+      summary={
+        <WizardSummary
+          title={t("summaryTitle")}
+          metrics={[
+            { label: t("costLabel"), value: plan?.cost ?? "—" },
+            { label: t("remainingLabel"), value: plan?.available ?? "—" },
+          ]}
+          actions={
+            <>
+              <ActionLink
+                href={backHref}
+                variant="secondary"
+                disabled={isSubmitting}
+              >
+                <span aria-hidden="true">←</span> {tCommon("back")}
+              </ActionLink>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleSubmit();
+                }}
+                disabled={!canSubmit}
+              >
+                {isSubmitting ? tCommon("loading") : t("startButton")}
+              </button>
+            </>
+          }
+        >
+          {planUpdating && (
+            <p className={styles.status} role="status">
+              {tCommon("loading")}
+            </p>
+          )}
+          {isOverQuota && (
+            <p className={styles.summaryError} role="alert">
+              {tErrors("quota_exceeded")}
+            </p>
+          )}
+          {submitError !== null && (
+            <p className={styles.summaryError} role="alert">
+              {submitErrorMessage}
+            </p>
+          )}
+          <PlanPreview title={t("planPreviewTitle")} parts={plan?.parts} />
+        </WizardSummary>
+      }
+    >
+      <RadioGroup
+        name="level"
+        label={t("levelLabel")}
+        required
+        options={LEVELS}
+        value={formData.level}
+        onChange={(v) => {
+          handleChange("level", v);
+        }}
+        disabled={isSubmitting}
+      />
+      <RadioGroup
+        name="depth"
+        label={t("depthLabel")}
+        options={DEPTHS}
+        value={formData.depth}
+        onChange={(v) => {
+          handleChange("depth", v);
+        }}
+        disabled={isSubmitting}
+      />
+      <RadioGroup
+        name="goal"
+        label={t("goalLabel")}
+        options={GOALS}
+        value={formData.goal}
+        onChange={(v) => {
+          handleChange("goal", v);
+        }}
+        disabled={isSubmitting}
+      />
 
-      <Surface title={t("depthLabel")}>
-        <RadioGroup
-          name="depth"
-          label={t("depthLabel")}
-          options={DEPTHS}
-          value={formData.depth}
-          onChange={(v) => {
-            handleChange("depth", v);
-          }}
-          disabled={isSubmitting}
-        />
-      </Surface>
-
-      <Surface title={t("goalLabel")}>
-        <RadioGroup
-          name="goal"
-          label={t("goalLabel")}
-          options={GOALS}
-          value={formData.goal}
-          onChange={(v) => {
-            handleChange("goal", v);
-          }}
-          disabled={isSubmitting}
-        />
-      </Surface>
-
-      <Surface title={t("notifyEmailLabel")}>
+      <div className={styles.emailPanel}>
         <label className={styles.checkboxLabel}>
           <input
             type="checkbox"
@@ -343,94 +362,15 @@ export function QuestionsFeature({ documentId }: { documentId: string }) {
             }
             className={styles.checkbox}
           />
-          <span className={styles.checkboxText}>{t("notifyEmailLabel")}</span>
+          <span>{t("notifyEmailLabel")}</span>
         </label>
         {updatePreferencesMutation.isError && (
-          <p id={notifyErrorId} className={styles.submitError} role="alert">
+          <p id={notifyErrorId} className={styles.emailError} role="alert">
             {notifyError}
           </p>
         )}
-      </Surface>
-
-      {/* Plan summary from server */}
-      {plan && (
-        <div className={styles.quotaSummary}>
-          <Surface>
-            <div className={styles.quotaRow}>
-              <span className={styles.quotaLabel}>{t("costLabel")}</span>
-              <span
-                className={`${styles.quotaValue} ${styles.cost} ${isOverQuota ? styles.overQuota : ""}`}
-              >
-                {plan.cost}
-              </span>
-            </div>
-            <div className={styles.quotaRow}>
-              <span className={styles.quotaLabel}>{t("remainingLabel")}</span>
-              <span
-                className={`${styles.quotaValue} ${isOverQuota ? styles.overQuota : ""}`}
-              >
-                {plan.available}
-              </span>
-            </div>
-            {isOverQuota && (
-              <div className={styles.quotaWarning} role="alert">
-                {tErrors("quota_exceeded")}
-              </div>
-            )}
-            {/* Plan parts preview */}
-            {plan.parts.length > 0 && (
-              <div className={styles.planPartsPreview}>
-                <div className={styles.planPartsTitle}>
-                  {tTopics("planPreviewTitle")}
-                </div>
-                <ul className={styles.planPartsList}>
-                  {plan.parts.map((part) => (
-                    <li key={part.index} className={styles.planPartItem}>
-                      <span className={styles.planPartIndex}>
-                        #{part.index}
-                      </span>
-                      <span className={styles.planPartTitle}>{part.title}</span>
-                      <span className={styles.planPartTokens}>
-                        {tTopics("partTokens", { tokens: part.tokens })}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </Surface>
-        </div>
-      )}
-
-      {submitError !== null && (
-        <div className={styles.errorSurface} role="alert">
-          <Surface>
-            <p className={styles.submitError}>{submitErrorMessage}</p>
-          </Surface>
-        </div>
-      )}
-
-      <div className={styles.pageActions}>
-        <ActionLink
-          href={`${topicsHref}?${selectionParam}`}
-          variant="secondary"
-          disabled={isSubmitting}
-        >
-          {tCommon("back")}
-        </ActionLink>
-        <button
-          type="button"
-          className={`${styles.startButton} ${isSubmitting ? styles.submitting : ""} ${!canSubmit ? styles.disabled : ""}`}
-          onClick={() => {
-            void handleSubmit();
-          }}
-          disabled={!canSubmit || isSubmitting}
-          aria-disabled={!canSubmit || isSubmitting}
-        >
-          {isSubmitting ? tCommon("loading") : t("startButton")}
-        </button>
       </div>
-    </PageShell>
+    </WizardColumns>
   );
 }
 
@@ -456,64 +396,30 @@ function RadioGroup<T extends string>({
   const t = useTranslations("questions");
 
   return (
-    <fieldset className={styles.radioGroup} disabled={disabled}>
-      <legend className="sr-only">{label}</legend>
-      {options.map((option) => (
-        <label key={option.value} className={styles.radioLabel}>
-          <input
-            type="radio"
-            name={name}
-            value={option.value}
-            checked={value === option.value}
-            required={required}
-            onChange={() => {
-              onChange(option.value);
-            }}
-            disabled={disabled}
-            className={styles.radio}
-          />
-          <span className={styles.radioText}>{t(option.labelKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-function QuestionsSkeleton({
-  tCommon,
-}: {
-  tCommon: ReturnType<typeof import("next-intl").useTranslations>;
-}) {
-  return (
-    <div
-      className={styles.skeleton}
-      role="status"
-      aria-label={tCommon("loading")}
+    <fieldset
+      className={styles.radioGroup}
+      data-field={name}
+      disabled={disabled}
     >
-      <Surface>
-        <div className={styles.skeletonRadioGroup}>
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className={styles.skeletonRadio} />
-          ))}
-        </div>
-      </Surface>
-      <Surface>
-        <div className={styles.skeletonRadioGroup}>
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className={styles.skeletonRadio} />
-          ))}
-        </div>
-      </Surface>
-      <Surface>
-        <div className={styles.skeletonRadioGroup}>
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className={styles.skeletonRadio} />
-          ))}
-        </div>
-      </Surface>
-      <Surface>
-        <div className={styles.skeletonCheckbox} />
-      </Surface>
-    </div>
+      <legend>{label}</legend>
+      <div className={styles.choices}>
+        {options.map((option) => (
+          <label key={option.value} className={styles.radioLabel}>
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={value === option.value}
+              required={required}
+              onChange={() => {
+                onChange(option.value);
+              }}
+              className={styles.radio}
+            />
+            <span>{t(option.labelKey)}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

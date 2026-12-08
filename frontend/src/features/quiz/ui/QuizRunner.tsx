@@ -9,7 +9,7 @@ import {
   type QuizAttemptRequest,
   type QuizAttemptResponse,
 } from "../api";
-import { QuizCard } from "@/entities/quiz";
+import { QuizCard, QuizFeedback } from "@/entities/quiz";
 import { useApiErrorMessage } from "@/shared/api";
 import styles from "./QuizRunner.module.css";
 
@@ -27,10 +27,12 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   const submitMutation = useSubmitQuizAttempt();
   const progressId = useId();
   const questionRef = useRef<HTMLElement>(null);
+  const resultRef = useRef<HTMLHeadingElement>(null);
   const focusQuestion = useRef(false);
   const part = partQuery.data;
   const quizzes = part?.content?.quizzes ?? [];
   const [selectedIndex, setSelectedIndex] = useState<number>();
+  const [showResult, setShowResult] = useState(false);
   const initialIndex = quizzes.findIndex((quiz) => quiz.key === initialQuizKey);
   const currentIndex = Math.max(
     0,
@@ -44,15 +46,21 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
     key: string;
     error: unknown;
   }>();
+  const answeredCount = quizzes.filter(({ key }) => attempts[key]).length;
+  const complete = quizzes.length > 0 && answeredCount === quizzes.length;
+  const showSummary = showResult && complete;
   const inFlight = useRef(false);
   const partQueryErrorMessage = useApiErrorMessage(partQuery.error);
   const submitError = useApiErrorMessage(failedAttempt?.error);
 
   useLayoutEffect(() => {
-    if (!focusQuestion.current) return;
-    focusQuestion.current = false;
-    questionRef.current?.focus();
-  }, [currentQuiz?.key]);
+    if (showSummary) {
+      resultRef.current?.focus();
+    } else if (focusQuestion.current) {
+      focusQuestion.current = false;
+      questionRef.current?.focus();
+    }
+  }, [currentQuiz?.key, showSummary]);
 
   function navigateToQuestion(index: number) {
     focusQuestion.current = true;
@@ -83,6 +91,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   if (partQuery.isPending) {
     return (
       <div
+        data-quiz-page
         className={styles.skeleton}
         role="status"
         aria-label={tCommon("loading")}
@@ -96,7 +105,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
 
   if (partQuery.isError && (!part || isTerminalLoadError(partQuery.error))) {
     return (
-      <div className={styles.errorState} role="alert">
+      <div data-quiz-page className={styles.errorState} role="alert">
         <h2 className={styles.errorTitle}>{t("loadError")}</h2>
         <p className={styles.errorMessage}>{partQueryErrorMessage}</p>
         <button
@@ -115,7 +124,7 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
 
   if (!part || !currentQuiz) {
     return (
-      <div className={styles.emptyState} role="status">
+      <div data-quiz-page className={styles.emptyState} role="status">
         <p>{t("emptyQuiz")}</p>
         <Link href={`/parts/${partId}`} className={styles.backLink}>
           {t("backToMaterial")}
@@ -125,91 +134,171 @@ export function QuizRunner({ partId, initialQuizKey }: QuizRunnerProps) {
   }
 
   const attempt = attempts[currentQuiz.key];
-  const progressPercent = ((currentIndex + 1) / quizzes.length) * 100;
+  const correctCount = quizzes.filter(
+    ({ key }) => attempts[key]?.result.is_correct
+  ).length;
+  const backLink = (
+    <Link href={`/parts/${partId}`} className={styles.backLink}>
+      <span aria-hidden="true">←</span> {t("backToMaterial")}
+    </Link>
+  );
 
   return (
-    <div className={styles.container}>
+    <section className={styles.container} data-quiz-page>
       <header className={styles.header}>
-        <h1 className={styles.title}>{part.title}</h1>
-        <div className={styles.progress}>
-          <span className={styles.progressText} id={progressId} role="status">
-            {t("questionProgress", {
-              current: currentIndex + 1,
-              total: quizzes.length,
-            })}
-          </span>
-          <div
-            className={styles.progressBar}
-            role="progressbar"
-            aria-labelledby={progressId}
-            aria-valuenow={currentIndex + 1}
-            aria-valuemin={1}
-            aria-valuemax={quizzes.length}
-          >
-            <div
-              className={styles.progressFill}
-              style={{ width: `${String(progressPercent)}%` }}
-            />
-          </div>
-        </div>
+        {!showSummary && backLink}
+        <p className={styles.eyebrow}>{part.title}</p>
+        <h1 className={styles.title}>{t("title")}</h1>
       </header>
 
-      <div className={styles.main}>
-        {partQuery.isError && (
-          <div className={styles.refreshError} role="alert">
-            <p>{partQueryErrorMessage}</p>
-            <button
-              type="button"
-              className={styles.retryBtn}
-              onClick={() => void partQuery.refetch()}
-            >
-              {tCommon("retry")}
-            </button>
-          </div>
-        )}
-
-        <QuizCard
-          key={currentQuiz.key}
-          quiz={currentQuiz}
-          focusRef={questionRef}
-          result={attempt?.result}
-          submittedAnswer={attempt?.answer}
-          pending={submitMutation.isPending}
-          error={
-            failedAttempt?.key === currentQuiz.key ? submitError : undefined
-          }
-          onSubmit={(answer) => void handleSubmit(currentQuiz.key, answer)}
-        />
-
-        <nav className={styles.navigation} aria-label={t("navigationLabel")}>
+      {partQuery.isError && (
+        <div className={styles.refreshError} role="alert">
+          <p>{partQueryErrorMessage}</p>
           <button
             type="button"
-            className={`${styles.navBtn} ${styles.prevBtn}`}
-            onClick={() => {
-              navigateToQuestion(currentIndex - 1);
-            }}
-            disabled={currentIndex === 0 || submitMutation.isPending}
+            className={styles.retryBtn}
+            onClick={() => void partQuery.refetch()}
           >
-            {t("prevQuestion")}
+            {tCommon("retry")}
           </button>
-          {currentIndex < quizzes.length - 1 && (
-            <button
-              type="button"
-              className={`${styles.navBtn} ${styles.nextBtn}`}
-              onClick={() => {
-                navigateToQuestion(currentIndex + 1);
-              }}
-              disabled={submitMutation.isPending}
-            >
-              {t("nextQuestion")}
-            </button>
-          )}
-        </nav>
+        </div>
+      )}
 
-        <Link href={`/parts/${partId}`} className={styles.backLink}>
-          {t("backToMaterial")}
-        </Link>
+      <div className={styles.layout}>
+        <aside className={styles.overview} aria-labelledby={progressId}>
+          {showSummary ? (
+            <>
+              <h2
+                className={styles.panelTitle}
+                id={progressId}
+                tabIndex={-1}
+                ref={resultRef}
+              >
+                {t("resultTitle")}
+              </h2>
+              <p className={styles.score}>
+                {t("scoreSummary", {
+                  correct: correctCount,
+                  total: quizzes.length,
+                })}
+              </p>
+              <button
+                type="button"
+                className={styles.primary}
+                onClick={() => {
+                  setAttempts({});
+                  setFailedAttempt(undefined);
+                  setShowResult(false);
+                  navigateToQuestion(0);
+                }}
+              >
+                {t("retryQuiz")}
+              </button>
+              {backLink}
+            </>
+          ) : (
+            <>
+              <h2
+                className={styles.panelTitle}
+                id={progressId}
+                aria-live="polite"
+              >
+                {t("questionProgress", {
+                  current: currentIndex + 1,
+                  total: quizzes.length,
+                })}
+              </h2>
+              <progress
+                className={styles.progress}
+                aria-labelledby={progressId}
+                value={currentIndex + 1}
+                max={quizzes.length}
+              />
+              <p className={styles.answered}>
+                {t("answeredLabel", { count: answeredCount })}
+              </p>
+            </>
+          )}
+        </aside>
+
+        {showSummary ? (
+          <section className={styles.review}>
+            <h2>{t("reviewTitle")}</h2>
+            <ol className={styles.reviewList} role="list">
+              {quizzes.map((quiz) => {
+                const checkedAttempt = attempts[quiz.key];
+                if (!checkedAttempt) return null;
+                return (
+                  <li className={styles.reviewItem} key={quiz.key}>
+                    <h3>{quiz.prompt}</h3>
+                    <QuizFeedback
+                      quiz={quiz}
+                      result={checkedAttempt.result}
+                      answer={checkedAttempt.answer}
+                    />
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        ) : (
+          <div className={styles.main}>
+            <QuizCard
+              key={currentQuiz.key}
+              quiz={currentQuiz}
+              focusRef={questionRef}
+              result={attempt?.result}
+              submittedAnswer={attempt?.answer}
+              pending={submitMutation.isPending}
+              error={
+                failedAttempt?.key === currentQuiz.key ? submitError : undefined
+              }
+              onSubmit={(answer) => void handleSubmit(currentQuiz.key, answer)}
+            />
+
+            <nav
+              className={styles.navigation}
+              aria-label={t("navigationLabel")}
+            >
+              <button
+                type="button"
+                className={styles.navBtn}
+                onClick={() => {
+                  navigateToQuestion(currentIndex - 1);
+                }}
+                disabled={currentIndex === 0 || submitMutation.isPending}
+              >
+                <span aria-hidden="true">←</span> {t("prevQuestion")}
+              </button>
+              {currentIndex < quizzes.length - 1 && (
+                <button
+                  type="button"
+                  className={
+                    attempt && !complete ? styles.primary : styles.navBtn
+                  }
+                  onClick={() => {
+                    navigateToQuestion(currentIndex + 1);
+                  }}
+                  disabled={submitMutation.isPending}
+                >
+                  {t("nextQuestion")} <span aria-hidden="true">→</span>
+                </button>
+              )}
+              {complete && (
+                <button
+                  type="button"
+                  className={styles.primary}
+                  onClick={() => {
+                    setShowResult(true);
+                  }}
+                >
+                  {t("finishQuiz")}
+                </button>
+              )}
+            </nav>
+          </div>
+        )}
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,0 +1,176 @@
+:root {
+  --g-workspace-bg: light-dark(#faf8f3, #191917);
+  --g-workspace-surface: light-dark(#fffdfa, #232320);
+  --g-workspace-hover: light-dark(#f2eee6, #302e28);
+  --g-workspace-border: light-dark(#ddd7ca, #44423a);
+  --g-workspace-border-strong: light-dark(#8c8170, #8e8676);
+  --g-workspace-text: light-dark(#24211c, #f8f2e7);
+  --g-workspace-muted: light-dark(#60584b, #bfb6a6);
+  --g-workspace-accent: light-dark(#845313, #deb275);
+  --g-workspace-accent-hover: light-dark(#6f440d, #edc38a);
+  --g-workspace-on-accent: light-dark(#fffaf1, #2b2114);
+  --g-workspace-accent-surface: light-dark(#f4e8d2, #3c3020);
+  --g-workspace-accent-text: light-dark(#73480f, #f0c98e);
+  --g-workspace-parsing: light-dark(#28577c, #acd3f0);
+  --g-workspace-parsing-surface: light-dark(#e9f1f8, #233746);
+  --g-workspace-topics: light-dark(#654783, #dac5f1);
+  --g-workspace-topics-surface: light-dark(#f0e9f8, #3a2e47);
+  --g-workspace-generating: light-dark(#784d17, #f0c38c);
+  --g-workspace-generating-surface: light-dark(#f8edd9, #453520);
+  --g-workspace-ready: light-dark(#256245, #a5dcba);
+  --g-workspace-ready-surface: light-dark(#e6f2e9, #263d31);
+  --g-workspace-error: light-dark(#9a3445, #ffb6c0);
+  --g-workspace-error-surface: light-dark(#f8e9eb, #482c32);
+  --g-workspace-sidebar: 13rem;
+  --g-workspace-title: clamp(2rem, 3.5vw, 2.75rem);
+  --g-workspace-tracking: -0.035em;
+  --g-banner-bg: #141512;
+  --g-banner-halo: #2e3022;
+  --g-banner-shadow: #24231b;
+  --g-banner-umber: #464330;
+  --g-banner-olive: #77754b;
+  --g-banner-gold: #d3b879;
+  --g-banner-ivory: #f9f1df;
+  --g-banner-outline: #8c8367;
+  --g-banner-weight: 350;
+  --g-banner-title: clamp(2.25rem, 4.65vw, 4.375rem);
+  --g-banner-upload-title: clamp(1.875rem, 3.75vw, 3.5rem);
+  --g-banner-height: 16.5rem;
+  --g-banner-mobile-height: 10.75rem;
+  --g-banner-upload-height: 12.5rem;
+  --g-banner-mobile-upload-height: 9.5rem;
+  --g-banner-enter: 540ms;
+  --g-banner-sweep: 2500ms;
+  --g-file-enter: 420ms;
+  --g-upload-zone-height: 15rem;
+}
+
+:root {
+  --g-materials-paper: light-dark(#f7f5ee, #19171c);
+  --g-materials-card: light-dark(#fffdf6, #25212a);
+  --g-materials-hover: light-dark(#efede4, #352e3c);
+  --g-materials-ink: light-dark(#252722, #fff5eb);
+  --g-materials-muted: light-dark(#62655b, #c8bdcd);
+  --g-materials-line: light-dark(#d8d6ca, #4a4250);
+  --g-materials-focus: light-dark(#7747b0, #d6b7ff);
+  --g-materials-ready: light-dark(#405738, #b9dca7);
+  --g-materials-setup: light-dark(#8f522b, #ffbe98);
+  --g-materials-progress: light-dark(#66538b, #d1baff);
+  --g-materials-lime: #def4ab;
+  --g-materials-lime-hover: #c9eb86;
+  --g-materials-lime-ink: #252c1f;
+  --g-materials-hero-text: #fff9e9;
+  --g-materials-hero-muted: #e3ddde;
+  --g-materials-hero-glow: #705a76;
+  --g-materials-hero-panel-glow: #876e9b;
+  --g-materials-hero-mid: #493e53;
+  --g-materials-hero-shadow: #2c2833;
+  --g-materials-hero-dots: #efe6fa32;
+  --g-materials-hero-line: #493948;
+  --g-materials-hero-rules: #70586a62;
+  --g-materials-sheet-0-0: #755b91;
+  --g-materials-sheet-0-1: #d4b8df;
+  --g-materials-sheet-0-2: #856994;
+  --g-materials-sheet-1-0: #dc7553;
+  --g-materials-sheet-1-1: #ffbd97;
+  --g-materials-sheet-1-2: #b55e51;
+  --g-materials-sheet-2-0: #87946c;
+  --g-materials-sheet-2-1: #ebf1b1;
+  --g-materials-sheet-2-2: #b5c989;
+  --g-materials-sheet-3-0: #c8afcc;
+  --g-materials-sheet-3-1: #ffeedb;
+  --g-materials-sheet-3-2: #c4a4b9;
+  --g-materials-lilac: light-dark(#c6c6e8, #443955);
+  --g-materials-lilac-ink: light-dark(#514a80, #d6c6fa);
+  --g-materials-peach: light-dark(#f5ac89, #633e3b);
+  --g-materials-peach-ink: light-dark(#813e32, #ffb49a);
+  --g-materials-sage: light-dark(#c3d6af, #35463a);
+  --g-materials-sage-ink: light-dark(#405b48, #c7dfb0);
+  --g-materials-sand: light-dark(#daceac, #4e4330);
+  --g-materials-sand-ink: light-dark(#685535, #eddbab);
+  --g-materials-blue: light-dark(#c7d7e3, #344653);
+  --g-materials-blue-ink: light-dark(#3d5a74, #b9d8f4);
+  --g-materials-rose: light-dark(#ead0d9, #513849);
+  --g-materials-rose-ink: light-dark(#865169, #f8c5dd);
+  --g-materials-serif: Georgia, "Times New Roman", serif;
+  --g-materials-sans: Arial, Helvetica, sans-serif;
+  --g-materials-mono: monospace;
+  --g-materials-eyebrow: 0.6875rem;
+  --g-materials-tracking: 0.12em;
+  --g-materials-title-tracking: -0.065em;
+  --g-materials-heading-tracking: -0.05em;
+  --g-materials-title: clamp(3.4375rem, 6.25vw, 6.25rem);
+  --g-materials-title-mobile: 2.6875rem;
+  --g-materials-heading: 2.625rem;
+  --g-materials-heading-mobile: 2.125rem;
+  --g-materials-card-title: clamp(1.4375rem, 2vw, 2.0625rem);
+  --g-materials-card-title-mobile: 1.625rem;
+  --g-materials-cover: clamp(7.125rem, 10.6vw, 10.9375rem);
+  --g-materials-cover-mobile: 7rem;
+  --g-materials-max: 99.5rem;
+  --g-materials-gutter: clamp(1.125rem, 4.4vw, 5.125rem);
+  --g-materials-header: 5.1875rem;
+  --g-materials-header-mobile: 3.875rem;
+  --g-materials-hero: 20rem;
+  --g-materials-hero-mobile: 19.0625rem;
+  --g-materials-hero-inset: 4.1%;
+  --g-materials-enter: 700ms;
+  --g-materials-rise: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --g-materials-enter: 0ms;
+  }
+}
+
+:root {
+  --g-upload-stage-height: 27rem;
+  --g-upload-stage-inset: clamp(2rem, 5vw, 5rem);
+  --g-upload-cover-width: clamp(7rem, 18vw, 16rem);
+  --g-upload-cover-mobile: 6rem;
+  --g-upload-art-mobile: 9.5rem;
+  --g-upload-motion: 2600ms;
+  --g-upload-error: #ffc0ad;
+}
+
+:root {
+  --g-wizard-title: clamp(3rem, 5vw, 4.875rem);
+  --g-wizard-summary-min: 22rem;
+  --g-wizard-motion: 260ms;
+  --g-wizard-radio-size: 1.125rem;
+  --g-wizard-choice-shift: 0.125rem;
+  --g-wizard-error: var(--g-upload-error);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --g-wizard-motion: 0ms;
+  }
+}
+
+:root {
+  --g-progress-breathe: 2200ms;
+  --g-progress-log-height: 15rem;
+}
+
+:root {
+  --g-reader-measure: 70ch;
+  --g-reader-toc: clamp(13rem, 19vw, 17rem);
+  --g-reader-text: clamp(1.0625rem, 1.4vw, 1.1875rem);
+  --g-reader-leading: 1.65;
+  --g-reader-toc-sticky: var(--g-space-4);
+  --g-reader-code: light-dark(#f0ede7, #221e29);
+}
+
+:root {
+  --g-quiz-layout-max: 75rem;
+}
+
+:root {
+  --g-auth-form-width: 26rem;
+  --g-auth-title: clamp(2.5rem, 4.65vw, 4.125rem);
+  --g-auth-title-leading: 1.04;
+  --g-auth-input-height: 3.125rem;
+  --g-auth-autofill-shadow: 0 0 0 1000px;
+}

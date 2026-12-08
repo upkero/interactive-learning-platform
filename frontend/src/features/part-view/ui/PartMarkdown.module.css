@@ -1,106 +1,130 @@
 .markdownContainer {
-  line-height: var(--g-line-height-relaxed);
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.markdownContainer h1,
-.markdownContainer h2,
-.markdownContainer h3,
-.markdownContainer h4,
-.markdownContainer h5,
-.markdownContainer h6 {
-  margin-top: var(--g-space-6);
-  margin-bottom: var(--g-space-3);
-  font-weight: var(--g-font-weight-semibold);
-  line-height: var(--g-line-height-tight);
-  color: var(--g-color-on-surface);
-  scroll-margin-block-start: calc(var(--g-header-height) + var(--g-space-8));
+.markdownContainer :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--g-space-8) 0 var(--g-space-3);
+  color: var(--g-materials-ink);
+  line-height: var(--g-leading-tight);
+  scroll-margin-block-start: var(--g-space-6);
 }
 
-.markdownContainer h1 {
-  font-size: var(--g-text-3xl);
+.markdownContainer > :first-child {
+  margin-block-start: 0;
 }
-.markdownContainer h2 {
-  font-size: var(--g-text-2xl);
+
+.markdownContainer :is(h1, h2, h3) {
+  font-weight: normal;
+  letter-spacing: var(--g-materials-heading-tracking);
 }
+
+.markdownContainer :is(h1, h2) {
+  font-size: var(--g-materials-heading-mobile);
+}
+
 .markdownContainer h3 {
-  font-size: var(--g-text-xl);
+  font-size: var(--g-materials-card-title);
 }
-.markdownContainer h4 {
-  font-size: var(--g-text-lg);
+
+.markdownContainer :is(h4, h5, h6) {
+  font-size: var(--g-reader-text);
+  font-weight: var(--g-font-semibold);
 }
 
 .markdownContainer p {
-  margin-top: var(--g-space-3);
-  margin-bottom: var(--g-space-3);
-  color: var(--g-color-on-surface);
+  margin: var(--g-space-3) 0;
 }
 
 .markdownContainer a {
-  color: var(--g-color-primary);
+  color: var(--g-materials-lilac-ink);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: var(--g-hairline);
 }
 
 .markdownContainer a:hover {
-  color: var(--g-color-primary-hover);
+  color: var(--g-materials-ink);
 }
 
-.markdownContainer ul,
-.markdownContainer ol {
-  margin-top: var(--g-space-3);
-  margin-bottom: var(--g-space-3);
-  padding-left: var(--g-space-6);
+.markdownContainer
+  :is(a, pre, .tableScroll, :global(.katex-display)):focus-visible,
+.markdownContainer :is(h2, h3, h4, h5, h6)[tabindex]:focus-visible {
+  outline: 2px solid var(--g-materials-focus);
+  outline-offset: var(--g-space-1);
+}
+
+.markdownContainer :is(ul, ol) {
+  margin-block: var(--g-space-3);
+  padding-inline-start: var(--g-space-6);
 }
 
 .markdownContainer li {
-  margin-top: var(--g-space-1);
-  margin-bottom: var(--g-space-1);
+  margin-block: var(--g-space-1);
 }
 
-.markdownContainer code {
-  font-family: var(--g-font-mono);
-  font-size: 0.9em;
-  padding: 0.125em 0.375em;
-  background-color: var(--g-color-surface-variant);
+.markdownContainer li::marker {
+  color: var(--g-materials-lilac-ink);
+}
+
+.markdownContainer :not(pre) > code {
+  padding: 0 var(--g-space-1);
   border-radius: var(--g-radius-sm);
-  color: var(--g-color-on-surface-variant);
+  background: var(--g-reader-code);
+  color: var(--g-materials-ink);
+  font: var(--g-text-sm)/var(--g-leading-normal) var(--g-materials-mono);
+}
+
+.markdownContainer pre,
+.tableScroll,
+.widgetInsert,
+.markdownContainer :global(.katex-display) {
+  max-inline-size: 100%;
+  min-width: 0;
+  margin: var(--g-space-5) 0;
+  border: var(--g-hairline) solid var(--g-materials-line);
+  border-radius: var(--g-radius-lg);
+  background: var(--g-materials-card);
 }
 
 .markdownContainer pre {
-  margin-top: var(--g-space-4);
-  margin-bottom: var(--g-space-4);
   padding: var(--g-space-4);
-  background-color: var(--g-color-surface-variant);
-  border-radius: var(--g-radius-lg);
+  background: var(--g-reader-code);
   overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font: var(--g-text-sm)/var(--g-leading-normal) var(--g-materials-mono);
 }
 
 .markdownContainer pre code {
-  padding: 0;
-  background-color: transparent;
-  font-size: var(--g-text-sm);
-  line-height: var(--g-line-height-normal);
+  font: inherit;
 }
 
 .markdownContainer blockquote {
-  margin: var(--g-space-4) 0;
+  margin: var(--g-space-5) 0;
   padding: var(--g-space-3) var(--g-space-4);
-  border-left: 4px solid var(--g-color-primary);
-  background-color: var(--g-color-surface-variant);
+  border-inline-start: var(--g-space-1) solid var(--g-materials-peach-ink);
   border-radius: 0 var(--g-radius-lg) var(--g-radius-lg) 0;
-  color: var(--g-color-on-surface-variant);
+  background: var(--g-materials-peach);
+  color: var(--g-materials-ink);
+}
+
+.markdownContainer blockquote > :first-child {
+  margin-block-start: 0;
+}
+
+.markdownContainer blockquote > :last-child {
+  margin-block-end: 0;
 }
 
 .markdownContainer hr {
-  margin: var(--g-space-6) 0;
-  border: none;
-  border-top: 1px solid var(--g-color-outline-variant);
+  margin: var(--g-space-7) 0;
+  border: 0;
+  border-top: var(--g-hairline) solid var(--g-materials-line);
 }
 
 .tableScroll {
-  margin: var(--g-space-4) 0;
   overflow-x: auto;
+  font: var(--g-text-sm)/var(--g-leading-normal) var(--g-materials-sans);
 }
 
 .markdownContainer table {
@@ -108,41 +132,41 @@
   border-collapse: collapse;
 }
 
-.markdownContainer th,
-.markdownContainer td {
+.markdownContainer :is(th, td) {
   padding: var(--g-space-2) var(--g-space-3);
-  border: 1px solid var(--g-color-outline-variant);
-  text-align: left;
+  border-block-end: var(--g-hairline) solid var(--g-materials-line);
 }
 
 .markdownContainer th {
-  background-color: var(--g-color-surface-variant);
-  font-weight: var(--g-font-weight-medium);
+  background: var(--g-materials-hover);
+  font-weight: var(--g-font-semibold);
+  text-align: start;
 }
 
-.missingWidget,
-.missingImage {
-  padding: var(--g-space-4);
-  background-color: var(--g-color-error-container);
-  color: var(--g-color-on-error-container);
-  border-radius: var(--g-radius-lg);
-  font-size: var(--g-text-sm);
+.markdownContainer tbody tr:last-child td {
+  border-block-end: 0;
 }
 
-.quizPlaceholder {
-  padding: var(--g-space-4);
-  background-color: var(--g-color-secondary-container);
-  color: var(--g-color-on-secondary-container);
-  border-radius: var(--g-radius-lg);
-  font-size: var(--g-text-sm);
-  text-align: center;
+.widgetInsert {
+  padding: var(--g-space-3);
+  font: var(--g-text-md)/var(--g-leading-normal) var(--g-materials-sans);
+}
+
+.widgetInsert > figure {
+  margin: 0;
+  border: 0;
+}
+
+.widgetInsert > *,
+.markdownContainer img,
+.markdownContainer iframe {
+  max-inline-size: 100%;
 }
 
 .sourceLink {
   display: inline-block;
-  margin-bottom: var(--g-space-3);
-  color: var(--g-color-primary);
-  font-size: var(--g-text-sm);
+  margin-bottom: var(--g-space-2);
+  font: var(--g-text-sm)/var(--g-leading-normal) var(--g-materials-sans);
 }
 
 .markdownContainer :global(.katex) {
@@ -155,14 +179,12 @@
 }
 
 .markdownContainer :global(.katex-display) {
-  max-width: 100%;
-  margin: var(--g-space-4) 0;
-  padding-bottom: var(--g-space-2);
+  padding: var(--g-space-4) var(--g-space-3);
+  background: var(--g-reader-code);
   overflow-x: auto;
   overflow-y: hidden;
 }
 
-/* Center short formulas without clipping the start of a long one. */
 .markdownContainer :global(.katex-display) > :global(.katex) {
   display: block;
   width: max-content;
@@ -171,37 +193,33 @@
   overflow: visible;
 }
 
-.markdownContainer pre:has(> :global(.hljs)) {
-  background-color: var(--g-color-surface);
-}
-
 .markdownContainer pre > code:global(.hljs) {
   display: block;
-  color: var(--g-color-text);
+  color: var(--g-materials-ink);
   line-height: var(--g-leading-normal);
 }
 
 .markdownContainer :global(.hljs) :global(.hljs-keyword),
 .markdownContainer :global(.hljs) :global(.hljs-selector-tag),
 .markdownContainer :global(.hljs) :global(.hljs-meta) {
-  color: var(--g-color-accent);
+  color: var(--g-materials-lilac-ink);
 }
 
 .markdownContainer :global(.hljs) :global(.hljs-string),
 .markdownContainer :global(.hljs) :global(.hljs-regexp),
 .markdownContainer :global(.hljs) :global(.hljs-addition) {
-  color: var(--g-color-success);
+  color: var(--g-materials-ready);
 }
 
 .markdownContainer :global(.hljs) :global(.hljs-comment),
 .markdownContainer :global(.hljs) :global(.hljs-quote) {
-  color: var(--g-color-text-muted);
+  color: var(--g-materials-muted);
 }
 
 .markdownContainer :global(.hljs) :global(.hljs-number),
 .markdownContainer :global(.hljs) :global(.hljs-literal),
 .markdownContainer :global(.hljs) :global(.hljs-symbol) {
-  color: var(--g-viz-2);
+  color: var(--g-materials-setup);
 }
 
 .markdownContainer :global(.hljs) :global(.hljs-title),
@@ -209,17 +227,17 @@
 .markdownContainer :global(.hljs) :global(.hljs-built_in),
 .markdownContainer :global(.hljs) :global(.hljs-attr),
 .markdownContainer :global(.hljs) :global(.hljs-selector-class) {
-  color: var(--g-viz-4);
+  color: var(--g-materials-blue-ink);
 }
 
 .markdownContainer :global(.hljs) :global(.hljs-deletion) {
-  color: var(--g-color-danger);
+  color: var(--g-workspace-error);
 }
 
 .markdownContainer pre > code:global(.hljs)::before {
   display: block;
   margin-bottom: var(--g-space-1);
-  color: var(--g-color-text-muted);
+  color: var(--g-materials-muted);
   font-size: var(--g-text-xs);
   text-align: right;
   pointer-events: none;

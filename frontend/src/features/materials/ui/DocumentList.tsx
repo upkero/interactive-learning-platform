@@ -13,6 +13,7 @@ import {
   getFirstPublishedPart,
 } from "@/entities/document";
 import { useApiErrorMessage } from "@/shared/api";
+import { DocumentCover } from "./DocumentCover";
 import styles from "./DocumentList.module.css";
 
 type Scope = "mine" | "shared" | "all";
@@ -114,12 +115,8 @@ export function DocumentList({
         role="status"
         aria-label={tCommon("loading")}
       >
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className={styles.skeletonRow}>
-            {Array.from({ length: 6 }).map((_, column) => (
-              <div key={column} className={styles.skeletonCell} />
-            ))}
-          </div>
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className={styles.skeletonCard} />
         ))}
       </div>
     );
@@ -144,82 +141,62 @@ export function DocumentList({
   }
 
   if (documents.length === 0) {
-    let emptyKey: string;
-    let actionLink: React.ReactNode | null = null;
-
-    if (scope === "shared") {
-      emptyKey = "materialsShared";
-    } else if (scope === "mine") {
-      emptyKey = "materialsMine";
-      actionLink = (
-        <Link href="/upload" className={styles.emptyAction}>
-          {t("uploadButton")}
-        </Link>
-      );
-    } else {
-      emptyKey = "materialsAll";
-      actionLink = (
-        <Link href="/upload" className={styles.emptyAction}>
-          {t("uploadButton")}
-        </Link>
-      );
-    }
+    const emptyMessage = {
+      all: "materialsAll",
+      mine: "materialsMine",
+      shared: "materialsShared",
+    } as const;
 
     return (
       <div className={styles.emptyState}>
-        <p className={styles.emptyText}>{tEmpty(emptyKey)}</p>
-        {actionLink}
+        <div className={styles.emptyIllustration} aria-hidden="true">
+          <svg
+            width="28"
+            height="28"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M4 19V5a1 1 0 0 1 1-1h4v15H4Zm5 0V7h5v12H9Zm5-13 3.8-1 3.8 13.4-3.8 1.1L14 6Z" />
+          </svg>
+        </div>
+        <h2 className={styles.emptyTitle}>{t(`emptyTitle.${scope}`)}</h2>
+        <p className={styles.emptyText}>{tEmpty(emptyMessage[scope])}</p>
+        <Link
+          href={scope === "shared" ? "/materials?filter=all" : "/upload"}
+          className={styles.actionLink}
+          scroll={scope !== "shared"}
+        >
+          {scope === "shared" ? t("showAll") : t("uploadButton")}
+        </Link>
       </div>
     );
   }
 
   return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table} role="table">
-        <thead className={styles.tableHead} role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader" className={styles.headerCell}>
-              {t("titleLabel")}
-            </th>
-            <th scope="col" role="columnheader" className={styles.headerCell}>
-              {t("partsLabel")}
-            </th>
-            <th scope="col" role="columnheader" className={styles.headerCell}>
-              {t("statusLabel")}
-            </th>
-            <th scope="col" role="columnheader" className={styles.headerCell}>
-              {t("roleLabel")}
-            </th>
-            <th scope="col" role="columnheader" className={styles.headerCell}>
-              {t("createdAtLabel")}
-            </th>
-            <th scope="col" role="columnheader" className={styles.headerCell}>
-              {t("actionsLabel")}
-            </th>
-          </tr>
-        </thead>
-        <tbody className={styles.tableBody} role="rowgroup">
-          {documents.map((doc) => (
-            <DocumentRow
-              key={doc.document_id}
-              doc={doc}
-              format={format}
-              renderShareAction={renderShareAction}
-            />
-          ))}
-        </tbody>
-      </table>
+    <div className={styles.grid}>
+      {documents.map((doc) => (
+        <DocumentCard
+          key={doc.document_id}
+          doc={doc}
+          format={format}
+          renderShareAction={renderShareAction}
+        />
+      ))}
     </div>
   );
 }
 
-interface DocumentRowProps {
+interface DocumentCardProps {
   doc: MaterialOut;
   format: ReturnType<typeof useFormatter>;
   renderShareAction: DocumentListProps["renderShareAction"];
 }
 
-function DocumentRow({ doc, format, renderShareAction }: DocumentRowProps) {
+function DocumentCard({ doc, format, renderShareAction }: DocumentCardProps) {
   const t = useTranslations("materials");
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -241,69 +218,85 @@ function DocumentRow({ doc, format, renderShareAction }: DocumentRowProps) {
     }
   }
 
+  const action: Record<MaterialOut["status"], string> = {
+    uploaded: "actionParsing",
+    parsing: "actionParsing",
+    parsed: doc.role === "owner" ? "actionSetup" : "actionDetails",
+    generating: "actionProgress",
+    done: doc.parts_published > 0 ? "actionRead" : "actionProgress",
+    failed: "actionDetails",
+  };
+  const actionLabel = t(action[doc.status] ?? "actionDetails");
+  const actionName = t("actionForMaterial", {
+    action: actionLabel,
+    title: doc.title,
+  });
+
   const statusStyle = STATUS_STYLES[doc.status] ?? "";
   const route = getMaterialRoute(doc);
   const statusLabel = getStatusLabel(t, doc);
   const roleLabel = getRoleLabel(t, doc);
   const formattedDate = format.dateTime(new Date(doc.updated_at), {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+    day: "numeric",
+    month: "short",
   });
 
   return (
-    <tr className={styles.row} role="row">
-      <td className={`${styles.cell} ${styles.titleCell}`} role="cell">
-        {doc.status === "done" ? (
-          <button
-            type="button"
-            className={styles.titleLink}
-            disabled={opening}
-            onClick={() => void openPublishedPart()}
-          >
-            {doc.title}
-          </button>
-        ) : (
-          <Link href={route} className={styles.titleLink}>
-            {doc.title}
-          </Link>
-        )}
-        {openError !== null && <span role="alert">{openErrorMessage}</span>}
-      </td>
-      <td className={styles.cell} role="cell">
-        <span className={styles.cardLabel} aria-hidden="true">
-          {t("partsLabel")}
-        </span>
-        <span className={styles.partsCount}>
-          {doc.parts_published}/{doc.parts_total}
-        </span>
-      </td>
-      <td className={styles.cell} role="cell">
-        <span className={styles.cardLabel} aria-hidden="true">
-          {t("statusLabel")}
-        </span>
+    <article
+      className={styles.card}
+      aria-labelledby={`material-${doc.document_id}`}
+    >
+      <DocumentCover doc={doc} />
+      <div className={styles.details}>
         <span className={`${styles.statusBadge} ${statusStyle}`}>
           {statusLabel}
         </span>
-      </td>
-      <td className={styles.cell} role="cell">
-        <span className={styles.cardLabel} aria-hidden="true">
-          {t("roleLabel")}
-        </span>
-        <span className={styles.roleBadge}>{roleLabel}</span>
-      </td>
-      <td className={styles.cell} role="cell">
-        <span className={styles.cardLabel} aria-hidden="true">
-          {t("createdAtLabel")}
-        </span>
-        <time dateTime={doc.updated_at}>{formattedDate}</time>
-      </td>
-      <td className={`${styles.cell} ${styles.actionCell}`} role="cell">
-        {doc.role === "owner" &&
-          renderShareAction?.(doc.document_id, styles.actionLink, doc.title)}
-      </td>
-    </tr>
+        <h3 id={`material-${doc.document_id}`} className={styles.title}>
+          {doc.status === "done" && doc.parts_published > 0 ? (
+            <button
+              type="button"
+              className={styles.titleLink}
+              disabled={opening}
+              onClick={() => void openPublishedPart()}
+            >
+              {doc.title}
+            </button>
+          ) : (
+            <Link href={route} className={styles.titleLink}>
+              {doc.title}
+            </Link>
+          )}
+        </h3>
+        <div className={styles.meta}>
+          <time dateTime={doc.updated_at}>{formattedDate}</time>
+          <span aria-hidden="true"> · </span>
+          <span>{roleLabel}</span>
+        </div>
+        {openError !== null && <span role="alert">{openErrorMessage}</span>}
+        <div className={styles.actions}>
+          {doc.status === "done" && doc.parts_published > 0 ? (
+            <button
+              type="button"
+              className={styles.nextAction}
+              aria-label={actionName}
+              disabled={opening}
+              onClick={() => void openPublishedPart()}
+            >
+              {actionLabel} <span aria-hidden="true">↗</span>
+            </button>
+          ) : (
+            <Link
+              href={route}
+              className={styles.nextAction}
+              aria-label={actionName}
+            >
+              {actionLabel} <span aria-hidden="true">↗</span>
+            </Link>
+          )}
+          {doc.role === "owner" &&
+            renderShareAction?.(doc.document_id, styles.actionLink, doc.title)}
+        </div>
+      </div>
+    </article>
   );
 }

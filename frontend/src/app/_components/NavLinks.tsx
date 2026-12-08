@@ -11,11 +11,10 @@ interface NavItem {
   icon: React.ReactNode;
 }
 
-export function NavLinks() {
+export function NavLinks({ mobile = false }: { mobile?: boolean }) {
   const pathname = usePathname();
   const tCommon = useTranslations("common");
   const tMaterials = useTranslations("materials");
-  const tUpload = useTranslations("upload");
 
   const navItems: NavItem[] = [
     {
@@ -43,7 +42,7 @@ export function NavLinks() {
     },
     {
       href: "/upload",
-      label: tUpload("title"),
+      label: tCommon("uploadNavigation"),
       icon: (
         <svg
           width="20"
@@ -65,13 +64,13 @@ export function NavLinks() {
   ];
 
   return (
-    <nav aria-label={tCommon("mainNavigation")}>
-      <ul className={styles.navList}>
+    <nav aria-label={tCommon(mobile ? "mobileNavigation" : "mainNavigation")}>
+      <ul className={mobile ? styles.mobileList : styles.navList}>
         {navItems.map((item) => (
           <li key={item.href}>
             <Link
               href={item.href}
-              className={`${styles.navLink} ${pathname === item.href ? styles.active : ""}`}
+              className={styles.navLink}
               aria-current={pathname === item.href ? "page" : undefined}
             >
               <span className={styles.navIcon} aria-hidden="true">

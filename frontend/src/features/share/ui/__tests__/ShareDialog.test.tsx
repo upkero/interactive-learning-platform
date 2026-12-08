@@ -35,6 +35,7 @@ const messages = {
     emailLabel: "Recipient email",
     emailPlaceholder: "student@example.com",
     grantButton: "Grant access",
+    grantSuccess: "Access granted to {email}.",
     sharedWithTitle: "Shared with",
     partsCount: "{count, plural, one {# part} other {# parts}}",
     recipientNote:
@@ -260,7 +261,7 @@ describe("ShareDialog", () => {
       });
       expect(screen.getByText("User One")).toBeInTheDocument();
       expect(screen.getByText("user1@example.com")).toBeInTheDocument();
-      expect(screen.getAllByText("user2@example.com")).toHaveLength(2);
+      expect(screen.getByText("user2@example.com")).toBeInTheDocument();
     });
 
     it("shows empty state when no shared users", () => {
@@ -317,6 +318,9 @@ describe("ShareDialog", () => {
 
       await waitFor(() => {
         expect(screen.getByLabelText("Recipient email")).toHaveValue("");
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Access granted to newuser@example.com."
+        );
       });
     });
 
