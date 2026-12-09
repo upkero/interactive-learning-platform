@@ -1,3 +1,7 @@
+from collections.abc import Mapping
+from typing import Any
+
+from src.app.contracts.llm.token_usage import TokenUsage
 from src.app.exceptions.base import BaseAppException
 
 
@@ -6,6 +10,18 @@ class LLMError(BaseAppException):
 
     error_code = "llm_error"
     default_detail = "LLM operation failed."
+
+    def __init__(
+        self,
+        detail: str | None = None,
+        *,
+        status_code: int | None = None,
+        error_code: str | None = None,
+        extra: Mapping[str, Any] | None = None,
+        usage: TokenUsage | None = None,
+    ) -> None:
+        super().__init__(detail, status_code=status_code, error_code=error_code, extra=extra)
+        self.usage = usage
 
 
 class LLMConfigurationError(LLMError):
@@ -70,6 +86,8 @@ class LLMSchemaError(LLMError):
     error_code = "llm_schema_error"
     default_detail = "LLM response does not match the expected schema."
 
-    def __init__(self, detail: str | None = None, *, raw_output: str | None = None) -> None:
-        super().__init__(detail)
+    def __init__(
+        self, detail: str | None = None, *, raw_output: str | None = None, usage: TokenUsage | None = None
+    ) -> None:
+        super().__init__(detail, usage=usage)
         self.raw_output = raw_output

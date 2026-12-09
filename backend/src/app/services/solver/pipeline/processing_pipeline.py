@@ -41,6 +41,7 @@ from src.app.observability.usage_tracker import UsageTracker, bind_usage_tracker
 from src.app.services.progress.generation_progress import GenerationProgressRelay
 from src.app.services.progress.progress_notifier import PipelineProgressNotifier
 from src.app.services.solver.pipeline.directive_resolver import resolve_directives
+from src.app.services.solver.quizzes.quiz_generator import resolve_quiz_type
 
 logger = logging.getLogger(__name__)
 
@@ -129,13 +130,14 @@ class ProcessingPipeline:
                 await self._flush_published(part_id)
                 return
 
+            main_pass_started = time.perf_counter()
             context = await self._context_loader.load(part_id)
             document_id = str(context.document_id)
             tracker = UsageTracker(
                 part_id=str(part_id),
                 document_id=document_id,
                 metrics=self._metrics,
-                started=started,
+                started=main_pass_started,
             )
 
             with bind_log_context(document_id=document_id, part_id=str(part_id)), bind_usage_tracker(tracker):
@@ -262,6 +264,14 @@ class ProcessingPipeline:
             )
         widgets = resolution.widgets
         quizzes = resolution.quizzes
+        for directive in directives:
+            if (quiz := quizzes.get(directive.ref)) is not None:
+                self._decisions.quiz_outcome(
+                    directive_ref=directive.ref,
+                    quiz_type=resolve_quiz_type(directive.params_hint),
+                    status=quiz.status,
+                    drop_reason=quiz.drop_reason,
+                )
 
         if not await self._set_stage(event_data, PartStatus.RESOLVING, PartStatus.ASSEMBLING, "assembling"):
             return
@@ -279,7 +289,8 @@ class ProcessingPipeline:
             )
 
         # Stage 4: publishing (atomic transaction)
-        published = await self._publisher.publish(context, content, widgets, directive_positions)
+        with tracker.stage("publishing"):
+            published = await self._publisher.publish(context, content, widgets, directive_positions)
 
         if not published:
             logger.info("part.skip_publish", extra={"part_id": str(part_id)})

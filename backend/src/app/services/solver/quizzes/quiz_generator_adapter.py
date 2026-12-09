@@ -37,7 +37,7 @@ class QuizGeneratorAdapter(QuizGeneratorPort):
         result: QuizGenerationResult = await self._generator.generate(directive, request.context)
 
         if result.outcome == "dropped" or result.quiz is None:
-            return QuizOutcome.dropped(directive_ref=directive.ref, key=request.quiz_key)
+            return QuizOutcome.dropped(directive_ref=directive.ref, key=request.quiz_key, reason=result.reason)
 
         quiz = result.quiz
         return QuizOutcome.ready(

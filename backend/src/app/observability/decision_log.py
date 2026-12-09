@@ -80,7 +80,9 @@ class DecisionLog:
             },
         )
 
-    def judge_verdict(self, *, widget_ref: str, attempt: int, accepted: bool, issues: list[str]) -> None:
+    def judge_verdict(
+        self, *, widget_ref: str, synthesis_id: str, attempt: int, accepted: bool, issues: list[str]
+    ) -> None:
         self._metrics.increment_counter(
             "judge.verdicts", labels={"accepted": str(accepted).lower(), "attempt": str(attempt)}
         )
@@ -89,6 +91,7 @@ class DecisionLog:
             extra={
                 "event": "judge.verdict",
                 "widget_ref": widget_ref,
+                "synthesis_id": synthesis_id,
                 "attempt": attempt,
                 "accepted": accepted,
                 "issues": issues[:10],
@@ -119,6 +122,27 @@ class DecisionLog:
                 "type": quiz_type,
                 "outcome": outcome,
                 "reason": reason[:500],
+            },
+        )
+
+    def quiz_outcome(
+        self,
+        *,
+        directive_ref: str,
+        quiz_type: str,
+        status: Literal["ready", "dropped"],
+        drop_reason: str | None,
+    ) -> None:
+        reason, _, detail = (drop_reason or "").partition(": ")
+        self._logger.info(
+            "Quiz directive resolved.",
+            extra={
+                "event": "quiz.outcome",
+                "directive_ref": directive_ref,
+                "type": quiz_type,
+                "status": status,
+                "drop_reason": reason or None,
+                "drop_detail": detail[:500] or None,
             },
         )
 

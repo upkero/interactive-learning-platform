@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import TYPE_CHECKING, Protocol
+from uuid import uuid4
 
 from src.app.contracts.codegen.issue import CodegenFeedback, CodegenIssue
 from src.app.contracts.codegen.request import CodegenRequest
@@ -133,6 +134,7 @@ class CodeGenerator:
             SandboxUnavailableError: If sandbox service is unreachable.
             SandboxTimeoutError: If sandbox execution times out.
         """
+        synthesis_id = str(uuid4())
         feedback: CodegenFeedback | None = None
         pending_review: tuple[WidgetDraft, SandboxRunResult] | None = None
 
@@ -158,7 +160,7 @@ class CodeGenerator:
                             fix_hint="Return a complete JSON response with a smaller, simpler widget.",
                         ),
                     )
-                    self._record_rejection(request, attempt, "codegen", issues)
+                    self._record_rejection(request, synthesis_id, attempt, "codegen", issues)
                     feedback = CodegenFeedback(
                         attempt=attempt,
                         previous_source=feedback.previous_source if feedback else "",
@@ -224,6 +226,7 @@ class CodeGenerator:
                     pending_review = (draft, run)
                     self._record_rejection(
                         request,
+                        synthesis_id,
                         attempt,
                         stage,
                         (
@@ -241,6 +244,7 @@ class CodeGenerator:
                 if verdict.accepted:
                     self._decisions.judge_verdict(
                         widget_ref=request.directive_ref,
+                        synthesis_id=synthesis_id,
                         attempt=attempt,
                         accepted=True,
                         issues=[issue.check_id for issue in verdict.issues],
@@ -273,7 +277,7 @@ class CodeGenerator:
                     for issue in verdict.issues
                 )
 
-            self._record_rejection(request, attempt, stage, issues)
+            self._record_rejection(request, synthesis_id, attempt, stage, issues)
             feedback = CodegenFeedback(attempt=attempt, previous_source=draft.artifact_source, issues=issues)
 
         # All attempts exhausted
@@ -289,11 +293,15 @@ class CodeGenerator:
         return None
 
     def _record_rejection(
-        self, request: CodegenRequest, attempt: int, stage: str, issues: tuple[CodegenIssue, ...]
+        self, request: CodegenRequest, synthesis_id: str, attempt: int, stage: str, issues: tuple[CodegenIssue, ...]
     ) -> None:
         check_ids = [issue.check_id for issue in issues]
         self._decisions.judge_verdict(
-            widget_ref=request.directive_ref, attempt=attempt, accepted=False, issues=check_ids
+            widget_ref=request.directive_ref,
+            synthesis_id=synthesis_id,
+            attempt=attempt,
+            accepted=False,
+            issues=check_ids,
         )
         logger.info(
             "codegen.rejected",

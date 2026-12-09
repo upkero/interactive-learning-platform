@@ -77,6 +77,13 @@ class ResolutionTrace:
     degradations: list[Degradation] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class RerankDecision:
+    candidate: WidgetCandidate | None
+    reason: str
+    fits_as_is: bool
+
+
 class Resolver:
     """Strict resolver: the errors of the stages propagate outward."""
 
@@ -147,11 +154,11 @@ class Resolver:
                 "rerank",
                 "configure",
                 default=None,
-                action=lambda: self._reranker.choose(directive, candidates),
+                action=lambda: self.rerank(directive, candidates),
             )
             if verdict is not None:
                 trace.reason = verdict.reason
-                candidate = self._candidate_by_label(candidates, verdict.choice)
+                candidate = verdict.candidate
                 if candidate is not None:
                     if verdict.fits_as_is:
                         reused = await self._stage(
@@ -208,6 +215,13 @@ class Resolver:
     ) -> T:
         """Execute a stage; in strict mode the error propagates."""
         return await action()
+
+    async def rerank(self, directive: MainPassDirective, candidates: list[WidgetCandidate]) -> RerankDecision | None:
+        """Run the same reranking step used by the full resolver."""
+        verdict = await self._reranker.choose(directive, candidates)
+        if verdict is None:
+            return None
+        return RerankDecision(self._candidate_by_label(candidates, verdict.choice), verdict.reason, verdict.fits_as_is)
 
     def _candidate_by_label(
         self,

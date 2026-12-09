@@ -12,6 +12,7 @@ from src.app.contracts.pipeline.requests import QuizGenerationRequest, WidgetRes
 from src.app.contracts.quizzes.quiz_generation import QuizGenerationContext
 from src.app.contracts.solver.main_pass import MainPassDirective, MainPassResult
 from src.app.core.settings.pipeline import PipelineSettings
+from src.app.exceptions.llm import LLMError, LLMTimeoutError
 from src.app.interfaces.services.pipeline_stages import QuizGeneratorPort, WidgetResolverPort
 from src.app.services.progress.messages import render_stage_message
 
@@ -127,12 +128,13 @@ async def resolve_directives(
                         context=quiz_context,
                     )
                 )
-        except TimeoutError:
+        except (TimeoutError, LLMTimeoutError):
             logger.warning("quiz.timeout", extra={"ref": directive.ref})
-            outcome = QuizOutcome.dropped(directive_ref=directive.ref, key=key)
-        except Exception:
+            outcome = QuizOutcome.dropped(directive_ref=directive.ref, key=key, reason="timeout")
+        except Exception as exc:
             logger.exception("quiz.generate_failed", extra={"ref": directive.ref})
-            outcome = QuizOutcome.dropped(directive_ref=directive.ref, key=key)
+            reason = "provider_error" if isinstance(exc, LLMError) else "generation_error"
+            outcome = QuizOutcome.dropped(directive_ref=directive.ref, key=key, reason=reason)
         quizzes[directive.ref] = outcome
 
     # Use TaskGroup for structured concurrency with shared deadline

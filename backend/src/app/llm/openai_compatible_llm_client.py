@@ -12,7 +12,6 @@ from typing import cast
 import openai
 from openai import AsyncOpenAI, OpenAIError
 from openai.lib._pydantic import to_strict_json_schema
-from openai.types import CompletionUsage
 from openai.types.chat import (
     ChatCompletion,
     ChatCompletionAssistantMessageParam,
@@ -64,18 +63,8 @@ class OpenAICompatibleLLMClient(LLMClient):
         if not messages:
             raise LLMInputError("LLM messages must not be empty.")
 
-        try:
-            completion = await self._client.chat.completions.create(
-                **self._completion_params(messages),
-            )
-        except openai.RateLimitError as exc:
-            raise LLMRateLimitError() from exc
-        except openai.APITimeoutError as exc:
-            raise LLMTimeoutError() from exc
-        except OpenAIError as exc:
-            raise LLMGenerationError("LLM provider request failed.") from exc
-
-        return self._build_response(completion)
+        completion, usage = await self._create_completion(self._completion_params(messages))
+        return self._build_response(completion, usage)
 
     async def complete_structured[T: BaseModel](
         self,
@@ -104,8 +93,35 @@ class OpenAICompatibleLLMClient(LLMClient):
         if request.temperature is not None:
             params["temperature"] = request.temperature
 
+        completion, usage = await self._create_completion(params)
+        choice = self._first_choice(completion, usage)
+        # Same stop semantics as ClaudeClient: refusal is a generation
+        # failure, a length-cut reply is a deterministic truncation (a retry
+        # with the same max_tokens would fail the same way).
+        if choice.message.refusal:
+            raise LLMGenerationError(
+                f"Model refused the request: {choice.message.refusal}", usage=self._error_usage(usage)
+            )
+        if choice.finish_reason == "length":
+            raise LLMOutputTruncatedError(
+                "OpenAI-compatible provider cut the output off (finish_reason=length).",
+                usage=self._error_usage(usage),
+            )
+        content = choice.message.content
+        if content is None:
+            raise LLMSchemaError("Model returned no parsed output.", usage=self._error_usage(usage))
+
         try:
-            completion = await self._client.chat.completions.create(**params)
+            value = schema.model_validate_json(content)
+        except ValidationError as exc:
+            raise LLMSchemaError(str(exc), raw_output=content, usage=self._error_usage(usage)) from exc
+
+        return StructuredResponse(value=value, usage=self._token_usage(usage))
+
+    async def _create_completion(self, params: CompletionCreateParams) -> tuple[ChatCompletion, object]:
+        try:
+            response = await self._client.chat.completions.with_raw_response.create(**params)
+            completion = response.parse()
         except openai.RateLimitError as exc:
             raise LLMRateLimitError() from exc
         except openai.APITimeoutError as exc:
@@ -113,24 +129,12 @@ class OpenAICompatibleLLMClient(LLMClient):
         except OpenAIError as exc:
             raise LLMGenerationError("LLM provider request failed.") from exc
 
-        choice = self._first_choice(completion)
-        # Same stop semantics as ClaudeClient: refusal is a generation
-        # failure, a length-cut reply is a deterministic truncation (a retry
-        # with the same max_tokens would fail the same way).
-        if choice.message.refusal:
-            raise LLMGenerationError(f"Model refused the request: {choice.message.refusal}")
-        if choice.finish_reason == "length":
-            raise LLMOutputTruncatedError("OpenAI-compatible provider cut the output off (finish_reason=length).")
-        content = choice.message.content
-        if content is None:
-            raise LLMSchemaError("Model returned no parsed output.")
-
-        try:
-            value = schema.model_validate_json(content)
-        except ValidationError as exc:
-            raise LLMSchemaError(str(exc), raw_output=content) from exc
-
-        return StructuredResponse(value=value, usage=self._token_usage(completion.usage))
+        # SDK decoding can coerce booleans and numeric strings to integers.
+        # Read usage from the original response so we can detect those values.
+        payload = response.http_response.json()
+        if not isinstance(payload, dict):
+            raise LLMGenerationError("LLM provider returned an invalid completion.")
+        return completion, payload.get("usage")
 
     async def ping(self) -> bool:
         try:
@@ -187,46 +191,67 @@ class OpenAICompatibleLLMClient(LLMClient):
                 parts.append({"type": "text", "text": part.text})
         return parts
 
-    def _build_response(self, completion: ChatCompletion) -> LLMResponse:
-        choice = self._first_choice(completion)
+    def _build_response(self, completion: ChatCompletion, usage: object) -> LLMResponse:
+        choice = self._first_choice(completion, usage)
         content = choice.message.content
         if content is None:
-            raise LLMGenerationError("LLM provider returned empty message content.")
+            raise LLMGenerationError("LLM provider returned empty message content.", usage=self._error_usage(usage))
 
         return LLMResponse(
             content=content,
             model=completion.model,
             finish_reason=choice.finish_reason,
-            usage=self._token_usage(completion.usage),
+            usage=self._token_usage(usage),
             metadata=self._metadata(completion),
         )
 
-    @staticmethod
-    def _first_choice(completion: ChatCompletion) -> Choice:
+    def _first_choice(self, completion: ChatCompletion, usage: object) -> Choice:
         choices = completion.choices
         if not choices:
-            raise LLMGenerationError("LLM provider returned no choices.")
+            raise LLMGenerationError("LLM provider returned no choices.", usage=self._error_usage(usage))
         return choices[0]
 
-    @staticmethod
-    def _token_usage(usage: CompletionUsage | None) -> TokenUsage | None:
+    def _error_usage(self, usage: object) -> TokenUsage | None:
+        # Keep the original error classification if its usage data is unusable.
+        try:
+            return self._token_usage(usage)
+        except LLMGenerationError:
+            return None
+
+    @classmethod
+    def _token_usage(cls, usage: object) -> TokenUsage | None:
         if usage is None:
             return None
-        details = usage.prompt_tokens_details
-        # OpenRouter includes both cached and cache-write tokens in prompt_tokens.
-        # The SDK preserves the OpenRouter-specific cache_write_tokens as an extra.
-        read = (details.cached_tokens if details is not None else 0) or 0
-        write = getattr(details, "cache_write_tokens", 0) or 0
-        if not isinstance(write, int) or isinstance(write, bool) or min(read, write) < 0:
+
+        if not isinstance(usage, dict):
+            raise LLMGenerationError("LLM provider returned invalid token usage.")
+        prompt = cls._checked_tokens(usage.get("prompt_tokens"))
+        output = cls._checked_tokens(usage.get("completion_tokens"))
+        details = usage.get("prompt_tokens_details")
+        if details is None:
+            details = {}
+        if not isinstance(details, dict):
             raise LLMGenerationError("LLM provider returned invalid cache usage.")
-        if read + write > usage.prompt_tokens:
+
+        # OpenRouter includes both cached and cache-write tokens in prompt_tokens.
+        read_value = details.get("cached_tokens")
+        write_value = details.get("cache_write_tokens")
+        read = 0 if read_value is None else cls._checked_tokens(read_value)
+        write = 0 if write_value is None else cls._checked_tokens(write_value)
+        if read + write > prompt:
             raise LLMGenerationError("LLM provider returned inconsistent cache usage.")
         return TokenUsage(
-            input_tokens=usage.prompt_tokens - read - write,
-            output_tokens=usage.completion_tokens,
+            input_tokens=prompt - read - write,
+            output_tokens=output,
             cache_read_input_tokens=read,
             cache_creation_input_tokens=write,
         )
+
+    @staticmethod
+    def _checked_tokens(value: object) -> int:
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise LLMGenerationError("LLM provider returned invalid token usage.")
+        return value
 
     @staticmethod
     def _metadata(completion: ChatCompletion) -> dict[str, object]:

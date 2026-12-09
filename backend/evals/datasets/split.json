@@ -1,0 +1,28 @@
+{
+  "seed": 42,
+  "manifest_sha256": "bfcd985d99fb9ae425be23881abc246f4990dcfcfa25c4097676d3b12ab76365",
+  "train": [
+    "alg-02",
+    "alg-03",
+    "alg-05",
+    "db-03",
+    "db-04",
+    "net-02",
+    "net-04",
+    "net-05",
+    "os-03",
+    "os-04"
+  ],
+  "test": [
+    "alg-01",
+    "alg-04",
+    "db-01",
+    "db-02",
+    "db-05",
+    "net-01",
+    "net-03",
+    "os-01",
+    "os-02",
+    "os-05"
+  ]
+}
